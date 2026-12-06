@@ -5,7 +5,7 @@
  * Failover used to infer "a previous run already promoted it" from
  * `pg_is_in_recovery() = 'f'` alone. That one reading is true in three worlds
  * that must never be promoted: the old primary on a failback before
- * `vibecarbon deploy` reconverged, an unseeded standby finalized under
+ * `carbon8 deploy` reconverged, an unseeded standby finalized under
  * `-allow-degraded`, and a standby whose promote landed after the first run
  * gave up and un-quiesced the old primary. So nothing reads it alone any more:
  *
@@ -27,7 +27,7 @@ import { otherARecords } from '../dns-backend-helpers.js';
 import { DEGRADED_CAUSE } from './env-safety-fields.js';
 import { isHATier } from './tier-registry.js';
 
-/** Refusal raised before any write. The message names the reason and `vibecarbon deploy`. */
+/** Refusal raised before any write. The message names the reason and `carbon8 deploy`. */
 export class FailoverRefusedError extends Error {
   constructor(message) {
     super(message);
@@ -141,7 +141,7 @@ export function assertFailoverClassified(kind, parsed) {
  */
 export function failoverInFlightNextStep(environment) {
   return (
-    `rerun \`vibecarbon failover ${environment}\` to finish it, or run \`vibecarbon failover ` +
+    `rerun \`carbon8 failover ${environment}\` to finish it, or run \`carbon8 failover ` +
     `${environment} -abort\` to call it off and keep the old primary`
   );
 }
@@ -149,7 +149,7 @@ export function failoverInFlightNextStep(environment) {
 /**
  * Deploy, restore and scale refuse while a failover journal is set, on every HA
  * tier: the roles may be mid-swap, the standby may be promoting, and a deploy's
- * final save rebuilds `ha` and would drop the journal the rerun of `vibecarbon
+ * final save rebuilds `ha` and would drop the journal the rerun of `carbon8
  * failover` resumes from. A restore would also rewind and restart the fenced
  * old primary while the standby may already serve as a second one.
  *
@@ -214,7 +214,7 @@ export function assertFailoverPreconditions({
   if (!isHATier(tier)) {
     throw new Error(`assertFailoverPreconditions: unknown tier ${JSON.stringify(tier)}`);
   }
-  const deploy = `vibecarbon deploy ${environment}`;
+  const deploy = `carbon8 deploy ${environment}`;
   const refuse = (reason) => {
     throw new FailoverRefusedError(`Failover refused: ${reason}`);
   };
@@ -222,7 +222,7 @@ export function assertFailoverPreconditions({
   // the abort comes first (C1: no refusal may point at a command that refuses).
   const repair = envConfig?.ha?.failoverInFlight
     ? (why) =>
-        `a failover is in flight, so deploy refuses until it is settled: run vibecarbon ` +
+        `a failover is in flight, so deploy refuses until it is settled: run carbon8 ` +
         `failover ${environment} -abort to call it off and keep the old primary, then run ` +
         `${deploy} ${why}`
     : (why) => `run ${deploy} ${why}`;
@@ -349,7 +349,7 @@ export function assertStandbyImageRule({
   forceUnproven,
   known = true,
 }) {
-  const deploy = `vibecarbon deploy ${environment}`;
+  const deploy = `carbon8 deploy ${environment}`;
   if (!known) {
     // Unreadable: the fault is reaching the standby master, which no deploy fixes.
     const fix = 'Fix ssh/kubectl access to the standby master, then fail over again';
@@ -433,7 +433,7 @@ export async function writeFailoverJournal(
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
       throw new Error(
-        `failover journal: environment ${ctx.environment} is not in .vibecarbon/state.json`,
+        `failover journal: environment ${ctx.environment} is not in .carbon8/state.json`,
       );
     }
     envConfig.ha = {
@@ -488,15 +488,13 @@ export function swapHaRoles(
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[envName];
     if (!envConfig) {
-      throw new Error(
-        `could not persist the role swap: ${envName} is not in .vibecarbon/state.json`,
-      );
+      throw new Error(`could not persist the role swap: ${envName} is not in .carbon8/state.json`);
     }
     const pair = resolvePair(envConfig, { env: envName });
     if (!pair?.primary || !pair.standby) {
       throw new Error(
         `could not persist the role swap: ${envName} records no ha.primary and ha.standby ` +
-          'in .vibecarbon/state.json',
+          'in .carbon8/state.json',
       );
     }
     const ha = envConfig.ha;
@@ -675,7 +673,7 @@ export function promotionNotIssuedMessage(envName, standbyIp) {
   return (
     `Failover aborted: the standby ${standbyIp} did not read as a replica right before ` +
     `the promote, so no promote was sent and the old primary keeps serving. check the ` +
-    `standby db is up, then rerun vibecarbon failover ${envName}`
+    `standby db is up, then rerun carbon8 failover ${envName}`
   );
 }
 
@@ -705,9 +703,9 @@ export function dnsDidNotMessage({ domain, ip, reason, noBaseFor }) {
     `FAILOVER COMPLETED, DNS DID NOT: point A records for ${domain} (apex and *.${domain}) at ${ip}` +
     (reason ? `. ${reason}` : '') +
     `. until they move, ${domain} is down: the old primary is fenced or gone, so nothing serves it` +
-    '. the roles are saved; run vibecarbon deploy to point the records at the promoted node and rebuild the old primary' +
+    '. the roles are saved; run carbon8 deploy to point the records at the promoted node and rebuild the old primary' +
     (noBaseFor
-      ? `. no base backup was pushed on the new timeline either: once DNS points at ${ip}, run vibecarbon backup ${noBaseFor}`
+      ? `. no base backup was pushed on the new timeline either: once DNS points at ${ip}, run carbon8 backup ${noBaseFor}`
       : '')
   );
 }

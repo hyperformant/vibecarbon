@@ -5,7 +5,7 @@ allowed an exact list of k8s workloads, the stack's six, so a project that
 took an add-on with k8s manifests failed it. Each such add-on now declares
 its workloads in `services/<add-on>/k8s/addon-workloads.json`, which `add`
 copies to `k8s/base/<add-on>/`, and the test allows the stack's own plus
-exactly what each add-on `.vibecarbon.json` records as installed declares.
+exactly what each add-on `.carbon8.json` records as installed declares.
 The list counts every kind that runs pods (bare Pods, Jobs, CronJobs and
 ReplicaSets too), so the stack's own is eight: the six, the HA registry
 relay Pod and the backup CronJob.
@@ -34,7 +34,7 @@ refused its pre-push hook and the build workflow's `npm run test:security`,
 so its CI/CD built no image. The Template Tests job (#632) never installed
 an add-on, so nothing here was red.
 
-`vibecarbon upgrade` brings an existing project all three. The test and
+`carbon8 upgrade` brings an existing project all three. The test and
 `tests/_helpers/k8s-workloads.ts` are the only template tests upgrade
 ships (SAFE_PATTERNS, `src/lib/upgrade-policy.js`), since they move in
 lockstep with the declaration it ships as the add-on's file: an old test
@@ -47,7 +47,7 @@ beside it as `.upgrade-new`.
 
 **Do not undo:** do not add an add-on's workloads to the stack's list, or
 allow whatever sits under `k8s/base/<add-on>/`: a declaration counts only
-while `.vibecarbon.json` records its add-on, and the routing check is what
+while `.carbon8.json` records its add-on, and the routing check is what
 keeps an admin console like Grafana behind `admin-auth`. Keep the
 declaration inside the add-on's `k8s/` directory: `add` and `upgrade` copy
 that directory from the manifest's files map, and `remove` deletes it with

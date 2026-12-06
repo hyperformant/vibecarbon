@@ -2,7 +2,7 @@
 # OBSERVABILITY NAMESPACE (H-9 hardening)
 # =============================================================================
 # Grafana + Prometheus + Loki live in their OWN namespace so the
-# permissive `allow-intra-namespace` baseline policy in the `vibecarbon`
+# permissive `allow-intra-namespace` baseline policy in the `carbon8`
 # namespace (podSelector:{}, all ports) no longer selects Grafana. Combined with
 # the default-deny ingress in this namespace (network-policy.yaml), only Traefik
 # and the app (for /api/health) can reach grafana:3000 — n8n/metabase/storage/etc.
@@ -11,12 +11,12 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: vibecarbon-observability
+  name: carbon8-observability
   labels:
     # Set explicitly: cross-namespace NetworkPolicy namespaceSelectors below (and
-    # in the vibecarbon namespace) match on this label. k8s ≥1.21 auto-applies it
+    # in the carbon8 namespace) match on this label. k8s ≥1.21 auto-applies it
     # via NamespaceDefaultLabelName, but pinning it makes the policies robust
     # regardless of that feature gate.
-    kubernetes.io/metadata.name: vibecarbon-observability
-    app.kubernetes.io/part-of: vibecarbon
+    kubernetes.io/metadata.name: carbon8-observability
+    app.kubernetes.io/part-of: carbon8
     component: observability

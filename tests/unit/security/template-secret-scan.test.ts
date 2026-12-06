@@ -1,6 +1,6 @@
 /**
  * The deploy-time secret scan must pass over the template's own source and
- * tests, or every `vibecarbon deploy` / `add` of a fresh project refuses.
+ * tests, or every `carbon8 deploy` / `add` of a fresh project refuses.
  *
  * Regression (Task 6 of the in-app auth move): auth error keys and db-test
  * passwords in carbon/src and carbon/tests tripped the scanner, which

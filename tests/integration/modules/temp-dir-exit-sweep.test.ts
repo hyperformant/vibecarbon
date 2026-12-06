@@ -1,6 +1,6 @@
 /**
  * The exit sweep (src/lib/temp-dir.js) on real processes: a temp dir still
- * live when the process exits is removed, on each way a vibecarbon process
+ * live when the process exits is removed, on each way a carbon8 process
  * ends. A Ctrl-C is the one that matters most: cli.js answers SIGINT with
  * process.exit(130) at once, so no finally block runs, and a deploy killed
  * mid-plan used to leave its bundle (the app's .env) behind.

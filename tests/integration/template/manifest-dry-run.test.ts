@@ -42,7 +42,7 @@ describe('cert-manager-resources kustomization', () => {
     const { stdout } = kustomizeBuild('carbon/k8s/infra/cert-manager-resources');
     expect(stdout).toContain('name: letsencrypt-prod\n');
     expect(stdout).toContain('name: letsencrypt-staging\n');
-    expect(stdout).toContain('name: vibecarbon-standby-selfsigned');
+    expect(stdout).toContain('name: carbon8-standby-selfsigned');
     expect(stdout).not.toContain('dns01:');
   });
 
@@ -78,7 +78,7 @@ describe('k8s/base kustomization — backup NetworkPolicy under default-deny egr
       .split('---')
       .find((doc) => /kind: CronJob/.test(doc) && /\bname: backup\b/.test(doc));
     expect(cronJob).toBeTruthy();
-    expect(cronJob).toContain('app: vibecarbon-backup');
+    expect(cronJob).toContain('app: carbon8-backup');
   });
 
   it('gives backup pods apiserver egress on 6443 (post-NAT dial-anywhere), not just the 10.43.0.1 ClusterIP', () => {
@@ -94,7 +94,7 @@ describe('k8s/base kustomization — backup NetworkPolicy under default-deny egr
       .split('---')
       .find((doc) => /kind: NetworkPolicy/.test(doc) && /name: backup-policy/.test(doc));
     expect(backupPolicy).toBeTruthy();
-    expect(backupPolicy).toContain('app: vibecarbon-backup');
+    expect(backupPolicy).toContain('app: carbon8-backup');
     // Post-NAT dial-anywhere rule on port 6443, unscoped to 0.0.0.0/0.
     expect(backupPolicy).toMatch(/port: 6443[\s\S]*?cidr: 0\.0\.0\.0\/0/);
     // Pre-NAT ClusterIP rule is still present (harmless, matches sibling policies).
@@ -138,8 +138,8 @@ describe('observability kustomization', () => {
 
   it('emits the Prometheus, Grafana, and Loki workloads', () => {
     const { stdout } = kustomizeBuild(renderedDir);
-    expect(stdout).toContain('vibecarbon-prometheus');
-    expect(stdout).toContain('vibecarbon-grafana');
+    expect(stdout).toContain('carbon8-prometheus');
+    expect(stdout).toContain('carbon8-grafana');
     expect(stdout).toContain('name: loki-config');
   });
 

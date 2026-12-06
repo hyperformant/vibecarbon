@@ -53,7 +53,7 @@ const UP_ARGV =
 const HCLOUD_TIMEOUT_STREAM = [
   'Updating (e2-standby):',
   '',
-  ' +  pulumi:pulumi:Stack vibecarbon-e2-standby creating (0s) ',
+  ' +  pulumi:pulumi:Stack carbon8-e2-standby creating (0s) ',
   ' +  hcloud:index:Firewall firewall creating (0s) ',
   ' +  hcloud:index:Firewall firewall created (1s) ',
   ' +  hcloud:index:Server server creating (0s) ',
@@ -61,16 +61,16 @@ const HCLOUD_TIMEOUT_STREAM = [
   ' +  hcloud:index:Server server creating (900s) error:   sdk-v2/provider2.go:572: sdk.helper_schema: context deadline exceeded: provider=hcloud@1.43.1',
   ' +  hcloud:index:Server server creating (900s) error: 1 error occurred:',
   ' +  hcloud:index:Server server **creating failed** error: 1 error occurred:',
-  ' +  pulumi:pulumi:Stack vibecarbon-e2-standby creating (902s) error: update failed',
-  ' +  pulumi:pulumi:Stack vibecarbon-e2-standby **creating failed** 1 error',
+  ' +  pulumi:pulumi:Stack carbon8-e2-standby creating (902s) error: update failed',
+  ' +  pulumi:pulumi:Stack carbon8-e2-standby **creating failed** 1 error',
   'Diagnostics:',
-  '  pulumi:pulumi:Stack (vibecarbon-e2-standby):',
+  '  pulumi:pulumi:Stack (carbon8-e2-standby):',
   '    error: update failed',
   '',
   '  hcloud:index:Server (server):',
   '    error:   sdk-v2/provider2.go:572: sdk.helper_schema: context deadline exceeded: provider=hcloud@1.43.1',
   '    error: 1 error occurred:',
-  '    \t* creating urn:pulumi:e2-standby::vibecarbon::hcloud:index/server:Server::server: 1 error occurred:',
+  '    \t* creating urn:pulumi:e2-standby::carbon8::hcloud:index/server:Server::server: 1 error occurred:',
   '    \t* context deadline exceeded',
   '',
   'Resources:',
@@ -91,18 +91,18 @@ const STATE_AFTER_TIMEOUT = {
   deployment: {
     resources: [
       {
-        urn: 'urn:pulumi:e2-standby::vibecarbon::pulumi:pulumi:Stack::vibecarbon-e2-standby',
+        urn: 'urn:pulumi:e2-standby::carbon8::pulumi:pulumi:Stack::carbon8-e2-standby',
         type: 'pulumi:pulumi:Stack',
       },
       {
-        urn: 'urn:pulumi:e2-standby::vibecarbon::hcloud:index/server:Server::server',
+        urn: 'urn:pulumi:e2-standby::carbon8::hcloud:index/server:Server::server',
         type: 'hcloud:index/server:Server',
         id: '118207654',
         inputs: {
           name: 'acme-e2-standby',
           location: 'hel1',
           labels: {
-            'managed-by': 'vibecarbon',
+            'managed-by': 'carbon8',
             project: 'acme',
             environment: 'e2-standby',
             role: 'compose',
@@ -118,7 +118,7 @@ describe('parseCreateTimeouts', () => {
   it('finds the stalled hcloud server create, with its elapsed time', () => {
     expect(parseCreateTimeouts(commandError(HCLOUD_TIMEOUT_STREAM).message)).toEqual([
       {
-        urn: 'urn:pulumi:e2-standby::vibecarbon::hcloud:index/server:Server::server',
+        urn: 'urn:pulumi:e2-standby::carbon8::hcloud:index/server:Server::server',
         stack: 'e2-standby',
         type: 'hcloud:index/server:Server',
         logicalName: 'server',
@@ -131,7 +131,7 @@ describe('parseCreateTimeouts', () => {
     const msg = [
       '  digitalocean:index/droplet:Droplet (server):',
       '    error: 1 error occurred:',
-      '    \t* creating urn:pulumi:d1::vibecarbon::digitalocean:index/droplet:Droplet::server: 1 error occurred:',
+      '    \t* creating urn:pulumi:d1::carbon8::digitalocean:index/droplet:Droplet::server: 1 error occurred:',
       "    \t* Error waiting for droplet (5550123) to become ready: timeout while waiting for state to become 'active' (last state: 'new', timeout: 15m0s)",
     ].join('\n');
     expect(parseCreateTimeouts(msg).map((t) => t.type)).toEqual([
@@ -141,7 +141,7 @@ describe('parseCreateTimeouts', () => {
 
   it("reads scaleway-sdk-go's waiter spelling", () => {
     const msg =
-      '\t* creating urn:pulumi:e1::vibecarbon::scaleway:instance/server:Server::server: 1 error occurred:\n' +
+      '\t* creating urn:pulumi:e1::carbon8::scaleway:instance/server:Server::server: 1 error occurred:\n' +
       '\t* scaleway-sdk-go: waiting for server failed: timeout after 15m0s';
     expect(parseCreateTimeouts(msg)).toHaveLength(1);
   });
@@ -164,7 +164,7 @@ describe('parseCreateTimeouts', () => {
 
   it('ignores a deadline that is not on a create (a delete, say)', () => {
     const msg =
-      '\t* deleting urn:pulumi:e1::vibecarbon::hcloud:index/server:Server::server: 1 error occurred:\n' +
+      '\t* deleting urn:pulumi:e1::carbon8::hcloud:index/server:Server::server: 1 error occurred:\n' +
       '\t* context deadline exceeded';
     expect(parseCreateTimeouts(msg)).toEqual([]);
   });
@@ -361,7 +361,7 @@ describe('destroy after a stalled create', () => {
           {
             id: 1,
             name: 'acme-e2-standby',
-            labels: { 'managed-by': 'vibecarbon', project: 'acme', environment: 'e2-standby' },
+            labels: { 'managed-by': 'carbon8', project: 'acme', environment: 'e2-standby' },
           },
         ],
         complete: true,

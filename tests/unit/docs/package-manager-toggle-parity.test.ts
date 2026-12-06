@@ -6,7 +6,7 @@ import { readRepoFile } from '../../_shared/source-files.js';
  * The CLI's package-manager prompt (`SHOW_PACKAGE_MANAGER_PROMPT` in
  * src/create.js) and the docs' package-manager switcher move together.
  * Generated projects default to npm without asking (decided 2026-05-06,
- * revised 2026-07-30: `npx vibecarbon` guarantees npm), and such a project has
+ * revised 2026-07-30: `npx carbon8` guarantees npm), and such a project has
  * one package manager fixed in its lockfile, so a switcher offering pnpm or
  * bun would rewrite snippets into commands that do not match the repo.
  * Lives in the root suite: carbon/ ships without src/create.js.

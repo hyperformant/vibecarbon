@@ -184,17 +184,17 @@ const W2 = 'proj-prod-worker-2';
 const IP1 = '198.51.100.21';
 const IP2 = '198.51.100.22';
 const MASTER = '192.0.2.10';
-const RERUN = 'vibecarbon scale prod -type vc2-4c-8gb -y';
+const RERUN = 'carbon8 scale prod -type vc2-4c-8gb -y';
 
 let dir: string;
-const keyPath = () => join(dir, '.vibecarbon', 'deploy_key_prod');
-const knownHosts = () => join(dir, '.vibecarbon', 'known_hosts_prod');
+const keyPath = () => join(dir, '.carbon8', 'deploy_key_prod');
+const knownHosts = () => join(dir, '.carbon8', 'known_hosts_prod');
 
 const liveNode = (ip: string): FakeNode => ({ ip, agent: true, cordoned: false, drained: false });
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'vc-worker-replace-'));
-  mkdirSync(join(dir, '.vibecarbon'));
+  mkdirSync(join(dir, '.carbon8'));
   writeFileSync(
     knownHosts(),
     [`${MASTER} ssh-ed25519 AAAAmaster`, `${IP1} ssh-ed25519 AAAAw1`, `${IP2} ssh-ed25519 AAAAw2`]
@@ -346,7 +346,7 @@ const k8sCtx = () => ({
 describe('a Vultr k8s worker-type scale', () => {
   beforeEach(() => {
     store.config = { projectName: 'proj', environments: { prod: structuredClone(envConfig) } };
-    writeFileSync(join(dir, '.vibecarbon', 'kubeconfig-prod'), '');
+    writeFileSync(join(dir, '.carbon8', 'kubeconfig-prod'), '');
     up.replaces = [W1, W2];
     up.workerIps = ['203.0.113.31', '203.0.113.32'];
   });
@@ -454,7 +454,7 @@ describe('k8s-ha: only the primary has static workers to replace', () => {
     };
     store.config = { projectName: 'proj', environments: { prod: structuredClone(haEnv) } };
     for (const stack of ['prod-primary', 'prod-standby']) {
-      writeFileSync(join(dir, '.vibecarbon', `kubeconfig-${stack}`), '');
+      writeFileSync(join(dir, '.carbon8', `kubeconfig-${stack}`), '');
     }
     const { convergeClusterInfra } = await import('../../../src/lib/iac/converge-cluster.js');
     vi.mocked(convergeClusterInfra).mockClear();

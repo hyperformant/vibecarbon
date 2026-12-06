@@ -5,7 +5,7 @@
  * prefix, named by its system identifier (carbon/volumes/db/walg-env.sh). A
  * destroyed and redeployed environment is a new database, so its archive is
  * a new folder beside the old one, and nothing on the server remembers the
- * old one. `.vibecarbon.json` does: after every successful deploy the
+ * old one. `.carbon8.json` does: after every successful deploy the
  * orchestrator reads the role primary's system identifier and records it as
  * `backup.lineage`; a changed one moves the old value to
  * `backup.priorLineages` (recordBackupLineage). The `backup` block survives a
@@ -55,7 +55,7 @@ export function parseSystemIdentifier(out) {
  *
  * A new lineage beside an earlier one that holds base backups (a fresh
  * database replaced an archived one) is recorded with `unrestoredPrior`, the
- * earlier lineage: a bare `vibecarbon restore` refuses while it is set, so
+ * earlier lineage: a bare `carbon8 restore` refuses while it is set, so
  * the new database's first scheduled base can never make it the silent pick
  * (Decision 2). A restore that names a lineage clears it. Unknown (the
  * bucket cannot be read from here): the replaced recorded lineage is marked.
@@ -87,7 +87,7 @@ export async function recordDeployedLineage({
   if (!sysid) {
     throw new Error(
       `could not read the database system identifier on ${where} (${cause}), so this deploy ` +
-        'cannot record which backup lineage is its own. Rerun vibecarbon deploy',
+        'cannot record which backup lineage is its own. Rerun carbon8 deploy',
     );
   }
   const record = recordBackupLineage(backup, sysid);
@@ -104,7 +104,7 @@ export async function recordDeployedLineage({
     } catch (err) {
       log.warn(
         `could not list the earlier backup lineages of ${environment} ` +
-          `(${String(err?.message ?? err).split('\n')[0]}); vibecarbon restore ${environment} -l shows them`,
+          `(${String(err?.message ?? err).split('\n')[0]}); carbon8 restore ${environment} -l shows them`,
       );
     }
   }
@@ -121,7 +121,7 @@ export async function recordDeployedLineage({
     log.info(
       [
         `${environment} runs a new database (backup lineage ${sysid}). The backups of an earlier one are still in the bucket. To restore one:`,
-        ...others.map((l) => `  vibecarbon restore ${environment} -lineage ${l.lineage}`),
+        ...others.map((l) => `  carbon8 restore ${environment} -lineage ${l.lineage}`),
       ].join('\n'),
     );
   }

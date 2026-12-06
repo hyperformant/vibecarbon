@@ -1,10 +1,10 @@
 /**
- * vibecarbon destroy — flag matrix against a real project.
+ * carbon8 destroy — flag matrix against a real project.
  */
 import { afterEach, beforeEach, describe, it } from 'vitest';
 import { assertExitWith, destroyRealProject, realProject, runCli } from '../../_harness/index.js';
 
-describe('vibecarbon destroy', () => {
+describe('carbon8 destroy', () => {
   let project: string;
   beforeEach(() => {
     project = realProject({ envs: ['prod'], withDeployedState: true });
@@ -15,12 +15,12 @@ describe('vibecarbon destroy', () => {
 
   it('-orphans accepted by parser', () => {
     const r = runCli('destroy', ['prod', '-orphans', '-y'], { cwd: project, timeoutMs: 15_000 });
-    assertExitWith(r, 1, 'No environments found in .vibecarbon/state.json');
+    assertExitWith(r, 1, 'No environments found in .carbon8/state.json');
   });
 
   it('-purge accepted by parser', () => {
     const r = runCli('destroy', ['prod', '-purge', '-y'], { cwd: project, timeoutMs: 15_000 });
-    assertExitWith(r, 1, 'No environments found in .vibecarbon/state.json');
+    assertExitWith(r, 1, 'No environments found in .carbon8/state.json');
   });
 
   it('rejects --destroy-orphans (CLI sweep replaced with -orphans)', () => {

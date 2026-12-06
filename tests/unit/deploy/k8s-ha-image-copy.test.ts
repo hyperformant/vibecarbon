@@ -38,7 +38,7 @@ describe('buildImageCopyScript', () => {
     expect(s).toContain(
       'images push --plain-http 10.0.1.1:5000/quorum:t1 10.99.0.1:15000/quorum:t1',
     );
-    expect(s).toContain('-n vibecarbon-imgcopy');
+    expect(s).toContain('-n carbon8-imgcopy');
     expect(s).not.toContain('-n k8s.io');
     expect(s).toMatch(/trap '.*images rm/);
     expect(s).toContain(MANIFEST_ACCEPT);
@@ -257,9 +257,9 @@ exit 0
     expect(r.stdout).toContain('COPIED=1');
     expect(r.stdout).not.toContain('elapsed');
     expect(r.k3s).toEqual([
-      'ctr -n vibecarbon-imgcopy images pull --plain-http --all-platforms 10.99.0.1:15000/quorum:t1',
-      'ctr -n vibecarbon-imgcopy images push --plain-http 10.0.1.1:5000/quorum:t1 10.99.0.1:15000/quorum:t1',
-      'ctr -n vibecarbon-imgcopy images rm 10.99.0.1:15000/quorum:t1',
+      'ctr -n carbon8-imgcopy images pull --plain-http --all-platforms 10.99.0.1:15000/quorum:t1',
+      'ctr -n carbon8-imgcopy images push --plain-http 10.0.1.1:5000/quorum:t1 10.99.0.1:15000/quorum:t1',
+      'ctr -n carbon8-imgcopy images rm 10.99.0.1:15000/quorum:t1',
     ]);
   });
   it('a destination digest that differs after the push: exit 4, and the trap still removes the copy', () => {
@@ -268,7 +268,7 @@ exit 0
     expect(r.stderr.split('\n')[0]).toBe(
       'ERR=digest mismatch: primary sha256:aa, standby sha256:bb',
     );
-    expect(r.k3s.at(-1)).toBe('ctr -n vibecarbon-imgcopy images rm 10.99.0.1:15000/quorum:t1');
+    expect(r.k3s.at(-1)).toBe('ctr -n carbon8-imgcopy images rm 10.99.0.1:15000/quorum:t1');
   });
   it('an unreachable relay: exit 5, never read as a missing tag', () => {
     const r = runScript({ src: 'sha256:aa', dst: '', dstAfter: 'sha256:aa', reach: 7 });
@@ -283,13 +283,13 @@ exit 0
     expect(r.status).toBe(6);
     expect(r.stderr.split('\n')[0]).toBe('ERR=ctr pull: failed to resolve reference "x"');
     expect(r.stdout).not.toContain('elapsed');
-    expect(r.k3s.at(-1)).toBe('ctr -n vibecarbon-imgcopy images rm 10.99.0.1:15000/quorum:t1');
+    expect(r.k3s.at(-1)).toBe('ctr -n carbon8-imgcopy images rm 10.99.0.1:15000/quorum:t1');
   });
   it('a failed push reports the ctr error and cleans up', () => {
     const r = runScript({ src: 'sha256:aa', dst: '', dstAfter: 'sha256:aa', fail: 'push' });
     expect(r.status).toBe(7);
     expect(r.stderr.split('\n')[0]).toBe('ERR=ctr push: failed to resolve reference "x"');
-    expect(r.k3s.at(-1)).toBe('ctr -n vibecarbon-imgcopy images rm 10.99.0.1:15000/quorum:t1');
+    expect(r.k3s.at(-1)).toBe('ctr -n carbon8-imgcopy images rm 10.99.0.1:15000/quorum:t1');
   });
   it('an empty source digest: exit 3 naming the missing tag', () => {
     const r = runScript({ src: '', dst: '', dstAfter: '' });

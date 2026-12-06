@@ -1,7 +1,7 @@
 /**
  * The deploy converges the LIVE wal-g role file, not only the intent.
  *
- * db-guard.sh applies the intent ConfigMap (vibecarbon-db-role) on every db
+ * db-guard.sh applies the intent ConfigMap (carbon8-db-role) on every db
  * container start, but a warm redeploy that does not restart the db would
  * leave the file as it was. So deployK3s runs writeDeployWalgRole on every
  * deploy, outside the k3s-apply skip gate (a skipped apply first reads the db
@@ -23,7 +23,7 @@ function podWithRoleMount() {
           name: 'db',
           volumeMounts: [
             { name: 'data', mountPath: '/var/lib/postgresql/data', subPath: 'postgres-data' },
-            { name: 'data', mountPath: '/var/lib/vibecarbon/role', subPath: 'vibecarbon-role' },
+            { name: 'data', mountPath: '/var/lib/carbon8/role', subPath: 'carbon8-role' },
           ],
         },
       ],
@@ -42,9 +42,7 @@ describe('writeDeployWalgRole', () => {
     });
     await writeDeployWalgRole({ kubectl, role: 'primary' });
     const apply = calls.findIndex((c) => c.includes('apply -f -'));
-    const exec = calls.findIndex(
-      (c) => c.includes('exec') && c.includes('/var/lib/vibecarbon/role'),
-    );
+    const exec = calls.findIndex((c) => c.includes('exec') && c.includes('/var/lib/carbon8/role'));
     expect(apply).toBeGreaterThan(-1);
     expect(exec).toBeGreaterThan(apply);
   });
@@ -58,11 +56,11 @@ describe('writeDeployWalgRole', () => {
     );
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toBe(
-      'the db rollout did not give db-0 the wal-g role mount (/var/lib/vibecarbon/role); ' +
-        'check the db StatefulSet template and `kubectl -n vibecarbon get pod db-0 -o yaml`',
+      'the db rollout did not give db-0 the wal-g role mount (/var/lib/carbon8/role); ' +
+        'check the db StatefulSet template and `kubectl -n carbon8 get pod db-0 -o yaml`',
     );
     // This IS the deploy: telling the operator to run one would be circular.
-    expect(err.message).not.toContain('vibecarbon deploy');
+    expect(err.message).not.toContain('carbon8 deploy');
   });
 
   it('the other reasons keep their detail', async () => {
@@ -70,7 +68,7 @@ describe('writeDeployWalgRole', () => {
       if (argv.includes('get')) return podWithRoleMount();
       if (argv.includes('exec')) {
         throw Object.assign(new Error('exec failed: disk full'), {
-          stderr: '[walg-role] could not write the wal-g role in /var/lib/vibecarbon/role\n',
+          stderr: '[walg-role] could not write the wal-g role in /var/lib/carbon8/role\n',
         });
       }
       return '';

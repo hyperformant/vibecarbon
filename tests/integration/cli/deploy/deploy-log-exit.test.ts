@@ -37,7 +37,7 @@ describe('withDeployLog', () => {
       });
     `;
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-      env: { ...process.env, VIBECARBON_HOME: home },
+      env: { ...process.env, CARBON8_HOME: home },
       encoding: 'utf8',
     });
     expect(r.status).toBe(1);

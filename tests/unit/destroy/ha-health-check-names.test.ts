@@ -172,7 +172,7 @@ describe('compose-ha: destroy deletes the health checks deploy created', () => {
         results,
         spinner: spin,
         tracker: { spinner: () => spin },
-        cwd: '/tmp/vibecarbon-ha-health-check-nowhere',
+        cwd: '/tmp/carbon8-ha-health-check-nowhere',
         args: {},
       },
       {},

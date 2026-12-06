@@ -1,7 +1,7 @@
 /**
- * Vibecarbon Add Command
+ * Carbon8 Add Command
  *
- * Adds optional services to an existing Vibecarbon project. Service
+ * Adds optional services to an existing Carbon8 project. Service
  * bundles ship with the CLI and are installed from the packaged
  * `services/` directory by default — the same way `create` scaffolds
  * from the packaged `carbon/` template, so an `add` is version-pinned
@@ -9,11 +9,11 @@
  * from GitHub (single-file assets only; directory assets such as `k8s/`
  * still come from the packaged copy).
  *
- * Interactive-by-default: bare `vibecarbon add` prompts for a feature
- * to add. Positional features (`vibecarbon add observability redis`)
+ * Interactive-by-default: bare `carbon8 add` prompts for a feature
+ * to add. Positional features (`carbon8 add observability redis`)
  * skip the prompt and queue multiple installs.
  *
- * Form rule: vibecarbon uses single-dash flags only — see
+ * Form rule: carbon8 uses single-dash flags only. See
  * memory:feedback_cli_single_dash_flags. -l is gone (the bare-form
  * help body already lists features).
  */
@@ -48,7 +48,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // GitHub repository for fetching service bundles
-const GITHUB_REPO = 'hyperformant/vibecarbon';
+const GITHUB_REPO = 'hyperformant/carbon8';
 const GITHUB_BRANCH = 'main';
 const GITHUB_RAW_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}`;
 const SERVICES_PATH = 'services';
@@ -107,7 +107,7 @@ export function buildSpec() {
       'Available features:',
       ...AVAILABLE_FEATURES.map((f) => `  ${f.name.padEnd(16)} ${f.description}`),
       '',
-      'External services (CI/CD, Stripe, OAuth, etc.) live in `vibecarbon configure`.',
+      'External services (CI/CD, Stripe, OAuth, etc.) live in `carbon8 configure`.',
     ].join('\n'),
     positional: [
       {
@@ -128,9 +128,9 @@ export function buildSpec() {
       },
     ],
     examples: [
-      { command: 'vibecarbon add', description: 'prompts for a feature to add' },
-      { command: 'vibecarbon add observability', description: 'add a specific feature' },
-      { command: 'vibecarbon add observability redis', description: 'add multiple features' },
+      { command: 'carbon8 add', description: 'prompts for a feature to add' },
+      { command: 'carbon8 add observability', description: 'add a specific feature' },
+      { command: 'carbon8 add observability redis', description: 'add multiple features' },
     ],
   });
 }
@@ -456,7 +456,7 @@ async function addService(serviceName, options) {
     // Update the base kustomization if the service declares an entry. Services
     // that isolate into their OWN namespace (observability, H-9) intentionally
     // declare NO `kustomization` entry, so they are NEVER wired into k8s/base —
-    // the base `namespace: vibecarbon` transformer would override their namespace
+    // the base `namespace: carbon8` transformer would override their namespace
     // and ship them un-isolated on every deploy path. Such a service is applied as
     // a separate isolated kustomization by the direct k3s deploy; the gitops path
     // does not reconcile it yet and warns loudly at deploy time (deployK8sGitOps).
@@ -514,7 +514,7 @@ async function addService(serviceName, options) {
 // `status: 'parked'` turns a feature off for this release: it's hidden from the
 // offering (help body + interactive prompt) and `add` refuses to install it,
 // but its packaged bundle under `services/` stays in place so un-parking is a
-// one-line flip. Existing installs can still be `vibecarbon remove`d. Broad
+// one-line flip. Existing installs can still be `carbon8 remove`d. Broad
 // add-on discovery will move to a marketplace later — this list is not the
 // permanent catalog.
 const LOCAL_FEATURES = [
@@ -525,7 +525,7 @@ const LOCAL_FEATURES = [
 ];
 
 // External services were previously listed here (CI/CD via GitHub Actions);
-// they all moved to `vibecarbon configure` since they wire up off-stack
+// they all moved to `carbon8 configure` since they wire up off-stack
 // providers rather than installing local containers.
 
 // Features actually offered to users: the help body, the interactive prompt,
@@ -678,12 +678,12 @@ async function main(cliArgs) {
     p.note(
       formatCommandNote([
         '# Restart services to apply changes:',
-        'vibecarbon down && vibecarbon up',
+        'carbon8 down && carbon8 up',
         // A compose server sized for a plain project has 2 GB; observability needs 4 GB.
         ...(services.includes('observability')
           ? [
               '# observability needs 4 GB on a compose server; grow a 2 GB one with:',
-              'vibecarbon scale <env>',
+              'carbon8 scale <env>',
             ]
           : []),
       ]),

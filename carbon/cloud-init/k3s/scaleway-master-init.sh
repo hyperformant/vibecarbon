@@ -74,7 +74,7 @@ k3s_install server \
   --disable traefik \
   --disable=servicelb \
   --disable gateway-api-crd \
-  --system-default-registry "vibecarbon-system.invalid" \
+  --system-default-registry "carbon8-system.invalid" \
   --kubelet-arg="provider-id=scaleway://$NODE_ID" \
   --write-kubeconfig-mode=600
 
@@ -130,7 +130,7 @@ for i in 1 2 3; do
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
-  name: scaleway-block-vibecarbon
+  name: scaleway-block-carbon8
 provisioner: csi.scaleway.com
 reclaimPolicy: Delete
 allowVolumeExpansion: true
@@ -144,13 +144,13 @@ SCEOF
   sleep 10
 done
 if [ "$SC_APPLIED" != "true" ]; then
-  echo "FATAL: could not apply the scaleway-block-vibecarbon StorageClass after 3 attempts" >&2
+  echo "FATAL: could not apply the scaleway-block-carbon8 StorageClass after 3 attempts" >&2
   exit 1
 fi
 
 echo "k3s master installation complete!"
 
-# Final marker: vibecarbon's deployK3s waiter polls for /tmp/k3s-ready
+# Final marker: carbon8's deployK3s waiter polls for /tmp/k3s-ready
 # before fetching kubeconfig + applying app manifests.
 _m e
 touch /tmp/k3s-ready

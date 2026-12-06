@@ -1,12 +1,12 @@
 /**
  * The backup schedule and retention a k8s cluster runs with, and the two
- * objects that carry them. The vibecarbon CLI imports this module when it
+ * objects that carry them. The carbon8 CLI imports this module when it
  * applies a cluster (applyK3sManifests), from `envConfig.backup`; on a GitOps
- * cluster too, where `vibecarbon deploy <env>` applies them.
+ * cluster too, where `carbon8 deploy <env>` applies them.
  *
  * The settings are per environment, but the committed `k8s/base` is shared by
  * every environment Flux reconciles from the same branch, so they cannot live
- * there. The backup CronJob is therefore DEPLOY-owned: Flux's vibecarbon-base
+ * there. The backup CronJob is therefore DEPLOY-owned: Flux's carbon8-base
  * Kustomization drops it (`$patch: delete`, k8s/flux/clusters/*), and the
  * retention days live in a per-cluster ConfigMap that is in no manifest tree.
  */
@@ -16,7 +16,7 @@ export const DEFAULT_BACKUP_SCHEDULE = '0 */6 * * *';
 export const DEFAULT_BACKUP_RETENTION_DAYS = 30;
 
 /** The per-cluster ConfigMap the CronJob reads its retention days from. */
-export const BACKUP_SETTINGS_CONFIGMAP = 'vibecarbon-backup-settings';
+export const BACKUP_SETTINGS_CONFIGMAP = 'carbon8-backup-settings';
 
 /** Five cron fields: digits, letters (names), * / , - only. */
 const CRON_FIELD = /^[0-9A-Za-z*/,-]+$/;
@@ -83,7 +83,7 @@ const TLS_SNAPSHOT_PREFIX = /^s3:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._/-]+$/;
 /**
  * The per-cluster settings ConfigMap, as YAML. `settings.tlsSnapshotPrefix`
  * (tlsSnapshotS3Prefix in src/lib/deploy/tls-snapshot.js) is where the backup
- * CronJob saves the vibecarbon-tls Secret; without it no snapshot is taken.
+ * CronJob saves the carbon8-tls Secret; without it no snapshot is taken.
  */
 export function renderBackupSettingsConfigMap(settings) {
   const prefix = settings.tlsSnapshotPrefix;
@@ -98,7 +98,7 @@ export function renderBackupSettingsConfigMap(settings) {
     'metadata:',
     `  name: ${BACKUP_SETTINGS_CONFIGMAP}`,
     '  labels:',
-    '    app: vibecarbon-backup',
+    '    app: carbon8-backup',
     '    component: backup',
     '  annotations:',
     '    kustomize.toolkit.fluxcd.io/prune: disabled',

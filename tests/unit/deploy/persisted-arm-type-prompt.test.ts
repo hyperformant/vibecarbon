@@ -1,8 +1,8 @@
 /**
  * The deploy prompt path (lib/deploy/prompts.js gatherDeploymentConfig)
- * refuses an ARM server type persisted in .vibecarbon.json. Arch audit
+ * refuses an ARM server type persisted in .carbon8.json. Arch audit
  * 2026-10-15: Scaleway's STANDARD2-A* line is arm64 and used to pass the
- * name-only guard. A hand-edited (or pre-guard) .vibecarbon.json is the one
+ * name-only guard. A hand-edited (or pre-guard) .carbon8.json is the one
  * path that reaches Pulumi without a prompt, so the run must stop with the
  * guard's message before any provisioning.
  */
@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('deploy refuses a persisted ARM server type', () => {
-  it('Scaleway compose with serverType STANDARD2-A2C-8G in .vibecarbon.json', async () => {
+  it('Scaleway compose with serverType STANDARD2-A2C-8G in .carbon8.json', async () => {
     projectConfig = {
       projectName: 'proj',
       environments: {
@@ -96,7 +96,7 @@ describe('deploy refuses a persisted ARM server type', () => {
     await expect(gatherDeploymentConfig({ env: 'prod', yes: true })).rejects.toThrow(ExitError);
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(errors.join('\n')).toContain(
-      ".vibecarbon/state.json serverType: 'STANDARD2-A2C-8G' is an ARM (aarch64) Scaleway server type.",
+      ".carbon8/state.json serverType: 'STANDARD2-A2C-8G' is an ARM (aarch64) Scaleway server type.",
     );
   });
 

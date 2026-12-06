@@ -571,7 +571,7 @@ describe('update run', () => {
       dueAfter();
       await go(['prod', '-y']);
       expect(text()).toContain(
-        'a restart is still due on master, so run vibecarbon update prod again',
+        'a restart is still due on master, so run carbon8 update prod again',
       );
       expect(text()).not.toContain(allClearLine());
       expect(exitCode).toBe(1);
@@ -614,7 +614,7 @@ describe('update run', () => {
     m.listUpdateTargets.mockResolvedValue({ tier: 'compose', targets: [], skipped: [] });
     await go(['prod', '-y']);
     expect(text()).toContain('could not find any servers for prod');
-    expect(text()).toContain('Run vibecarbon deploy prod to record them before you try again');
+    expect(text()).toContain('Run carbon8 deploy prod to record them before you try again');
     expect(text()).not.toContain(nothingToDoLine('prod'));
     expect(m.inspectAll).not.toHaveBeenCalled();
     expect(exitCode).toBe(1);

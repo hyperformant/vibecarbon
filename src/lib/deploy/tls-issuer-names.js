@@ -4,4 +4,4 @@
  */
 
 /** The local, contention-free issuer a pilot-standby's Certificates use. */
-export const STANDBY_SELFSIGNED_ISSUER = 'vibecarbon-standby-selfsigned';
+export const STANDBY_SELFSIGNED_ISSUER = 'carbon8-standby-selfsigned';

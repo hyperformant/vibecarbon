@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Safety-critical destroy gate (feedback_orphan_auto_destroy_hazard.md /
 // PR 1S): orphan Pulumi stacks (deployment interrupted before
-// .vibecarbon.json was saved, so they aren't tracked in project config) must
+// .carbon8.json was saved, so they aren't tracked in project config) must
 // NEVER be auto-destroyed under a bare `-y`. Auto-destroying orphans is
 // dangerous because an empty/mismatched s3Config makes stack discovery fall
 // back to the GLOBAL local Pulumi backend — a bare `-y` there can nuke a
@@ -120,7 +120,7 @@ describe('destroy orphan-gate (never auto-destroy orphan stacks without -orphans
   });
 
   // The stacks are where the project's state is: the bucket `stateStore`
-  // names (.vibecarbon.json, written by the first deploy), on the provider
+  // names (.carbon8.json, written by the first deploy), on the provider
   // that deployed there. The scan read `projectConfig.s3Config` before, a key
   // nothing writes, so it only ever listed the local backend. The keys come
   // from the provider's own resolver (Task 9g), never a raw HETZNER_* read,
@@ -256,7 +256,7 @@ describe('destroy orphan-gate (never auto-destroy orphan stacks without -orphans
     expect(verdicts[0]).toContain(
       'could not be checked for stacks left behind: getaddrinfo ENOTFOUND fsn1.your-objectstorage.com',
     );
-    expect(out).toContain('vibecarbon destroy -orphans');
+    expect(out).toContain('carbon8 destroy -orphans');
     expect(out).not.toContain('No orphan stacks found');
     expect(out).not.toContain('Nothing to destroy');
     expect(destroyK8sMock).not.toHaveBeenCalled();
@@ -354,7 +354,7 @@ describe('destroy orphan-gate (never auto-destroy orphan stacks without -orphans
     expect(verdicts).toHaveLength(1);
     expect(verdicts[0]).toMatch(/UNVERIFIED\s+server\s+proj-leaked-env-master \(id 42\)/);
     expect(verdicts[0]).toMatch(/server delete failed: 500/);
-    expect(out).toMatch(/`vibecarbon destroy -orphans`/);
+    expect(out).toMatch(/`carbon8 destroy -orphans`/);
   });
 
   it('exits 0 when every orphan stack is destroyed', async () => {

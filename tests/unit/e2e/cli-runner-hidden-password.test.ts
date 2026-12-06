@@ -1,5 +1,5 @@
 /**
- * runCreate hands the e2e admin password to `vibecarbon create` as its own
+ * runCreate hands the e2e admin password to `carbon8 create` as its own
  * argument, and prints `<hidden>` wherever the command is shown: the
  * `[cli-runner]` header on stdout and in the scenario log, and the perf label.
  *

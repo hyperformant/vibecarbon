@@ -167,7 +167,7 @@ describe('cleanEnv git-context stripping', () => {
 
   it('strips git hook context vars so spawned git targets the generated repo, not the host repo', () => {
     // Live RCA (2026-07-08 release push): the repo pre-push hook runs the
-    // integration suite; git exports GIT_DIR while running hooks, `vibecarbon
+    // integration suite; git exports GIT_DIR while running hooks, `carbon8
     // create`'s spawned `git init` inherited it, and every generated project
     // repo landed at $GIT_DIR (the HOST repo) — .git/hooks/pre-commit ENOENT
     // in all 23 create-based suites. cleanEnv must drop the git-context vars.
@@ -198,7 +198,7 @@ describe('cleanEnv git-context stripping', () => {
 /**
  * The package-manager run-context leak. npm, pnpm and bun hand their config to
  * children as `npm_config_*` (plus `npm_command`, `npm_execpath`,
- * `npm_lifecycle_*`, `npm_package_*` and `pnpm_config_*`), so a `vibecarbon`
+ * `npm_lifecycle_*`, `npm_package_*` and `pnpm_config_*`), so a `carbon8`
  * run through `pnpm dlx`, `bunx` or `pnpm run` passes the wrapper's config to
  * the npm we spawn. Any inherited setting can be a later npm's hard error, so
  * the whole namespace goes, not a list of known-bad names.
@@ -207,7 +207,7 @@ describe('cleanEnv git-context stripping', () => {
 describe('cleanEnv package-manager run-context stripping', () => {
   const INJECTED = {
     // The exact var that broke the run, plus the three npm warned about.
-    npm_config_allow_scripts: 'vibecarbon',
+    npm_config_allow_scripts: 'carbon8',
     npm_config_verify_deps_before_run: 'false',
     npm_config_npm_globalconfig: '/home/someone/.nvm/etc/npmrc',
     npm_config__jsr_registry: 'https://npm.jsr.io/',
@@ -219,9 +219,9 @@ describe('cleanEnv package-manager run-context stripping', () => {
     npm_command: 'run-script',
     npm_execpath: '/home/someone/.pnpm/pnpm.cjs',
     npm_lifecycle_event: 'test:e2e:batch',
-    npm_package_name: 'vibecarbon',
+    npm_package_name: 'carbon8',
     pnpm_config_verify_deps_before_run: 'false',
-    PNPM_PACKAGE_NAME: 'vibecarbon',
+    PNPM_PACKAGE_NAME: 'carbon8',
   };
 
   const readChildEnv = (names: string[]): string[] => {

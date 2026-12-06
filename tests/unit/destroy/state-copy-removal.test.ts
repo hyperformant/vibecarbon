@@ -17,7 +17,7 @@ import { projectConfigStore } from '../helpers/project-config-store.js';
 
 const DERIVED = 'myapp-cd9ecc-storage-pulumi-state-aaaaaa';
 const PINNED = 'vc-e2e-state-shared';
-const KEY = 'vibecarbon/myapp/state.json';
+const KEY = 'carbon8/myapp/state.json';
 
 const store = projectConfigStore();
 const promptCreds = vi.fn(async () => ({ accessKey: 'ak', secretKey: 'sk' }) as object | null);

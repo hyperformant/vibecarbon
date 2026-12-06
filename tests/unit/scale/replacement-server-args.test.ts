@@ -89,7 +89,7 @@ describe('buildReplacementServerArgs — image + user-data are provider-owned', 
     expect(args.sshKeys).toEqual([42]);
     expect(args.firewalls).toEqual(['fw-1']);
     expect(args.labels).toEqual({
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       project: 'proj',
       environment: 'prod',
     });
@@ -183,7 +183,7 @@ describe('createServer wire-level ssh-key contract — canonical arg name pinned
 });
 
 describe('createServer firewall-attach contract — a replacement server is never unfirewalled', () => {
-  // `vibecarbon scale` blue-green-replaces a compose server by calling
+  // `carbon8 scale` blue-green-replaces a compose server by calling
   // provider.createServer() directly, OUTSIDE Pulumi, then deletes the old
   // (firewalled) one. It passed `firewallId: envConfig.firewallId` — a key no
   // writer has ever set — so `firewalls` was always [] and every replacement

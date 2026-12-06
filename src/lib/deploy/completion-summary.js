@@ -63,8 +63,8 @@ export function completionSummaryLines({ environment, domain, dnsProvider, entry
 
   lines.push(
     '',
-    `vibecarbon status ${environment}    # health of every container`,
-    `vibecarbon diagnose ${environment}  # full state dump if something looks off`,
+    `carbon8 status ${environment}    # health of every container`,
+    `carbon8 diagnose ${environment}  # full state dump if something looks off`,
   );
   return lines;
 }

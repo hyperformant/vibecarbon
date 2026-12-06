@@ -24,7 +24,7 @@ the terminal (`src/lib/deploy/k8s/k3s.js`); a Traefik rollout that times
 out writes kubectl's stderr there too, and its warning ends with the last
 line (`waitForTraefikRollout`).
 
-`configure cicd` says how many keys titled "vibecarbon deploy branch" a
+`configure cicd` says how many keys titled "carbon8 deploy branch" a
 rotation found and removed, and why it keeps exactly one
 (`rotatedKeysLine` in `src/lib/deploy/k8s/deploy-branch-guard.js`); while a
 build of main is queued or running it names the run and its URL instead
@@ -32,7 +32,7 @@ of saying to start one (`readRunningBuild` in
 `src/lib/deploy/k8s/ghcr-pull-secret.js`, one read-only `gh api` call). Every
 end after Stage 1 (an outro, a refusal, the firewall gate, a cancelled
 prompt) names, once, exactly the files this run changed that are still
-uncommitted, `.vibecarbon.json` among them, with the command that commits
+uncommitted, `.carbon8.json` among them, with the command that commits
 and pushes those, last on its own line, and says nothing about committing
 when there are none (`src/lib/uncommitted-changes.js`; an exit says it from
 the process's `exit` event). A missing build workflow is refused naming
@@ -77,7 +77,7 @@ it, which `configure cicd` refuses (`refuseFluxDeclaredReplicas`).
 volumes and a key it does make; a GitOps
 deploy pulled an image nothing used; `status e4` was refused; kubectl's
 lines broke the CLI's own output; the commit line was wrong on every run
-and left `.vibecarbon.json` uncommitted; upgrade added 21 files `create`
+and left `.carbon8.json` uncommitted; upgrade added 21 files `create`
 never copies, and the build workflow where CI/CD was never set up; and
 half of a k8s-ha pair was out of sight of `diagnose` and `shell`.
 

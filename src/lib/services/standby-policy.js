@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const SERVICES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'services');
 const POLICIES = ['primary-only', 'with-app-tier'];
-const FAILOVER_NAMESPACE = 'vibecarbon';
+const FAILOVER_NAMESPACE = 'carbon8';
 
 const isStringList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x);
 

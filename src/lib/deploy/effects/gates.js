@@ -7,7 +7,7 @@
  * says how: compose tiers ask the app on the role primary over SSH (3 min,
  * no DNS or certificate involved), name the Traefik log tail on pending TLS,
  * and snapshot acme.json; k8s tiers ask the public URL (20 min, so a domain is
- * required), run the ACME watchdog, and snapshot Secret/vibecarbon-tls. The
+ * required), run the ACME watchdog, and snapshot Secret/carbon8-tls. The
  * TLS look is one probe everywhere (tls-ready.js waitForTrustedTls).
  */
 import { existsSync } from 'node:fs';
@@ -246,7 +246,7 @@ async function failPublicProbe(ctx, s, probeResult) {
   const reason = probeFailureReason(probeResult);
   s.stop(`Public health probe failed against ${link(`https://${domain}/api/health`)}; ${reason}`);
   // Capture diagnostics inline so a CI run failure surfaces the
-  // root cause without requiring a follow-up `vibecarbon diagnose`.
+  // root cause without requiring a follow-up `carbon8 diagnose`.
   // The cluster is about to be destroyed by the test runner; once
   // it's gone, kubectl probes return nothing. We spawn each tool via
   // runCommandAsync (array argv, no shell): domain and environment come
@@ -282,7 +282,7 @@ async function failPublicProbe(ctx, s, probeResult) {
     // dump shows in its place when there is none.
     const kube = (argv, skipped = '(skipped: no kubeconfig)') =>
       kcExists ? safeRun('kubectl', ['--kubeconfig', kubeconfig, ...argv]) : skipped;
-    // ALL namespaces, not just `vibecarbon`: a vibecarbon-only dump
+    // ALL namespaces, not just `carbon8`: a carbon8-only dump
     // cannot show a Certificate elsewhere (a leftover or a user's own)
     // racing ours for the same ACME order, exactly the ambiguity that
     // made the 2026-08-11 e3 post-mortem harder than it needed to be.
@@ -290,7 +290,7 @@ async function failPublicProbe(ctx, s, probeResult) {
       ['get', 'certificate,certificaterequest,order,challenge', '--all-namespaces', '-o', 'wide'],
       `(kubeconfig not present at ${kubeconfig}, checked ${kubeconfigCandidates.join(', ')})`,
     );
-    const events = await kube(['get', 'events', '-n', 'vibecarbon', '--sort-by=.lastTimestamp']);
+    const events = await kube(['get', 'events', '-n', 'carbon8', '--sort-by=.lastTimestamp']);
     // Trim events to the most recent 30 lines.
     const recentEvents = events.split('\n').slice(-30).join('\n');
     // Direct curl probes surface the actual TLS/HTTP error from the
@@ -325,15 +325,15 @@ async function failPublicProbe(ctx, s, probeResult) {
     // failure logs live: `Readiness check failed: { error: ... }`)
     // turns "deploy probe got 404" from a riddle into a directly
     // actionable error.
-    const pods = await kube(['get', 'pods', '-n', 'vibecarbon', '-o', 'wide']);
-    const endpoints = await kube(['get', 'endpoints', '-n', 'vibecarbon']);
+    const pods = await kube(['get', 'pods', '-n', 'carbon8', '-o', 'wide']);
+    const endpoints = await kube(['get', 'endpoints', '-n', 'carbon8']);
     // App pod logs (last 100 lines). If multiple replicas, this picks
     // by deployment selector, same as `kubectl logs deploy/app`.
     const appLogs = await kube([
       'logs',
       'deployment/app',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '--tail=100',
       '--all-containers',
     ]);
@@ -341,8 +341,8 @@ async function failPublicProbe(ctx, s, probeResult) {
       `Deploy completed but the app is not serving traffic.\n` +
         `\n--- DNS (dig +short ${domain}) ---\n${dig || '(empty)'}\n` +
         `\n--- cert-manager state (all namespaces) ---\n${certs}\n` +
-        `\n--- Pods (vibecarbon ns) ---\n${pods}\n` +
-        `\n--- Service endpoints (vibecarbon ns) ---\n${endpoints}\n` +
+        `\n--- Pods (carbon8 ns) ---\n${pods}\n` +
+        `\n--- Service endpoints (carbon8 ns) ---\n${endpoints}\n` +
         `\n--- App pod logs (last 100) ---\n${appLogs}\n` +
         `\n--- Recent events (last 30) ---\n${recentEvents}\n` +
         `\n--- curl -kvI https://${domain}/api/health (HEAD) ---\n${curlVerbose}\n` +
@@ -356,7 +356,7 @@ async function failPublicProbe(ctx, s, probeResult) {
       `Deploy completed but the app is not serving traffic. Check:\n` +
         `  - DNS: dig +short ${domain}\n` +
         `  - Pods: kubectl --kubeconfig ${kubeconfig} get pods -A\n` +
-        `  - Certs: kubectl --kubeconfig ${kubeconfig} get certificate -n vibecarbon\n` +
+        `  - Certs: kubectl --kubeconfig ${kubeconfig} get certificate -n carbon8\n` +
         `(Auto-diagnostic capture failed: ${diagErr instanceof Error ? diagErr.message : String(diagErr)})`,
     );
   }
@@ -374,7 +374,7 @@ async function failPublicProbe(ctx, s, probeResult) {
   console.log(failLine);
   // Throw rather than process.exit(1): process.exit aborts before
   // the deploy-logger's stream flushes, so the entire diagnostic
-  // dump above is silently lost from the .vibecarbon/logs/ file.
+  // dump above is silently lost from the .carbon8/logs/ file.
   // (RCA from k8s-ha probe failure 2026-04-30: detail log ended
   // mid-spinner with no diagnostic preserved.) withDeployLog's
   // catch path writes the error trace, awaits the file close, then
@@ -409,7 +409,7 @@ const acmeWatchdog = (kubeconfig) =>
  * the orchestrator's final save persists as envConfig.tls. It never fails the
  * deploy: a pending state is one warning that names the cause and who retries
  * (the server's tls-retry cron, carbon/backup/tls-retry.sh, or cert-manager)
- * and points at `vibecarbon status`. Skipped without a domain (the step's
+ * and points at `carbon8 status`. Skipped without a domain (the step's
  * when).
  */
 async function verifyTlsReady(ctx) {
@@ -482,10 +482,10 @@ async function verifyTlsReady(ctx) {
     k8s || managedDns
       ? ''
       : 'If it still has no certificate after that, this restarts the retries:\n' +
-        `  vibecarbon deploy ${ctx.environment}\n`;
+        `  carbon8 deploy ${ctx.environment}\n`;
   p.log.warn(
     `TLS pending: ${domain} does not serve a trusted certificate yet (${verdict.reason}). ` +
-      `The app is deployed. ${retries} Run \`vibecarbon status\` to follow it.\n` +
+      `The app is deployed. ${retries} Run \`carbon8 status\` to follow it.\n` +
       `${rearm}${verdict.detail}`,
   );
 }
@@ -506,7 +506,7 @@ async function snapshotTls(ctx) {
       kubeconfig: servingKubeconfig(ctx),
       s3Config: ctx.s3Config,
       backupS3Config: ctx.backupS3Config,
-      // Set by the cluster deploy when it restored Secret/vibecarbon-tls.
+      // Set by the cluster deploy when it restored Secret/carbon8-tls.
       tlsRestoredAt: ctx.primaryResult?.tlsRestoredAt ?? null,
     });
     return;
@@ -530,12 +530,12 @@ async function snapshotTls(ctx) {
 
 /**
  * The k8s snapshot of a trusted domain: the serving cluster's
- * Secret/vibecarbon-tls is saved as the env's snapshot (its public serial is
+ * Secret/carbon8-tls is saved as the env's snapshot (its public serial is
  * logged). One certificate per name: a trusted domain must serve the very
- * certificate Secret/vibecarbon-tls holds, since that is the one the snapshot
+ * certificate Secret/carbon8-tls holds, since that is the one the snapshot
  * and every restore cover; a different served serial is one warning (another
  * certificate for the same name is loaded in Traefik). On a deploy whose
- * restore wrote Secret/vibecarbon-tls (`tlsRestoredAt`), it also runs the
+ * restore wrote Secret/carbon8-tls (`tlsRestoredAt`), it also runs the
  * one-shot re-issue check (tls-reissue-watch.js): a CertificateRequest
  * created after the restore is one warning with cert-manager's reason. Never
  * throws. `deps` are test seams.
@@ -606,7 +606,7 @@ export async function snapshotK8sTls({
 }
 
 /**
- * Warn when `domain` serves another certificate than Secret/vibecarbon-tls
+ * Warn when `domain` serves another certificate than Secret/carbon8-tls
  * holds. Both serials are public. Silent when either cannot be read: an
  * unread serial proves nothing either way. Never throws.
  *
@@ -623,9 +623,9 @@ async function warnOnServedSerialMismatch({ domain, environment, readServed, rea
   }
   if (!served || !secret || served === secret) return;
   p.log.warn(
-    `${domain} serves certificate serial ${served}, but Secret vibecarbon-tls holds serial ${secret}. ` +
+    `${domain} serves certificate serial ${served}, but Secret carbon8-tls holds serial ${secret}. ` +
       'Traefik has a second certificate for this name, so a restored certificate may not be the one your domain serves. ' +
-      `Run \`vibecarbon diagnose ${environment}\` and look for another Certificate or TLS Secret that covers ${domain}.`,
+      `Run \`carbon8 diagnose ${environment}\` and look for another Certificate or TLS Secret that covers ${domain}.`,
   );
 }
 

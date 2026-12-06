@@ -169,12 +169,12 @@ describe('readHostMaintenance', () => {
   it('k8s names both nodes, the unannotated one not reporting, and takes the earliest since', async () => {
     const getNodes = async () => ({
       items: [
-        { metadata: { name: 'worker-1', annotations: { 'vibecarbon.dev/host-state': read('due.json') } } },
+        { metadata: { name: 'worker-1', annotations: { 'carbon8.dev/host-state': read('due.json') } } },
         {
           metadata: {
             name: 'worker-2',
             annotations: {
-              'vibecarbon.dev/host-state': JSON.stringify({
+              'carbon8.dev/host-state': JSON.stringify({
                 v: 1,
                 host: 'worker-2',
                 rebootRequired: true,
@@ -202,7 +202,7 @@ describe('readHostMaintenance', () => {
     const result = await readHostMaintenance({
       isKubernetes: true,
       getNodes: async () => ({
-        items: [{ metadata: { name: 'node-a', annotations: { 'vibecarbon.dev/host-state': read('clear.json') } } }],
+        items: [{ metadata: { name: 'node-a', annotations: { 'carbon8.dev/host-state': read('clear.json') } } }],
       }),
     });
     expect(result.servers[0].name).toBe('node-a');
@@ -219,15 +219,15 @@ describe('readHostMaintenance', () => {
     ).rejects.toBeInstanceOf(K8sApiError);
   });
 
-  it('envName passes a valid VIBECARBON_ENV through', async () => {
-    vi.stubEnv('VIBECARBON_ENV', 'prod_1.eu');
+  it('envName passes a valid CARBON8_ENV through', async () => {
+    vi.stubEnv('CARBON8_ENV', 'prod_1.eu');
     expect((await readHostMaintenance({})).envName).toBe('prod_1.eu');
   });
 
   it.each(['', 'a b', '-x', '<b>x</b>', 'x'.repeat(101), 'x; rm -rf /'])(
     'envName is null for %j',
     async (value) => {
-      vi.stubEnv('VIBECARBON_ENV', value);
+      vi.stubEnv('CARBON8_ENV', value);
       expect((await readHostMaintenance({})).envName).toBeNull();
     }
   );

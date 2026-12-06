@@ -16,23 +16,23 @@ describe('displayCommand', () => {
     expect(displayCommand(null)).toBeNull();
   });
 
-  it('joins a plain command with the vibecarbon prefix', () => {
-    expect(displayCommand(['up'])).toBe('vibecarbon up');
+  it('joins a plain command with the carbon8 prefix', () => {
+    expect(displayCommand(['up'])).toBe('carbon8 up');
   });
 
   it('appends envName for an envScoped command when envName is given', () => {
     expect(displayCommand(['scale'], { envName: 'prod', envScoped: true })).toBe(
-      'vibecarbon scale prod',
+      'carbon8 scale prod',
     );
   });
 
   it('leaves an envScoped command unchanged when envName is not given', () => {
-    expect(displayCommand(['scale'], { envScoped: true })).toBe('vibecarbon scale');
+    expect(displayCommand(['scale'], { envScoped: true })).toBe('carbon8 scale');
   });
 
   it('leaves a <name> placeholder as-is when the command is not envScoped', () => {
     expect(displayCommand(['deploy', '<name>'], { envName: 'prod', envScoped: false })).toBe(
-      'vibecarbon deploy <name>',
+      'carbon8 deploy <name>',
     );
   });
 });
@@ -44,7 +44,7 @@ describe('stepBlock', () => {
       title: 'Start local development',
       why: 'Starts the Docker services and dev server so you can build and test locally.',
       command: ['up'],
-      display: 'vibecarbon up',
+      display: 'carbon8 up',
       canLaunch: true,
       blocksTerminal: true,
       optional: false,
@@ -53,7 +53,7 @@ describe('stepBlock', () => {
     expect(lines[0]).toBe(step.why);
     expect(lines[1]).toBe('');
     expect(lines.some((line) => line.includes('# Start local development'))).toBe(true);
-    expect(lines.some((line) => line.includes('vibecarbon up'))).toBe(true);
+    expect(lines.some((line) => line.includes('carbon8 up'))).toBe(true);
   });
 
   it('trims the trailing blank line', () => {
@@ -62,7 +62,7 @@ describe('stepBlock', () => {
       title: 'Configure services (optional)',
       why: 'Sets up cloud provider credentials, payments, OAuth, SMTP and CI/CD before your first deploy. Deploy works without it.',
       command: ['configure'],
-      display: 'vibecarbon configure',
+      display: 'carbon8 configure',
       canLaunch: true,
       blocksTerminal: false,
       optional: true,
@@ -79,9 +79,9 @@ describe('menuLines', () => {
     { value: 'nothing', label: 'Nothing right now', command: null, envScoped: false },
   ];
 
-  it('includes vibecarbon scale prod for a scale item when envName is given', () => {
+  it('includes carbon8 scale prod for a scale item when envName is given', () => {
     const lines = plain(menuLines(items, { envName: 'prod' }));
-    expect(lines.some((line) => line.includes('vibecarbon scale prod'))).toBe(true);
+    expect(lines.some((line) => line.includes('carbon8 scale prod'))).toBe(true);
   });
 
   it('skips items whose command is null', () => {
@@ -98,7 +98,7 @@ describe('menuLines', () => {
 describe('stateLines', () => {
   it('reports the no-project sentence', () => {
     expect(stateLines({ kind: 'no-project', cwd: '/tmp/empty' })).toEqual([
-      'Not in a Vibecarbon project.',
+      'Not in a Carbon8 project.',
     ]);
   });
 

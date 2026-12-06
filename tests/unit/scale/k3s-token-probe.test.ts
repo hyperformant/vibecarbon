@@ -1,5 +1,5 @@
 /**
- * `vibecarbon scale` on k8s reads the stack's k3s join token before it
+ * `carbon8 scale` on k8s reads the stack's k3s join token before it
  * resizes anything, through the real converge seam and the real probe
  * classifier. A failed read stops the scale with the probe's message; only a
  * stack the state backend doesn't have builds with a token the stack doesn't

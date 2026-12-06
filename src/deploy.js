@@ -1,9 +1,10 @@
 /**
- * Vibecarbon Deploy Command
+ * Carbon8 Deploy Command
  * Automates deployment to cloud providers with full environment management
  */
 
 import * as p from '@clack/prompts';
+import { carbon8Home } from './lib/carbon8-home.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { spinner } from './lib/cli/progress.js';
 import { runCommand } from './lib/command.js';
@@ -27,7 +28,6 @@ import { environmentNameProblem } from './lib/environment-name.js';
 import { ensureLockfile } from './lib/package-manager.js';
 import { buildGitAddNamedArgv, detectPackageManager } from './lib/project.js';
 import { assertInProjectDir } from './lib/project-guard.js';
-import { vibecarbonHome } from './lib/vibecarbon-home.js';
 
 // ============================================================================
 // COMMAND SPEC — single source of truth for argv parsing AND help output.
@@ -40,7 +40,7 @@ const SPEC = {
   description: [
     'Most settings (server type, S3, DNS, backup schedule, worker bounds)',
     "come from the interactive prompt or the environment's entry in",
-    '`.vibecarbon/state.json`. Power users who want one-shot scripted deploys',
+    '`.carbon8/state.json`. Power users who want one-shot scripted deploys',
     'set that entry once and re-run with `-y` to skip confirmations. The file',
     'is git-ignored, so an entry you set by hand stays on this machine.',
   ].join('\n'),
@@ -85,7 +85,7 @@ const SPEC = {
       name: 'server-type',
       value: '<id>',
       description:
-        'Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default. A running HA pair keeps its types, so it never has both sides down at once: scale changes them.',
+        'Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .carbon8/state.json sets them per role. Without it a scripted deploy takes the region default. A running HA pair keeps its types, so it never has both sides down at once: scale changes them.',
     },
     {
       name: 'full',
@@ -112,26 +112,26 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon deploy', description: 'prompts for env (defaults to prod)' },
+    { command: 'carbon8 deploy', description: 'prompts for env (defaults to prod)' },
     {
-      command: 'vibecarbon deploy prod -region fsn1 -server-type cpx22 -y',
+      command: 'carbon8 deploy prod -region fsn1 -server-type cpx22 -y',
       description: 'scripted compose deploy at an explicit placement',
     },
-    { command: 'vibecarbon deploy prod', description: 'env seeded; prompts for the rest' },
+    { command: 'carbon8 deploy prod', description: 'env seeded; prompts for the rest' },
     {
-      command: 'vibecarbon deploy prod -mode k8s-ha -region hel1 -y',
+      command: 'carbon8 deploy prod -mode k8s-ha -region hel1 -y',
       description: 'scripted HA k8s deploy to Helsinki',
     },
     {
-      command: 'vibecarbon deploy prod -full',
+      command: 'carbon8 deploy prod -full',
       description: 'redo a previously-failed deploy from scratch',
     },
     {
-      command: 'vibecarbon deploy prod -mode k8s -restore latest -y',
+      command: 'carbon8 deploy prod -mode k8s -restore latest -y',
       description: 'stand up a fresh cluster and restore the DB from S3 (DR)',
     },
     {
-      command: 'vibecarbon deploy prod -mode k8s-ha -allow-degraded',
+      command: 'carbon8 deploy prod -mode k8s-ha -allow-degraded',
       description: 'finalize an HA deploy even if the standby is not yet streaming (degraded DR)',
     },
   ],
@@ -162,12 +162,12 @@ function buildLegacyArgs(values, positional) {
     // Server type is settable again (2026-09-15): a -y compose deploy with
     // no serverType in the env block took the region's MEDIUM-tier default
     // (cpx32/cx33, ~2x cpx22) and the only override was editing
-    // .vibecarbon.json — see the region-move runbook in docs/deploy-hetzner.md.
+    // .carbon8.json. See the region-move runbook in docs/deploy-hetzner.md.
     // Name matches `failover -server-type`; `scale -type` means "scale TO".
     serverType: values['server-type'] || null,
     // Per-role server types, domain, DNS, object-storage keys and region,
     // backup settings and worker bounds have no flag: the interactive prompt
-    // and `.vibecarbon.json` cover them.
+    // and `.carbon8.json` cover them.
     // direct / push are mutated by the interactive build-mode prompt
     // in lib/deploy/prompts.js when CI/CD is configured. Keep them
     // initialized for the orchestrator's resolveBuildMode read.
@@ -204,7 +204,7 @@ export function deployRerunCommand(environment, values) {
     'lineage',
   ];
   return [
-    `vibecarbon deploy ${environment}`,
+    `carbon8 deploy ${environment}`,
     ...valued.filter((name) => values[name]).map((name) => `-${name} ${values[name]}`),
     ...(values['allow-degraded'] ? ['-allow-degraded'] : []),
     ...(values.y ? ['-y'] : []),
@@ -220,10 +220,10 @@ export function deployRerunCommand(environment, values) {
  * @param {Record<string, any>} positional - parsed positionals
  */
 async function main(values, positional) {
-  // 0a. Confirm we're inside a Vibecarbon project before anything else.
+  // 0a. Confirm we're inside a Carbon8 project before anything else.
   // assertInProjectDir() is the documented FIRST action for every
   // project-scoped command (see lib/project-guard.js): an accidental
-  // `vibecarbon deploy` from a parent directory (e.g. ~/repos) must print
+  // `carbon8 deploy` from a parent directory (e.g. ~/repos) must print
   // the canonical "not in a project" message and exit non-zero — it must not
   // fall through to a secret-scan that walks sibling repos. This matches
   // scale/backup/restore/failover, which all assert first.
@@ -234,7 +234,7 @@ async function main(values, positional) {
   // GitOps, throwaway e2e repos), and a leak there is permanent
   // — GitHub's secret-scanner will email the user even if the repo is
   // deleted seconds later. Block early; tell the operator how to opt
-  // out a confirmed false positive via .vibecarbonignore.
+  // out a confirmed false positive via .carbon8ignore.
   {
     const { refuseIfSecretsPresent } = await import('./lib/secret-scan.js');
     await refuseIfSecretsPresent('deploy');
@@ -255,7 +255,7 @@ async function main(values, positional) {
   // that only lives in `.env.local` (hand-migrated env, `configure` never
   // run) deploys as blank. Two tiers: required keys stop the deploy here;
   // everything else is a loud warning naming the keys, since a key can be
-  // local-first mid-setup (vibecarbon.com 2026-08-22: STRIPE_/SMTP_ shipped
+  // local-first mid-setup (carbon8.dev 2026-08-22: STRIPE_/SMTP_ shipped
   // empty).
   {
     const { findEnvDrift, findMissingRequiredEnv } = await import('./lib/project.js');
@@ -264,7 +264,7 @@ async function main(values, positional) {
     // missing `.env` is the usual cause: it is gitignored, so a fresh clone or
     // a second worktree has none. Warning here and failing at the stack's
     // start meant a server was provisioned, the image pushed and DNS
-    // repointed first (vibecarbon-web prod move, 2026-09-15). Stop before
+    // repointed first (carbon8-web prod move, 2026-09-15). Stop before
     // anything is created.
     const missing = findMissingRequiredEnv(process.cwd());
     if (missing.length > 0) {
@@ -272,8 +272,8 @@ async function main(values, positional) {
         `A deploy needs these keys, and they are empty or missing in .env:\n  ${missing.join(', ')}\n` +
           'A deploy ships .env in every mode (.env.local never leaves this machine). ' +
           'If you are deploying from a fresh clone or another worktree, copy ' +
-          '.env (and .vibecarbon/) from the checkout you last deployed from; otherwise run ' +
-          '`vibecarbon configure`, which writes both files. Nothing was provisioned.',
+          '.env (and .carbon8/) from the checkout you last deployed from; otherwise run ' +
+          '`carbon8 configure`, which writes both files. Nothing was provisioned.',
       );
       process.exit(1);
     }
@@ -287,7 +287,7 @@ async function main(values, positional) {
         `These keys are set in .env.local but empty or missing in .env:\n  ${drifted.join(', ')}\n` +
           'A deploy ships .env, so the deployed app will not see them. ' +
           'If they are app config (not provider credentials), copy them into .env. ' +
-          '`vibecarbon configure` writes both files.',
+          '`carbon8 configure` writes both files.',
       );
     }
   }
@@ -297,7 +297,7 @@ async function main(values, positional) {
   // the orchestration code stays untouched.
   const args = buildLegacyArgs(values, positional);
 
-  // A bare `vibecarbon deploy` asks which environment, defaulting to prod.
+  // A bare `carbon8 deploy` asks which environment, defaulting to prod.
   // Asked here, before the env-scoped preflight below, so every gate checks
   // the environment the operator actually picked.
   args.env = await promptEnvironmentName(args);
@@ -357,7 +357,7 @@ async function main(values, positional) {
   // a strict `npm ci`. Absent the lockfile, the build dies at COPY with a raw
   // BuildKit error — after every prompt is answered and, on the cloud paths,
   // after the infrastructure exists. This runs before executeDeployment, so the
-  // failure is still free. A project from `vibecarbon create` always has its
+  // failure is still free. A project from `carbon8 create` always has its
   // lockfile, so the common path is a single existsSync.
   //
   // Deliberately AFTER gatherDeploymentConfig, not among the 0x preflights:
@@ -428,7 +428,7 @@ export async function run(args) {
   } catch (err) {
     // The logger has already restored stdout/stderr by the time we reach
     // this catch. Print where the log lives so the operator can review.
-    const logDirHint = `${vibecarbonHome()}/logs/`;
+    const logDirHint = `${carbon8Home()}/logs/`;
     console.error(`\nDeploy log saved under ${logDirHint}`);
     throw err;
   }

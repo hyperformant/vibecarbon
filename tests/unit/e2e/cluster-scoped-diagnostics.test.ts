@@ -5,7 +5,7 @@
  * Motivation — two blind RCAs, both because the bundle was namespace-blind:
  *
  *  - 2026-07-27: a cluster-scoped deploy failure produced a bundle that
- *    covered only the `vibecarbon` namespace (logged as carbon-autoscaler
+ *    covered only the `carbon8` namespace (logged as carbon-autoscaler
  *    a carbon-autoscaler follow-up).
  *  - 2026-07-31 (k8s e3): deploy died on "cluster-autoscaler rollout status
  *    failed (timeout 300s)". cluster-autoscaler runs in kube-system, and the
@@ -24,7 +24,7 @@ import {
   isClusterScopedStep,
 } from '../../e2e/utils/cluster-diagnostics.js';
 
-const KC = '/tmp/proj/.vibecarbon/kubeconfig-e3';
+const KC = '/tmp/proj/.carbon8/kubeconfig-e3';
 const LABEL = 'kubeconfig-e3';
 
 describe('isClusterScopedStep', () => {
@@ -86,7 +86,7 @@ describe('buildClusterScopedDiagnostics', () => {
       expect(nsScripts.some((s) => s.includes('logs'))).toBe(true);
     }
     expect(CLUSTER_DIAG_NAMESPACES).toContain('kube-system');
-    expect(CLUSTER_DIAG_NAMESPACES).toContain('vibecarbon');
+    expect(CLUSTER_DIAG_NAMESPACES).toContain('carbon8');
   });
 
   it('covers every other namespace the status check counts, with describe and both logs', () => {
@@ -96,7 +96,7 @@ describe('buildClusterScopedDiagnostics', () => {
     // One -A listing minus the two namespaces covered above, ns/name pairs.
     for (const s of [describeCmd, logsCmd]) {
       expect(s).toContain('get pods -A --no-headers');
-      expect(s).toContain('$1!="kube-system" && $1!="vibecarbon"');
+      expect(s).toContain('$1!="kube-system" && $1!="carbon8"');
       expect(s).toContain(`head -${CLUSTER_DIAG_MAX_PODS}`);
       expect(s).toContain('timeout ');
     }

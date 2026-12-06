@@ -398,7 +398,7 @@ describe('compose-ha scale: the standby arm reseeds, never restores', () => {
       provider: { ...(ctx.provider as object) },
     });
     expect(h.outro.at(-1)).toMatch(
-      /Replication is degraded: run vibecarbon deploy prod to resync the standby/,
+      /Replication is degraded: run carbon8 deploy prod to resync the standby/,
     );
   });
 
@@ -543,6 +543,6 @@ describe('rejoinComposeStandby on a pair that has failed over', () => {
     expect(out).toBe('degraded');
     expect(h.reseeds).toEqual([]);
     expect(h.degraded.value).toBe(1);
-    expect(warnings[0]).toMatch(/has failed over at some point.*vibecarbon deploy prod/);
+    expect(warnings[0]).toMatch(/has failed over at some point.*carbon8 deploy prod/);
   });
 });

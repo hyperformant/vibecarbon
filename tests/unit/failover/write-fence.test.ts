@@ -207,8 +207,8 @@ describe('the reseed never carries the fence into a promote', () => {
 
 describe('waitForAppTierGone (a quiesce is proven, not assumed)', () => {
   const list = [
-    { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-    { name: 'gone', namespace: 'vibecarbon', replicas: 1 },
+    { name: 'app', namespace: 'carbon8', replicas: 2 },
+    { name: 'gone', namespace: 'carbon8', replicas: 1 },
   ];
   const kubectlWith = (podsSeq: string[]) => {
     let i = 0;
@@ -234,7 +234,7 @@ describe('waitForAppTierGone (a quiesce is proven, not assumed)', () => {
       'get',
       'pods',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-l',
       'app.kubernetes.io/name=app',
       '-o',

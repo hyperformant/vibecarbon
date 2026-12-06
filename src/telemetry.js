@@ -1,7 +1,7 @@
 /**
- * `vibecarbon telemetry [on|off|status]` — control anonymous usage analytics.
+ * `carbon8 telemetry [on|off|status]`: control anonymous usage analytics.
  * The update check is not affected (it carries no data); see
- * https://vibecarbon.com/docs/telemetry
+ * https://carbon8.dev/docs/telemetry
  */
 
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
@@ -20,7 +20,7 @@ export const SPEC = {
     'Turn anonymous usage analytics on or off, or check whether they are on. The version',
     'update check carries no data and keeps running either way.',
     '',
-    'What is collected: https://vibecarbon.com/docs/telemetry',
+    'What is collected: https://carbon8.dev/docs/telemetry',
   ].join('\n'),
   positional: [
     {
@@ -34,8 +34,8 @@ export const SPEC = {
     { name: 'v', boolean: true, description: 'Show version' },
   ],
   examples: [
-    { command: 'vibecarbon telemetry', description: 'check whether analytics are on' },
-    { command: 'vibecarbon telemetry off', description: 'turn analytics off' },
+    { command: 'carbon8 telemetry', description: 'check whether analytics are on' },
+    { command: 'carbon8 telemetry off', description: 'turn analytics off' },
   ],
 };
 
@@ -58,7 +58,7 @@ export async function run(args, { stateDir = undefined, env = process.env } = {}
   if (sub === 'on') {
     setTelemetryDisabled(false, stateDir);
     console.log(
-      `${c.success('✓')} Telemetry enabled. Details: ${link('https://vibecarbon.com/docs/telemetry')}`,
+      `${c.success('✓')} Telemetry enabled. Details: ${link('https://carbon8.dev/docs/telemetry')}`,
     );
     return;
   }
@@ -67,17 +67,16 @@ export async function run(args, { stateDir = undefined, env = process.env } = {}
     console.log(`Telemetry is ${disabled ? c.warning('disabled') : c.success('enabled')}.`);
     if (disabled) {
       const state = getTelemetryState(stateDir);
-      if (env.VIBECARBON_TELEMETRY_DISABLED === '1')
-        console.log(c.dim('  reason: VIBECARBON_TELEMETRY_DISABLED=1'));
+      if (env.CARBON8_TELEMETRY_DISABLED === '1')
+        console.log(c.dim('  reason: CARBON8_TELEMETRY_DISABLED=1'));
       else if (env.DO_NOT_TRACK && env.DO_NOT_TRACK !== '0')
         console.log(c.dim('  reason: DO_NOT_TRACK is set'));
       else if (env.CI && env.CI !== '0') console.log(c.dim('  reason: CI environment'));
-      else if (state.disabled)
-        console.log(c.dim('  reason: disabled via `vibecarbon telemetry off`'));
+      else if (state.disabled) console.log(c.dim('  reason: disabled via `carbon8 telemetry off`'));
     }
-    console.log(c.dim(`  what is collected: ${link('https://vibecarbon.com/docs/telemetry')}`));
+    console.log(c.dim(`  what is collected: ${link('https://carbon8.dev/docs/telemetry')}`));
     return;
   }
-  console.error(`Unknown subcommand '${sub}'. Usage: vibecarbon telemetry [on|off|status]`);
+  console.error(`Unknown subcommand '${sub}'. Usage: carbon8 telemetry [on|off|status]`);
   process.exit(1);
 }

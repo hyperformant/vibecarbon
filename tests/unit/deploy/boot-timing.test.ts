@@ -388,7 +388,7 @@ describe('cloud-init phase marks', () => {
     expect(text).toContain(`echo "b.begin $(date +%s.%N)">>${BOOT_MARK_LOG}||true`);
     expect(text).toContain(`echo "b.end $(date +%s.%N)">>${BOOT_MARK_LOG}||true`);
     // The ready marker the deploy waits on still comes before the last mark.
-    expect(text.indexOf('/var/lib/vibecarbon/ready')).toBeLessThan(text.indexOf('"e $(date'));
+    expect(text.indexOf('/var/lib/carbon8/ready')).toBeLessThan(text.indexOf('"e $(date'));
   });
 });
 

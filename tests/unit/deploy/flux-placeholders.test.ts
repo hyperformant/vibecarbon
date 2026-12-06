@@ -58,14 +58,14 @@ const github = await import('../../../src/lib/github-environments.js');
 const { deployK8sGitOps } = await import('../../../src/lib/deploy/k8s/gitops-deploy.js');
 
 const SERVICES = join(REPO_ROOT, 'services');
-const PRIMARY = 'k8s/flux/clusters/primary/vibecarbon.yaml';
+const PRIMARY = 'k8s/flux/clusters/primary/carbon8.yaml';
 const TRAEFIK = 'k8s/base/traefik/deployment.yaml';
 const TRAEFIK_STRIP =
   / {4}# Traefik's image comes from[\s\S]*?\n {6}target:\n {8}kind: Deployment\n {8}name: traefik\n/;
 const CLAIM_STRIP =
   / {4}# Volumes are the CLI's too[\s\S]*?\n {6}target:\n {8}kind: PersistentVolumeClaim\n/;
 
-/** Every add-on `vibecarbon add` wires into k8s/base (it declares an entry). */
+/** Every add-on `carbon8 add` wires into k8s/base (it declares an entry). */
 const BASE_ADDONS = readdirSync(SERVICES).flatMap((name) => {
   const manifest = join(SERVICES, name, 'manifest.json');
   if (!existsSync(manifest)) return [];
@@ -238,10 +238,7 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
 
   function gitopsProject({ addons = false } = {}) {
     const project = addons ? withBaseAddons(createdProject()) : createdProject();
-    writeFileSync(
-      join(project, '.vibecarbon.json'),
-      `${JSON.stringify({ projectName: 'proj' })}\n`,
-    );
+    writeFileSync(join(project, '.carbon8.json'), `${JSON.stringify({ projectName: 'proj' })}\n`);
     return withGitOrigin(project);
   }
 
@@ -283,8 +280,8 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
     );
     // The current template's cluster file strips that object, so upgrade is
     // the way out.
-    expect(err?.message).toContain(`Run vibecarbon upgrade and take the new ${PRIMARY}`);
-    // Nothing changed on disk: not the GitHub refs, not .vibecarbon.json.
+    expect(err?.message).toContain(`Run carbon8 upgrade and take the new ${PRIMARY}`);
+    // Nothing changed on disk: not the GitHub refs, not .carbon8.json.
     expect(snapshot(project)).toEqual(before);
     expect(() => git(origin, 'rev-parse', '--verify', '-q', 'main')).toThrow();
     expect(() => git(project, 'rev-parse', '--verify', '-q', 'HEAD')).toThrow();
@@ -306,7 +303,7 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
     expect(err?.message).toContain(
       'Put the real value in place of {{APP_IMAGE}} in k8s/base/app/deployment.yaml',
     );
-    expect(err?.message).not.toMatch(/vibecarbon upgrade/);
+    expect(err?.message).not.toMatch(/carbon8 upgrade/);
   });
 
   it('a consistent tree deploys, with the Flux URL pointed at the real owner', async () => {
@@ -323,7 +320,7 @@ describe('deployK8sGitOps refuses a tree Flux would apply with a token', () => {
     expect(git(origin, 'show', 'main:k8s/base/kustomization.yaml')).toContain('  - redis/\n');
   });
 
-  // The build workflow pins the image on vibecarbon/deploy; this deploy
+  // The build workflow pins the image on carbon8/deploy; this deploy
   // fills no image tag, so {{IMAGE_TAG}} is a token like any other.
   it('an {{IMAGE_TAG}} token stops it like any other: it fills no image tag', async () => {
     const { project, origin } = gitopsProject();

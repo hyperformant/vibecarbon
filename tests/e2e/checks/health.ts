@@ -700,7 +700,7 @@ export async function checkSslValid(
   // tls-ready.js) stopped looking after its 180s first look, while issuance
   // carried on. It gets 32 x 15s = 480s here, so deploy plus this check
   // still cover the 660s the deploy used to wait on its own. Still no
-  // untrusted pass: past it, the env's state is what `vibecarbon status`
+  // untrusted pass: past it, the env's state is what `carbon8 status`
   // shows and the server's tls-retry cron owns the next attempt.
   const MAX_SSL_RETRIES = deps.tlsPending ? 32 : 12;
   const SSL_RETRY_DELAY_MS = 15_000;

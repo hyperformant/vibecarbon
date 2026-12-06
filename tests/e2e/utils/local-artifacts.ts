@@ -25,7 +25,7 @@ function bestEffortDocker(argv: readonly string[], timeoutMs = 30_000): string {
  * sweeps handle the cloud). k8s tiers keep the registry-prefixed
  * `10.0.1.1:5000/<projectName>:<sha>-<ts>` tag for the Deployment and reap only
  * `localhost:<port>/…` aliases; compose builds tag `<projectName>-app:local` /
- * `vibecarbon-local/<projectName>`. projectName is unique per run, so a
+ * `carbon8-local/<projectName>`. projectName is unique per run, so a
  * substring match on the repository is safe. Best effort during teardown, and
  * skipped when a rig is kept (VC_KEEP_*).
  */
@@ -81,7 +81,7 @@ const SCRATCH_PROJECT = /((?:testapp|citest)-[a-z0-9]+(?:-ha)?-(\d{13})-[a-z0-9]
 
 /**
  * Find the scratch project in an image repository or volume name. Covers every
- * tag scheme (`10.0.1.2:5000/<p>`, `vibecarbon-local/<p>`, `<p>-app`, and
+ * tag scheme (`10.0.1.2:5000/<p>`, `carbon8-local/<p>`, `<p>-app`, and
  * compose volumes `<p>_db_data`, which Docker prefixes with the compose
  * project). `createdAtMs` is the run's start time, which the name carries.
  */
@@ -202,14 +202,14 @@ export async function reapStaleLocalArtifacts(
 
     try {
       for (const name of readdirSync(tmpRoot)) {
-        if (!name.startsWith('vibecarbon-e2e-')) continue;
+        if (!name.startsWith('carbon8-e2e-')) continue;
         const path = join(tmpRoot, name);
         // A kept rig's project dir lives inside a run's temp dir, whose own
         // mtime does not move while iter-step works in it.
         if (liveDirs.some((d) => d === path || d.startsWith(path + sep))) continue;
         try {
           const st = statSync(path);
-          const isCaBundle = st.isFile() && /^vibecarbon-e2e-ca-bundle-.*\.pem$/.test(name);
+          const isCaBundle = st.isFile() && /^carbon8-e2e-ca-bundle-.*\.pem$/.test(name);
           if (!st.isDirectory() && !isCaBundle) continue;
           if (now - st.mtimeMs < tempMaxAgeMs) continue;
           rmSync(path, { recursive: true, force: true });

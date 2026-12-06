@@ -9,7 +9,7 @@
  * one parser (WALG_ROLE_PARSE_SH) on each run, so a move is one write and no
  * restart. k8s: a subPath of the db volume plus an intent ConfigMap that
  * db-guard.sh applies on each container start. compose: the host directory
- * `/opt/<project>/.vibecarbon-role`, bound read-only. Both are read back.
+ * `/opt/<project>/.carbon8-role`, bound read-only. Both are read back.
  * A k8s deploy skips the exec when the intent and the live record
  * (DB_ROLE_LIVE_KEY) both name its role; only a deploy sets the record, and
  * every intent apply blanks it.
@@ -24,7 +24,7 @@ import { DB_CONTAINER, DB_POD, dbExecArgv } from './db-workload.js';
 import { dropInactiveReplicationSlots, slotDropWarning } from './replication-slot.js';
 
 /** In-container path, both tiers. */
-export const WALG_ROLE_DIR = '/var/lib/vibecarbon/role';
+export const WALG_ROLE_DIR = '/var/lib/carbon8/role';
 export const WALG_ROLE_FILE = `${WALG_ROLE_DIR}/walg-role`;
 
 /**
@@ -62,10 +62,10 @@ export const FAILOVER_NOT_STARTED =
   'The failover did not start: the databases, their wal-g roles and DNS are unchanged.';
 
 /** The compose role directory on the host, relative to `/opt/<project>`. */
-export const COMPOSE_WALG_ROLE_HOST_DIR = '.vibecarbon-role';
+export const COMPOSE_WALG_ROLE_HOST_DIR = '.carbon8-role';
 
 /** k8s: the CLI-owned ConfigMap holding the durable role intent. */
-export const DB_ROLE_CONFIGMAP = 'vibecarbon-db-role';
+export const DB_ROLE_CONFIGMAP = 'carbon8-db-role';
 
 /** The intent, injected into the db container as an env var of the same name. */
 export const DB_ROLE_INTENT_KEY = 'VC_WALG_ROLE_INTENT';
@@ -171,7 +171,7 @@ export function dbRoleConfigMapManifest(role, { live = false } = {}) {
     'kind: ConfigMap',
     'metadata:',
     `  name: ${DB_ROLE_CONFIGMAP}`,
-    '  namespace: vibecarbon',
+    '  namespace: carbon8',
     'data:',
     `  ${DB_ROLE_INTENT_KEY}: ${role}`,
     `  ${DB_ROLE_LIVE_KEY}: ${live ? role : '""'}`,
@@ -180,7 +180,7 @@ export function dbRoleConfigMapManifest(role, { live = false } = {}) {
 }
 
 /**
- * What vibecarbon-db-role says now. Never throws: a missing or unreadable
+ * What carbon8-db-role says now. Never throws: a missing or unreadable
  * ConfigMap proves nothing, so it reads as nothing and the caller writes.
  *
  * @param {object} o
@@ -195,7 +195,7 @@ export async function readDbRoleRecord({ ip, kubectl }) {
         ip,
         [
           '-n',
-          'vibecarbon',
+          'carbon8',
           'get',
           `configmap/${DB_ROLE_CONFIGMAP}`,
           '-o',
@@ -218,7 +218,7 @@ export async function readDbRoleRecord({ ip, kubectl }) {
  * @returns {string[]}
  */
 export function k8sWalgRoleIntentApplyArgv() {
-  return ['-n', 'vibecarbon', 'apply', '-f', '-'];
+  return ['-n', 'carbon8', 'apply', '-f', '-'];
 }
 
 /**
@@ -255,7 +255,7 @@ export function podMountsWalgRoleDir(podJson) {
 }
 
 /** kubectl argv that reads the db pod, for podMountsWalgRoleDir. */
-const DB_POD_GET_ARGV = Object.freeze(['-n', 'vibecarbon', 'get', 'pod', DB_POD, '-o', 'json']);
+const DB_POD_GET_ARGV = Object.freeze(['-n', 'carbon8', 'get', 'pod', DB_POD, '-o', 'json']);
 
 /**
  * Does the ConfigMap prove the live file reads `role` (see the file header)?
@@ -323,7 +323,7 @@ export async function setK8sWalgRole({
     if (result.reason === 'no-role-mount') {
       throw new Error(
         `this cluster's db predates the live wal-g role (no ${WALG_ROLE_DIR} mount on ${DB_POD}); ` +
-          `run \`vibecarbon deploy ${envName || '<env>'}\` once (one db restart), then retry`,
+          `run \`carbon8 deploy ${envName || '<env>'}\` once (one db restart), then retry`,
       );
     }
     const detail = result.error ? `: ${result.error.message}` : '';
@@ -373,7 +373,7 @@ export async function setK8sWalgRole({
 
 /**
  * One SSH command for a compose host: write the role into
- * `/opt/<project>/.vibecarbon-role/walg-role` (bound read-only into the db
+ * `/opt/<project>/.carbon8-role/walg-role` (bound read-only into the db
  * container). Runs on the host, so it works with db stopped.
  *
  * @param {string} projectName
@@ -552,17 +552,17 @@ export function walgRoleDegradedMessage({ path, envName, promotedIp, detail, hel
   const verify =
     path === 'compose'
       ? `ssh root@${promotedIp} 'cat /opt/<project>/${COMPOSE_WALG_ROLE_HOST_DIR}/walg-role'`
-      : `ssh root@${promotedIp} 'kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} -- cat ${WALG_ROLE_FILE}'`;
+      : `ssh root@${promotedIp} 'kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} -- cat ${WALG_ROLE_FILE}'`;
   return (
     `FAILOVER COMPLETED, BACKUPS DID NOT. The promoted node (${promotedIp}) is serving, DNS ` +
     `is flipped and the role swap is persisted; but this failover could not prove that ` +
     `wal-g is archiving from it. ${detail} Until this is fixed the new primary holds the ` +
     `ONLY live copy of your data and is accumulating no recoverable backups. Check the ` +
     `write-guard with \`${verify}\` (it must print \`primary\`), then re-run ` +
-    `\`vibecarbon deploy ${envName}\`; a deploy writes the wal-g role from the now-swapped ` +
+    `\`carbon8 deploy ${envName}\`; a deploy writes the wal-g role from the now-swapped ` +
     `config and re-runs the same backup audit. There is also no base backup on the new ` +
     `timeline (a node reading standby skips the push): once the write-guard reads primary, ` +
-    `run \`vibecarbon backup ${envName}\`.` +
+    `run \`carbon8 backup ${envName}\`.` +
     (heldAtZero.length > 0
       ? ` Until the new primary's wal-g role file reads primary, its next reconcile scales ` +
         `${heldAtZero.join(', ')} back to 0; that deploy writes it.`

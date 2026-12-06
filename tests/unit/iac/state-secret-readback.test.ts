@@ -32,9 +32,9 @@ describe('a secret k3sToken output reads back as the plain token', () => {
     __resetStatePassphraseForTests();
     __resetStateProbesForTests();
     const dir = createTempDir('state-secret-readback-');
-    writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+    writeFileSync(join(dir, '.carbon8.json'), '{}\n');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', 'Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5');
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', 'Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5');
   });
 
   it('getStackOutputs flattens it, and the probe recovers it for replay', async () => {

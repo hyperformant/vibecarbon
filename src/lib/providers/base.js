@@ -3,7 +3,7 @@
  *
  * Abstract base class that defines the interface for cloud providers.
  * All cloud providers (Hetzner, DigitalOcean, Vultr, etc.) must implement
- * this interface to be used with Vibecarbon.
+ * this interface to be used with Carbon8.
  *
  * To add a new provider, follow docs/adding-a-provider.md — the canonical
  * checklist (classes, registration, the censuses registration trips, e2e
@@ -30,7 +30,7 @@ export const SSH_PORT = '22';
 /**
  * The ports whose inbound rules applyOperatorCidrs rewrites to the
  * operator's addresses: SSH and the Kubernetes API. The database has no
- * public port: operators reach it through `vibecarbon shell` or SSH.
+ * public port: operators reach it through `carbon8 shell` or SSH.
  * @type {Set<string>}
  */
 export const OPERATOR_LOCKED_PORTS = new Set([SSH_PORT, '6443']);
@@ -720,7 +720,7 @@ export class BaseProvider {
 
   /**
    * How long `setupServer` (lib/deploy/compose/index.js) waits on a freshly
-   * provisioned server for cloud-init's `/var/lib/vibecarbon/ready` marker
+   * provisioned server for cloud-init's `/var/lib/carbon8/ready` marker
    * before giving up. No provider's image ships Docker: every compose server
    * installs the latest docker-ce from Docker's apt repo inside cloud-init
    * (iac/docker-install.js), which takes 3 to 5 minutes, so the budget is
@@ -837,7 +837,7 @@ export class BaseProvider {
    * them right after it, before its first ssh (writeOperatorRulesAfterUp,
    * lib/operator-ip.js), through applyOperatorCidrs with their `ports`.
    * Vultr opts in: its rules are separate resources with their own ids,
-   * `vibecarbon access` rewrites the operator ones, and a rule both the
+   * `carbon8 access` rewrites the operator ones, and a rule both the
    * program and REST wrote was created again by the next up, which Vultr
    * refuses. Every other provider's program writes them itself and keeps
    * this false (tests/unit/deploy/k8s-operator-rules-after-up.test.ts, and
@@ -1161,7 +1161,7 @@ export class BaseProvider {
   }
 
   /**
-   * Environment variable vibecarbon reads/writes for this provider's API
+   * Environment variable carbon8 reads/writes for this provider's API
    * token.
    * @type {string}
    */
@@ -1499,7 +1499,7 @@ export class BaseProvider {
     throw new Error(
       `${this.constructor.NAME} already has a server named ${name} (id ${other.id}), and it is ` +
         `not this one's to reuse: it lacks the labels ${lacks.join(', ') || 'that prove whose it is'}. ` +
-        "It may be another project's or environment's, or one made by hand, so vibecarbon " +
+        "It may be another project's or environment's, or one made by hand, so carbon8 " +
         'leaves it alone. If it is yours and unused, delete it in the console, then run the ' +
         'command again.',
     );
@@ -1516,7 +1516,7 @@ export class BaseProvider {
   serverLookupError(name, status) {
     const why =
       status === undefined
-        ? 'the server list has more pages than vibecarbon reads'
+        ? 'the server list has more pages than carbon8 reads'
         : `it answered HTTP ${status}`;
     return new Error(
       `${this.constructor.NAME} couldn't say whether the server ${name} exists: ${why}`,
@@ -2232,7 +2232,7 @@ export class BaseProvider {
   /**
    * Is `serverType` a non-amd64 (ARM / aarch64) SKU for this provider?
    *
-   * vibecarbon standardizes on x86-64 — see src/lib/deploy/platform.js for the
+   * carbon8 standardizes on x86-64: see src/lib/deploy/platform.js for the
    * decision and the provider data behind it. The *knowledge of which SKUs are
    * ARM* is provider-specific (Hetzner's `cax*` line), so it lives here as an
    * overridable predicate rather than as a literal in shared code.
@@ -2276,7 +2276,7 @@ export class BaseProvider {
   /**
    * Throw unless `serverType` is an amd64 SKU. Guards every entry of a type
    * that did not come from a filtered list (`scale -type`, `failover
-   * -server-type`, `.vibecarbon.json` types, the persisted
+   * -server-type`, `.carbon8.json` types, the persisted
    * `ha.standbyWorkerSpec.serverType`). Throws so library code can call it.
    * Rejects on the DR path too: a failover onto ARM would promote the standby
    * before finding the app image cannot run there.
@@ -2285,7 +2285,7 @@ export class BaseProvider {
    * @param {string|null|undefined} serverType - The type to validate. Falsy
    *   values pass (callers use `null` to mean "not specified").
    * @param {string} [source] - Where the value came from, quoted in the error
-   *   (e.g. `-type`, `.vibecarbon.json masterServerType`).
+   *   (e.g. `-type`, `.carbon8.json masterServerType`).
    * @returns {string|null|undefined} `serverType`, unchanged, when valid.
    */
   static assertAmd64ServerType(serverType, source = 'server type') {
@@ -2305,7 +2305,7 @@ export class BaseProvider {
     const suggestion = this.armToAmd64Equivalent(serverType);
     throw new Error(
       `${source}: '${serverType}' is an ARM (aarch64) ${NAME} server type. ` +
-        `vibecarbon is x86-64 (amd64) only; the app image and every dependency ` +
+        `carbon8 is x86-64 (amd64) only; the app image and every dependency ` +
         `it runs alongside (Postgres, Traefik, cert-manager, the ` +
         `cloud-controller/CSI drivers, cluster-autoscaler) are published for ` +
         `linux/amd64. Choose an x86 server type instead (e.g. ${suggestion}).`,
@@ -2334,7 +2334,7 @@ export class BaseProvider {
   // ============================================================================
 
   /**
-   * Environment variable vibecarbon reads for an override of the
+   * Environment variable carbon8 reads for an override of the
    * object-storage region (distinct from the compute provider's region).
    * @type {string}
    */
@@ -2439,7 +2439,7 @@ export class BaseProvider {
    * Callers wrap this in try/warn (filing must never fail a deploy that
    * succeeded), so implementations throw on failure rather than soft-fail.
    * @param {object} _opts
-   * @param {string} _opts.projectName - vibecarbon project name
+   * @param {string} _opts.projectName - carbon8 project name
    * @param {string} _opts.environment - environment seed (prod, staging, …)
    * @returns {Promise<{projectId: string, created: boolean, assigned: number}|null>}
    */

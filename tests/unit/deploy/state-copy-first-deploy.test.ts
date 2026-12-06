@@ -86,18 +86,18 @@ const { HetznerS3Provider } = await import('../../../src/lib/providers/hetzner-s
 
 const ENDPOINT = HetznerS3Provider.ENDPOINTS as Record<string, string>;
 const STATE = 'myapp-abc123-storage-pulumi-state';
-const KEY = 'vibecarbon/myapp/state.json';
+const KEY = 'carbon8/myapp/state.json';
 const KEYS = { accessKey: 'ABCDEFGHIJ0123456789', secretKey: 'x'.repeat(40) };
 const POINTER = { provider: 'hetzner', bucket: STATE, region: 'fsn1' };
 const NOW_SAVED =
-  `this project's environments are now saved to the bucket ${STATE}. Commit .vibecarbon.json ` +
+  `this project's environments are now saved to the bucket ${STATE}. Commit .carbon8.json ` +
   '(it records where, under stateStore) so another machine can find them.';
 
 let dir = '';
-const configFile = () => JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+const configFile = () => JSON.parse(readFileSync(join(dir, '.carbon8.json'), 'utf-8'));
 const seedProject = (extra: object = {}) =>
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     `${JSON.stringify({ projectName: 'myapp', bucketSalt: 'abc123', ...extra }, null, 2)}\n`,
   );
 const lines = (level: 'info' | 'warn') =>
@@ -192,10 +192,10 @@ describe('the deploy records the state copy and sends the first one', () => {
   it('a redeploy keeps its pointer, says nothing about it, and sends its changes', async () => {
     seedProject({ stateStore: POINTER });
     s3.seed(STATE, 'fsn1');
-    const before = readFileSync(join(dir, '.vibecarbon.json'), 'utf-8');
+    const before = readFileSync(join(dir, '.carbon8.json'), 'utf-8');
     await deploy();
 
-    expect(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).toBe(before);
+    expect(readFileSync(join(dir, '.carbon8.json'), 'utf-8')).toBe(before);
     expect(lines('info').filter((l) => l.includes('are now saved to the bucket'))).toEqual([]);
     expect(copyIn(STATE)).toBe(readStateFileBytes(dir)?.toString('utf8'));
   });
@@ -235,7 +235,7 @@ describe('the deploy records the state copy and sends the first one', () => {
     expect(lines('warn').filter((l) => l.includes("could not save this run's changes"))).toEqual([
       `could not save this run's changes to the state bucket ${STATE} (these keys aren't ` +
         'allowed to do this, so check that they have full Object Storage access (AccessDenied)). ' +
-        'They are safe in .vibecarbon/state.json on this machine, and the next vibecarbon ' +
+        'They are safe in .carbon8/state.json on this machine, and the next carbon8 ' +
         'command sends them.',
     ]);
   });

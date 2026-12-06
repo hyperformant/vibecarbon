@@ -4,7 +4,7 @@
  * the domain is trusted. (The Certificate itself is rendered by
  * src/lib/deploy/renderers/render-tls-certificate.mjs, shared with the GitOps workflow.)
  *
- * A restore writes Secret/vibecarbon-tls only when the cluster has none, or
+ * A restore writes Secret/carbon8-tls only when the cluster has none, or
  * one that fails inspectK8sTlsSecret (not issued, self-signed, another
  * issuer, unparsable, other names, under 7 days). A passing live Secret is
  * never replaced. The write keeps the read's verdict as a precondition:
@@ -42,8 +42,8 @@ export { CERT_MANAGER_MIN_BACKOFF } from '../renderers/render-cert-manager.mjs';
 /** The reason a restore leaves a valid live Secret alone. */
 export const LIVE_SECRET_VALID = 'live Secret valid';
 
-const NAMESPACE = 'vibecarbon';
-const NAME = 'vibecarbon-tls';
+const NAMESPACE = 'carbon8';
+const NAME = 'carbon8-tls';
 const QUIET_TIMEOUT_MS = 30_000;
 
 /** `kubectl get` of the one Secret, as JSON; empty output when it is absent. */
@@ -153,7 +153,7 @@ async function readLiveSecret(runKubectl) {
     const out = await runKubectl([...LIVE_SECRET_ARGV], {
       captureStdout: true,
       secret: true,
-      description: 'read Secret/vibecarbon-tls',
+      description: 'read Secret/carbon8-tls',
     });
     return String(out ?? '').trim();
   } catch {
@@ -238,7 +238,7 @@ export async function readRestorableK8sTlsSnapshot({
 }
 
 /**
- * Restore the last k8s-secret snapshot into Secret/vibecarbon-tls when the
+ * Restore the last k8s-secret snapshot into Secret/carbon8-tls when the
  * cluster has no valid one (the overwrite rule in the header). Runs before
  * the Certificate is applied, so cert-manager finds a Secret that matches it
  * and does not issue. Never throws, never logs.
@@ -294,7 +294,7 @@ export async function restoreK8sTlsSecret({
       await runKubectl([liveVersion ? 'replace' : 'create', '-f', '-'], {
         input: JSON.stringify(manifest),
         captureStdout: true,
-        description: 'restore Secret/vibecarbon-tls',
+        description: 'restore Secret/carbon8-tls',
       });
     } catch (err) {
       if (err?.reason === 'AlreadyExists') return skip('a Secret was issued meanwhile, kept');
@@ -337,7 +337,7 @@ function secretDnsNames(secretJsonText) {
 }
 
 /**
- * The issuer and names of the live Secret/vibecarbon-tls when it is a valid
+ * The issuer and names of the live Secret/carbon8-tls when it is a valid
  * issued certificate for its own names (inspectK8sTlsSecret: issuer
  * annotation, not standby self-signed, key matches, at least 7 days left).
  * For a Certificate that went missing: it can be re-created from what the
@@ -358,7 +358,7 @@ export async function liveK8sTlsIdentity(runKubectl) {
 }
 
 /**
- * Save the live Secret/vibecarbon-tls as this env's k8s-secret snapshot, once
+ * Save the live Secret/carbon8-tls as this env's k8s-secret snapshot, once
  * the domain serves it trusted. Refuses a Secret that would not be restored:
  * standby self-signed, not covering `dnsNames`, under 7 days left, or issued
  * by another CA than `ca`. Never throws, never logs.
@@ -402,7 +402,7 @@ export async function snapshotK8sTlsSecret({
 }
 
 /**
- * The serial of the live Secret/vibecarbon-tls certificate, or null when it
+ * The serial of the live Secret/carbon8-tls certificate, or null when it
  * is absent or unreadable. Asks kubectl for tls.crt alone, so the private key
  * never leaves the cluster. Never throws, never logs.
  *
@@ -426,7 +426,7 @@ export async function liveK8sTlsSecretSerial(runKubectl) {
         {
           captureStdout: true,
           secret: true,
-          description: 'read the certificate of Secret/vibecarbon-tls',
+          description: 'read the certificate of Secret/carbon8-tls',
         },
       )) ?? '',
     ).trim();

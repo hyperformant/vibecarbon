@@ -220,7 +220,7 @@ describe('an s3:// backend', () => {
     ).rejects.toThrow(/no object storage client for the state bucket proj-state/);
   });
 
-  it("a bucket that isn't this deploy's state bucket, or a backend that isn't S3 or a file: not vibecarbon's to touch", async () => {
+  it("a bucket that isn't this deploy's state bucket, or a backend that isn't S3 or a file: not carbon8's to touch", async () => {
     const foreign = await removePlainHistory(
       args('s3://someone-elses?endpoint=x&region=y', { s3Config: S3, provider: 'hetzner' }),
     );

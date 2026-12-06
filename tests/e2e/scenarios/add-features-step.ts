@@ -1,5 +1,5 @@
 /**
- * The add-features step: `vibecarbon add <features>` when the scenario has
+ * The add-features step: `carbon8 add <features>` when the scenario has
  * add-ons, then, on compose, the run's ACME CA in the project's `.env`.
  *
  * The CA line is written on every compose scenario, the stock one (no
@@ -25,7 +25,7 @@ export interface AddFeaturesStepOptions {
   projectDir: string;
   /** The run's CA, from resolveE2EAcmeCa(). */
   acme: { ca: string; directory: string };
-  /** `vibecarbon add <features> -y` in the project (runAddFeatures). */
+  /** `carbon8 add <features> -y` in the project (runAddFeatures). */
   add: (features: string[]) => Promise<CliResult>;
   log: (msg: string) => void;
 }

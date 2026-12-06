@@ -27,9 +27,9 @@ vi.mock('@clack/prompts', async (orig) =>
   }),
 );
 
-const WORKFLOW = '.github/workflows/vibecarbon-build.yml';
+const WORKFLOW = '.github/workflows/carbon8-build.yml';
 const NVMRC = '.nvmrc';
-const RERUN = 'vibecarbon deploy prod';
+const RERUN = 'carbon8 deploy prod';
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, env: gitSafeEnv(), encoding: 'utf-8', stdio: 'pipe' }).trim();
@@ -172,7 +172,7 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
       out.mockRestore();
       err.mockRestore();
     }
-    expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: add vibecarbon build workflow');
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: add carbon8 build workflow');
     expect(filesIn(dir, 'HEAD')).toEqual([NVMRC, WORKFLOW].sort());
     expect(originMain(origin)).toBe(git(dir, 'rev-parse', 'HEAD'));
     // CI built the pushed commit, so nothing was dispatched.
@@ -199,7 +199,7 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
     // The builder fixes the lint and reruns.
     stubNpm();
     await expect(deploy(dir)).resolves.toBeDefined();
-    expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: add vibecarbon build workflow');
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: add carbon8 build workflow');
     expect(filesIn(dir, 'HEAD')).toEqual([NVMRC, WORKFLOW].sort());
     expect(originMain(origin)).toBe(git(dir, 'rev-parse', 'HEAD'));
   });
@@ -213,7 +213,7 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
         `is above. fix what it names, then rerun ${RERUN}`,
     );
     const local = git(dir, 'rev-parse', 'HEAD');
-    expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: add vibecarbon build workflow');
+    expect(git(dir, 'log', '-1', '--format=%s')).toBe('chore: add carbon8 build workflow');
     expect(originMain(origin)).toBe(before);
 
     stubNpm();
@@ -267,9 +267,7 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
       imageTag: git(dir, 'rev-parse', '--short', 'HEAD'),
     });
     // No hook ran, so nothing was committed or pushed: the one call is the dispatch, on main.
-    expect(calls().slice(before)).toEqual([
-      'dispatch workflow run vibecarbon-build.yml --ref main',
-    ]);
+    expect(calls().slice(before)).toEqual(['dispatch workflow run carbon8-build.yml --ref main']);
     expect(git(dir, 'rev-parse', 'HEAD')).toBe(head);
     expect(originMain(origin)).toBe(head);
   });
@@ -365,11 +363,11 @@ describe('ensureCIImageReady commits and pushes only what HEAD needs for an imag
   it('CI builds main, as the shipped build workflow and the dispatch both say', () => {
     // The plan stops on any other branch (CI_BUILD_BRANCH in ci-setup.js);
     // a workflow that built more would make that line false.
-    const shipped = readRepoFile('carbon', '.github', 'workflows', 'vibecarbon-build.yml');
+    const shipped = readRepoFile('carbon', '.github', 'workflows', 'carbon8-build.yml');
     expect(shipped).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]\n/m);
     const src = readRepoFile('src', 'lib', 'ci-setup.js');
     expect(src).toMatch(/^const CI_BUILD_BRANCH = 'main';$/m);
-    expect(src).toContain("['workflow', 'run', 'vibecarbon-build.yml', '--ref', CI_BUILD_BRANCH]");
+    expect(src).toContain("['workflow', 'run', 'carbon8-build.yml', '--ref', CI_BUILD_BRANCH]");
   });
 
   it('a Ctrl-C during a hook exits like any other command, with no step-failure line', async () => {

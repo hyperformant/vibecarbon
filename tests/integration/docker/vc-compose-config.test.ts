@@ -42,7 +42,7 @@ describeDocker('vc-compose renders the server stack, app-migrate included', () =
 
   beforeAll(() => {
     project = mkdtempSync(join(tmpdir(), 'vctest-vccompose-project-'));
-    // As `vibecarbon create` writes them: the generation-time placeholders filled.
+    // As `carbon8 create` writes them: the generation-time placeholders filled.
     for (const f of ['docker-compose.yml', 'docker-compose.prod.yml']) {
       const text = readRepoFile('carbon', f)
         .replaceAll('{{PROJECT_NAME}}', PROJECT)
@@ -50,7 +50,7 @@ describeDocker('vc-compose renders the server stack, app-migrate included', () =
         .replaceAll('{{ADMIN_EMAIL}}', 'admin@example.com');
       writeFileSync(join(project, f), text);
     }
-    // The keys the prod set requires (`:?`), as `vibecarbon create` writes them.
+    // The keys the prod set requires (`:?`), as `carbon8 create` writes them.
     const env = {
       PROJECT_NAME: PROJECT,
       BETTER_AUTH_SECRET: 'a'.repeat(32),

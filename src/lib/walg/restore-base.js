@@ -103,7 +103,7 @@ export async function createS3Client(s3Config, clientOptions = {}) {
  * Resolve the backup bucket's S3 config, credentials included: the one place
  * restore, backup, status, failover, scale and the compose failover TLS
  * restore take it from. The bucket, its region and its endpoint come from the
- * environment's record in `.vibecarbon.json` through backupsTargetOf, so an
+ * environment's record in `.carbon8.json` through backupsTargetOf, so an
  * environment whose backups sit in another region than its uploads (one an
  * older CLI put there, which keeps them) is read at that bucket's own host.
  * Compose stops there; k8s falls back to the uploads bucket (where its db
@@ -169,7 +169,7 @@ async function endpointOfRecord(Provider, record, { envName, what }) {
     : 'with no region';
   throw new Error(
     `${envName}'s ${what} ${record.bucket} is on record ${where} and no endpoint, so the CLI cannot tell which host holds it. ` +
-      `Deploy ${envName} again to record it, or add its endpoint to the ${envName} entry in .vibecarbon/state.json.`,
+      `Deploy ${envName} again to record it, or add its endpoint to the ${envName} entry in .carbon8/state.json.`,
   );
 }
 
@@ -397,7 +397,7 @@ export function resolveRestoreLineage({
 
 /**
  * The restore command for each lineage an ambiguity listed that holds bases,
- * newest first, one per line: `vibecarbon restore <env> -lineage <id><suffix>`.
+ * newest first, one per line: `carbon8 restore <env> -lineage <id><suffix>`.
  *
  * @param {{ envName: string, lineages: Array<{ lineage: string, newestFinish: Date|null }>, suffix?: string }} args
  * @returns {string[]}
@@ -406,7 +406,7 @@ export function restoreLineageCommands({ envName, lineages, suffix = '' }) {
   return lineages
     .filter((l) => l.newestFinish)
     .sort((a, b) => b.newestFinish.getTime() - a.newestFinish.getTime())
-    .map((l) => `  vibecarbon restore ${envName} -lineage ${l.lineage}${suffix}`);
+    .map((l) => `  carbon8 restore ${envName} -lineage ${l.lineage}${suffix}`);
 }
 
 /** The refusal: each lineage with its newest and oldest base, and the flag. */
@@ -504,7 +504,7 @@ export async function readEnvBaseBackups({
   const recorded = envConfig?.backup?.lineage ? String(envConfig.backup.lineage) : null;
   if (live && !LINEAGE_RE.test(recorded ?? '')) {
     throw new NoRestorePointError(
-      `no backup lineage on record for ${envName}: run vibecarbon deploy ${envName} to record the database it runs`,
+      `no backup lineage on record for ${envName}: run carbon8 deploy ${envName} to record the database it runs`,
     );
   }
   const isCompose = isComposeTier(tierOrNull(envConfig));
@@ -550,7 +550,7 @@ export function assertLineageCoversPoint({ envName, lineage, backups, lineages =
         ? [
             'An earlier database lineage covers it:',
             ...covering.map(
-              (l) => `  vibecarbon restore ${envName} -lineage ${l.lineage} -source ${point}`,
+              (l) => `  carbon8 restore ${envName} -lineage ${l.lineage} -source ${point}`,
             ),
           ]
         : ['No other lineage holds a base that early either.']),
@@ -725,7 +725,7 @@ export function assertDeployRestoreAllowed({ restore, k8s, environment, deployed
   if (!restore) return;
   if (!k8s) {
     throw new Error(
-      'deploy -restore is k8s and k8s-ha only. On compose, deploy first, then run vibecarbon restore',
+      'deploy -restore is k8s and k8s-ha only. On compose, deploy first, then run carbon8 restore',
     );
   }
   if (deployedAt) {
@@ -733,7 +733,7 @@ export function assertDeployRestoreAllowed({ restore, k8s, environment, deployed
       [
         `${environment} already runs a database (deployed ${deployedAt}); deploy -restore seeds a new one.`,
         'Restore into the running environment:',
-        `  vibecarbon restore ${environment} -source ${restore}`,
+        `  carbon8 restore ${environment} -source ${restore}`,
         'or destroy it first and run deploy -restore again.',
       ].join('\n'),
     );
@@ -749,7 +749,7 @@ export function assertDeployRestoreAllowed({ restore, k8s, environment, deployed
 export function printBaseBackupList({ backups, envName, location, limit }) {
   if (backups.length === 0) {
     p.log.info(`No base backups in ${location}.`);
-    p.log.info(`Create one with: ${c.info(`vibecarbon backup ${envName}`)}`);
+    p.log.info(`Create one with: ${c.info(`carbon8 backup ${envName}`)}`);
     return;
   }
   const newestFirst = [...backups].reverse();

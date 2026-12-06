@@ -159,7 +159,7 @@ describe('docker-down.js', () => {
 describe('docker-logs.js', () => {
   it('passes a service from the manifest and one from the command line as literal arguments', () => {
     const p = project({
-      '.vibecarbon.json': JSON.stringify({ version: '1', services: { [SUBST_SERVICE]: true } }),
+      '.carbon8.json': JSON.stringify({ version: '1', services: { [SUBST_SERVICE]: true } }),
     });
     const r = p.run('docker-logs.js', ['app;touch pwned-arg']);
     expect(r.status, r.stderr).toBe(0);

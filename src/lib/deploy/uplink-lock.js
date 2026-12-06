@@ -1,7 +1,7 @@
 /**
- * Cross-process operator-uplink lock: two `vibecarbon` processes pushing
+ * Cross-process operator-uplink lock: two `carbon8` processes pushing
  * over one uplink stall each other, which a per-process mutex cannot see.
- * The lock is a directory (atomic `mkdir`) under ~/.vibecarbon/locks/ with a
+ * The lock is a directory (atomic `mkdir`) under ~/.carbon8/locks/ with a
  * holder.json `{pid, startedAt, label, nonce}`.
  *
  * Reaped, since a SIGKILLed deploy never releases: a dead pid (ESRCH), a
@@ -14,16 +14,16 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { carbon8Home } from '../carbon8-home.js';
 import { progressLog } from '../cli/progress.js';
-import { vibecarbonHome } from '../vibecarbon-home.js';
 
 /**
- * Host-wide lock location, under the CLI's home (vibecarbon-home.js). The
+ * Host-wide lock location, under the CLI's home (carbon8-home.js). The
  * test tiers give each file its own home, because vitest workers are real
  * separate processes and would otherwise genuinely serialize the whole test
  * run through one lock (observed on this lock's first parallel run).
  */
-export const UPLINK_LOCK_DIR = join(vibecarbonHome(), 'locks', 'uplink-push.lock');
+export const UPLINK_LOCK_DIR = join(carbon8Home(), 'locks', 'uplink-push.lock');
 
 /** Above any legitimate push (settle ladders top out ~4 min). */
 const DEFAULT_STALE_MS = 600_000;
@@ -49,7 +49,7 @@ function holderIsStale(holder, staleMs, now) {
     process.kill(holder.pid, 0);
     return false; // alive and within budget
   } catch {
-    return true; // ESRCH (dead) — EPERM can't occur for same-user vibecarbon processes
+    return true; // ESRCH (dead): EPERM can't occur for same-user carbon8 processes
   }
 }
 

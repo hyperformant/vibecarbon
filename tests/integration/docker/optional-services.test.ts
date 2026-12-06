@@ -47,7 +47,7 @@ describeDocker('Optional Services Smoke Test - Observability', () => {
     portsAvailable = true;
     observabilityAvailable = true;
 
-    tempDir = createTempDir('vibecarbon-observability-smoke-');
+    tempDir = createTempDir('carbon8-observability-smoke-');
 
     // Create the project, then install observability (an opt-in add-on) so
     // its compose overlay + volume configs are present before we compose
@@ -65,7 +65,7 @@ describeDocker('Optional Services Smoke Test - Observability', () => {
     projectEnv = parseDotenv(readFileSync(join(projectDir(), '.env.local'), 'utf-8'));
     projectEnv.PROJECT_NAME = projectName;
     projectEnv.POSTGRES_PASSWORD = projectEnv.DB_PASSWORD || 'postgres';
-    // Drive compose with the file set `vibecarbon up` uses in dev
+    // Drive compose with the file set `carbon8 up` uses in dev
     // (devComposeFileEnv: base, observability + its override, main override
     // last). Leaving out docker-compose.override.yml ran a db no user runs:
     // WAL-G pointed at the dev S3 on localhost:8333, which in the container

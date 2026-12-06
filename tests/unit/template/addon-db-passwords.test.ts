@@ -7,8 +7,8 @@
  * that network. So while an add-on's role shared POSTGRES_PASSWORD, anyone
  * holding the add-on's credential (an RCE in its container, which carries it
  * in env) could log in as `postgres` with it: superuser, COPY ... TO PROGRAM,
- * the backup bucket's keys. Now `vibecarbon add` generates
- * METABASE_DB_PASSWORD / N8N_DB_PASSWORD (manifest `generate`), `vibecarbon
+ * the backup bucket's keys. Now `carbon8 add` generates
+ * METABASE_DB_PASSWORD / N8N_DB_PASSWORD (manifest `generate`), `carbon8
  * upgrade` heals a project that lacks one, the init script sets it with
  * psql's :'pw' quoting, and compose and k8s hand only that value to the
  * add-on.
@@ -45,7 +45,7 @@ function shippedFiles(name: string): string[] {
 describe('add-on database passwords', () => {
   for (const { name, key } of ADDONS) {
     describe(name, () => {
-      it(`vibecarbon add generates ${key}`, () => {
+      it(`carbon8 add generates ${key}`, () => {
         const manifest = JSON.parse(read(`services/${name}/manifest.json`));
         expect(manifest.envVars[key]).toEqual({ generate: 'password', length: 32 });
       });
@@ -72,9 +72,9 @@ describe('add-on database passwords', () => {
         }
       });
 
-      it(`k8s reads ${key} from vibecarbon-infra-secrets`, () => {
+      it(`k8s reads ${key} from carbon8-infra-secrets`, () => {
         expect(read(`services/${name}/k8s/deployment.yaml`)).toMatch(
-          new RegExp(`secretKeyRef:\\s+name: vibecarbon-infra-secrets\\s+key: ${key}`),
+          new RegExp(`secretKeyRef:\\s+name: carbon8-infra-secrets\\s+key: ${key}`),
         );
       });
 
@@ -108,11 +108,11 @@ describe('add-on database passwords', () => {
     });
   }
 
-  describe('vibecarbon upgrade heals a project that has the add-on but not its password', () => {
+  describe('carbon8 upgrade heals a project that has the add-on but not its password', () => {
     const project = (services: string[], lines: string) => {
       const dir = createTempDir('vc-addon-pw-');
       const svcs = Object.fromEntries(services.map((s) => [s, { version: '1.0.0' }]));
-      writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify({ services: svcs }));
+      writeFileSync(join(dir, '.carbon8.json'), JSON.stringify({ services: svcs }));
       writeFileSync(join(dir, '.env.local'), `PROJECT_NAME=demo\n${lines}`);
       writeFileSync(join(dir, '.env'), `PROJECT_NAME=demo\n${lines}`);
       return dir;
@@ -152,7 +152,7 @@ describe('add-on database passwords', () => {
         expect(read(f), f).not.toContain('n8n_dev_encryption_key');
       }
       expect(read('services/n8n/k8s/deployment.yaml')).toMatch(
-        /name: N8N_ENCRYPTION_KEY\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: vibecarbon-infra-secrets\n\s+key: N8N_ENCRYPTION_KEY/,
+        /name: N8N_ENCRYPTION_KEY\n\s+valueFrom:\n\s+secretKeyRef:\n\s+name: carbon8-infra-secrets\n\s+key: N8N_ENCRYPTION_KEY/,
       );
     });
 

@@ -1,13 +1,13 @@
 /**
  * Persistent telemetry state: the random machine ID and opt-out flags.
- * Stored at ~/.vibecarbon/telemetry.json. Every function here is
+ * Stored at ~/.carbon8/telemetry.json. Every function here is
  * throw-proof — telemetry must never break a command.
  */
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { vibecarbonHome } from '../vibecarbon-home.js';
+import { carbon8Home } from '../carbon8-home.js';
 
 const FILE_NAME = 'telemetry.json';
 
@@ -34,7 +34,7 @@ function writeState(state, stateDir) {
  * @param {string} [stateDir]
  * @returns {{ machineId: string, disabled: boolean, noticeShown: boolean }}
  */
-export function getTelemetryState(stateDir = vibecarbonHome()) {
+export function getTelemetryState(stateDir = carbon8Home()) {
   const raw = readState(stateDir);
   if (raw && typeof raw.machineId === 'string' && raw.machineId.length === 36) {
     return { machineId: raw.machineId, disabled: !!raw.disabled, noticeShown: !!raw.noticeShown };
@@ -48,12 +48,12 @@ export function getTelemetryState(stateDir = vibecarbonHome()) {
  * @param {boolean} disabled
  * @param {string} [stateDir]
  */
-export function setTelemetryDisabled(disabled, stateDir = vibecarbonHome()) {
+export function setTelemetryDisabled(disabled, stateDir = carbon8Home()) {
   writeState({ ...getTelemetryState(stateDir), disabled }, stateDir);
 }
 
 /** @param {string} [stateDir] */
-export function markNoticeShown(stateDir = vibecarbonHome()) {
+export function markNoticeShown(stateDir = carbon8Home()) {
   writeState({ ...getTelemetryState(stateDir), noticeShown: true }, stateDir);
 }
 
@@ -65,9 +65,9 @@ export function markNoticeShown(stateDir = vibecarbonHome()) {
  * @param {string} [stateDir]
  * @returns {boolean}
  */
-export function isAnalyticsDisabled(env = process.env, stateDir = vibecarbonHome()) {
+export function isAnalyticsDisabled(env = process.env, stateDir = carbon8Home()) {
   const truthy = (v) => v !== undefined && v !== '' && v !== '0';
-  if (env.VIBECARBON_TELEMETRY_DISABLED === '1') return true;
+  if (env.CARBON8_TELEMETRY_DISABLED === '1') return true;
   if (truthy(env.DO_NOT_TRACK)) return true;
   if (truthy(env.CI)) return true;
   return getTelemetryState(stateDir).disabled;

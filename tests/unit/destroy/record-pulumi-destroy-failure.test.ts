@@ -73,7 +73,7 @@ describe('recordPulumiDestroyFailure', () => {
     expect(entries[1].reason).toMatch(/no error of its own/);
     for (const entry of entries) {
       expect(entry.reason).toMatch(/d4-standby/);
-      expect(entry.hint).toMatch(/`vibecarbon destroy d4`/);
+      expect(entry.hint).toMatch(/`carbon8 destroy d4`/);
     }
 
     // The report itself names them.
@@ -145,13 +145,13 @@ describe('recordPulumiDestroyFailure', () => {
       resourceClass: 'pulumi-stack',
       resource: 'd4-standby (d4-standby)',
     });
-    expect(results.leaks.entries[0].hint).toMatch(/`vibecarbon destroy d4`/);
+    expect(results.leaks.entries[0].hint).toMatch(/`carbon8 destroy d4`/);
   });
 
   it('the rerun carries -purge exactly when the destroy had it, and an orphan cleanup keeps its own', () => {
     for (const [args, command] of [
-      [{ purgeBackups: true }, '`vibecarbon destroy d4 -purge`'],
-      [{}, '`vibecarbon destroy d4`'],
+      [{ purgeBackups: true }, '`carbon8 destroy d4 -purge`'],
+      [{}, '`carbon8 destroy d4`'],
     ] as const) {
       const results = makeResults();
       recordPulumiDestroyFailure({
@@ -176,6 +176,6 @@ describe('recordPulumiDestroyFailure', () => {
       results: orphan,
       providerName: 'DigitalOcean',
     });
-    expect(orphan.leaks.entries[0].hint).toContain('`vibecarbon destroy -orphans`');
+    expect(orphan.leaks.entries[0].hint).toContain('`carbon8 destroy -orphans`');
   });
 });

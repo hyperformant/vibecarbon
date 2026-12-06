@@ -435,7 +435,7 @@ describe('revoke on destroy', () => {
           old: { s3: { bucket: 'proj-abc-old', region: 'fsn1' }, destroyedAt: 'x' },
         },
       };
-      writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(projectConfig));
+      writeFileSync(join(dir, '.carbon8.json'), JSON.stringify(projectConfig));
       const ctx = {
         envConfig: projectConfig.environments.staging,
         projectConfig,
@@ -507,7 +507,7 @@ describe('revoke on destroy', () => {
           },
         },
       };
-      writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(projectConfig));
+      writeFileSync(join(dir, '.carbon8.json'), JSON.stringify(projectConfig));
       const ctx = {
         envConfig: projectConfig.environments.staging,
         projectConfig,
@@ -575,7 +575,7 @@ describe('revoke on destroy', () => {
           old: { s3: { bucket: 'proj-abc-old', region: 'fsn1' }, destroyedAt: 'x' },
         },
       };
-      writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(projectConfig));
+      writeFileSync(join(dir, '.carbon8.json'), JSON.stringify(projectConfig));
       const ctx = {
         envConfig: projectConfig.environments.staging,
         projectConfig,
@@ -793,7 +793,7 @@ describe('status: storage access row', () => {
       'storage access: isolated (linode: key limited to bucket proj-abc-prod)',
     );
     await expect(storageAccessLine(fenced, 'hetzner')).resolves.toBe(
-      'storage access: fenced (hetzner: pasted key denied on every other vibecarbon bucket)',
+      'storage access: fenced (hetzner: pasted key denied on every other carbon8 bucket)',
     );
     await expect(storageAccessLine(plain, 'hetzner')).resolves.toBe(
       'storage access: shared (hetzner: no app key pasted)',

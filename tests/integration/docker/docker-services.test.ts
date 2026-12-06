@@ -16,7 +16,7 @@ import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 import { testConfig } from '../../config.js';
 
 // Heavyweight: needs a clean docker host (conflicts with any running
-// vibecarbon-* containers on standard ports). Skipped by default; run
+// carbon8-* containers on standard ports). Skipped by default; run
 // explicitly via `DOCKER_INTEGRATION=true pnpm test:docker`.
 const shouldRunDocker = process.env.DOCKER_INTEGRATION === 'true';
 const describeDocker = shouldRunDocker ? describe : describe.skip;
@@ -62,7 +62,7 @@ describeDocker('Docker Services Smoke Test', () => {
       );
     }
 
-    tempDir = createTempDir('vibecarbon-smoke-');
+    tempDir = createTempDir('carbon8-smoke-');
 
     // Create project
     execSync(
@@ -81,7 +81,7 @@ describeDocker('Docker Services Smoke Test', () => {
     // docker-compose.yml uses PROJECT_NAME and POSTGRES_PASSWORD
     projectEnv.PROJECT_NAME = projectName;
     projectEnv.POSTGRES_PASSWORD = projectEnv.DB_PASSWORD || 'postgres';
-    // The file set `vibecarbon up` runs in dev, dev override included, so
+    // The file set `carbon8 up` runs in dev, dev override included, so
     // the smoke boots the stack users boot. It also reaches cleanupDocker.
     projectEnv.COMPOSE_FILE = devComposeFileEnv(projectDir());
     expect(projectEnv.COMPOSE_FILE.split(delimiter)).toContain('docker-compose.override.yml');
@@ -290,7 +290,7 @@ describeDocker('Docker Services Smoke Test', () => {
         .filter((c: { State: string }) => c.State === 'running')
         .map((c: { Service: string }) => c.Service as string);
 
-    // What `vibecarbon up` runs after compose: CORS on the bucket Garage made.
+    // What `carbon8 up` runs after compose: CORS on the bucket Garage made.
     const ensureDevBucket = () =>
       execSync('node scripts/ensure-dev-bucket.js', {
         cwd: projectDir(),
@@ -470,7 +470,7 @@ describeDocker('Docker Services Smoke Test', () => {
     // Auth runs inside the app: there is no auth container. The app creates
     // the super admin from ADMIN_EMAIL / ADMIN_PASSWORD once the schema exists
     // (the Migrations block above applied it) and reports it on /api/health,
-    // the same flag every `vibecarbon deploy` waits for.
+    // the same flag every `carbon8 deploy` waits for.
     it('creates the super admin from ADMIN_EMAIL/ADMIN_PASSWORD (adminReady)', async ({ skip }) => {
       if (!traefikAvailable) skip();
       const deadline = Date.now() + 90_000;

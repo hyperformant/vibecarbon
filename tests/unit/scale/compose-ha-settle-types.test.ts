@@ -24,7 +24,7 @@ const TOR1_4VCPU_8GB = ['s-4vcpu-8gb', 's-4vcpu-8gb-intel', 's-4vcpu-8gb-240gb-i
 const TYPO = 's-2vcpu-4gb-amdd';
 const TYPO_ERROR =
   "s-2vcpu-4gb-amdd is not in DigitalOcean's server catalog, so nothing was changed";
-const TYPO_HINT = 'run scale without -type to pick one from the list:\n  vibecarbon scale prod';
+const TYPO_HINT = 'run scale without -type to pick one from the list:\n  carbon8 scale prod';
 
 const errors: string[] = [];
 const infos: string[] = [];
@@ -129,7 +129,7 @@ describe('compose-ha scale -type: both sides settled before any server is built'
     expect(errors).toEqual([
       "the primary's location sfo3 does not sell s-2vcpu-4gb, so the primary cannot be scaled to it",
     ]);
-    expect(infos.at(-1)).toBe('pick a type sfo3 sells:\n  vibecarbon scale prod -type <type>');
+    expect(infos.at(-1)).toBe('pick a type sfo3 sells:\n  carbon8 scale prod -type <type>');
     expect(runPlan).not.toHaveBeenCalled();
   });
 

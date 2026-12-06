@@ -38,7 +38,7 @@
 # Record the known-good configuration the guard restores. Gateway/network come
 # from the routes DHCP just installed, so the fallback reproduces a
 # configuration observed working on THIS node rather than one we invented.
-mkdir -p /etc/vibecarbon
+mkdir -p /etc/carbon8
 PN_INSTALL_MAC=$(cat /sys/class/net/"$PRIVATE_IFACE"/address 2>/dev/null || echo "")
 PN_INSTALL_MTU=$(cat /sys/class/net/"$PRIVATE_IFACE"/mtu 2>/dev/null || echo "")
 PN_INSTALL_GW=$(ip -4 route show dev "$PRIVATE_IFACE" 2>/dev/null | awk '/ via / {print $3; exit}' || true)
@@ -63,7 +63,7 @@ if [ -z "$PN_INSTALL_NET" ]; then PN_INSTALL_NET=10.0.0.0/8; fi
 if [ -z "$PN_INSTALL_GW" ]; then PN_INSTALL_GW=10.0.0.1; fi
 if [ -z "$PN_INSTALL_MTU" ]; then PN_INSTALL_MTU=1450; fi
 
-cat > /etc/vibecarbon/private-net.env << PNCONFEOF
+cat > /etc/carbon8/private-net.env << PNCONFEOF
 PN_IFACE=$PRIVATE_IFACE
 PN_IP=$PRIVATE_IP
 PN_MAC=$PN_INSTALL_MAC
@@ -72,16 +72,16 @@ PN_GATEWAY=$PN_INSTALL_GW
 PN_NETWORK=$PN_INSTALL_NET
 PNCONFEOF
 
-cat > /usr/local/sbin/vibecarbon-private-net-guard << 'PNGUARDEOF'
+cat > /usr/local/sbin/carbon8-private-net-guard << 'PNGUARDEOF'
 #!/bin/bash
-# vibecarbon private-network address guard - see the RCA and design in
+# carbon8 private-network address guard - see the RCA and design in
 # carbon/cloud-init/k3s/_private-net-guard.sh. `set -e` is deliberately
 # absent: a watchdog that exits on one failed `ip` or `curl` stops guarding,
 # and surviving a broken network is the entire point.
 set -uo pipefail
 
-CONF=/etc/vibecarbon/private-net.env
-LOGFILE=/var/log/vibecarbon-private-net.log
+CONF=/etc/carbon8/private-net.env
+LOGFILE=/var/log/carbon8-private-net.log
 METADATA_URL=http://169.254.169.254/hetzner/v1/metadata/private-networks
 # Kubernetes marks a node NotReady after node-monitor-grace-period (40s), so
 # detect-and-repair has to fit inside that to keep a lease loss invisible.
@@ -96,7 +96,7 @@ PN_GATEWAY=""
 PN_NETWORK=""
 
 log() {
-  logger -t vibecarbon-private-net -- "$1" 2>/dev/null || true
+  logger -t carbon8-private-net -- "$1" 2>/dev/null || true
   printf '%s %s\n' "$(date -Is)" "$1" >> "$LOGFILE" 2>/dev/null || true
 }
 
@@ -257,17 +257,17 @@ while true; do
   sleep "$POLL_SECONDS"
 done
 PNGUARDEOF
-chmod 0755 /usr/local/sbin/vibecarbon-private-net-guard
+chmod 0755 /usr/local/sbin/carbon8-private-net-guard
 
-cat > /etc/systemd/system/vibecarbon-private-net.service << 'PNUNITEOF'
+cat > /etc/systemd/system/carbon8-private-net.service << 'PNUNITEOF'
 [Unit]
-Description=vibecarbon private-network address guard
+Description=carbon8 private-network address guard
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/vibecarbon-private-net-guard
+ExecStart=/usr/local/sbin/carbon8-private-net-guard
 Restart=always
 RestartSec=10
 
@@ -276,6 +276,6 @@ WantedBy=multi-user.target
 PNUNITEOF
 
 systemctl daemon-reload || true
-systemctl enable vibecarbon-private-net.service || true
-systemctl restart vibecarbon-private-net.service || true
+systemctl enable carbon8-private-net.service || true
+systemctl restart carbon8-private-net.service || true
 echo "Private-NIC address guard installed (iface $PRIVATE_IFACE, ip $PRIVATE_IP)"

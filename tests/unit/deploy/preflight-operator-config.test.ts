@@ -85,7 +85,7 @@ describe('checkDeployPrerequisites — operator config gate', () => {
         '  - HETZNER_API_TOKEN looks wrong: expected 64 alphanumeric characters, got 3 characters (surrounding quotes?)',
         '  - ACME_CA_SERVER looks wrong: expected an https:// ACME directory URL, got 9 characters',
         "Set them in .env.local (never committed; see .env.local.example for each variable's format).",
-        'Set VIBECARBON_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format.',
+        'Set CARBON8_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format.',
       ].join('\n'),
     );
   });
@@ -182,17 +182,17 @@ describe('assertOperatorConfig', () => {
 // must be able to deploy TODAY, not wait for a CLI patch. The hatch only
 // downgrades SHAPE problems ("looks wrong") — a MISSING required value has
 // nothing to do with a format change and still refuses.
-describe('assertOperatorConfig — VIBECARBON_SKIP_CONFIG_SHAPES=1 escape hatch', () => {
-  const ambient = process.env.VIBECARBON_SKIP_CONFIG_SHAPES;
+describe('assertOperatorConfig — CARBON8_SKIP_CONFIG_SHAPES=1 escape hatch', () => {
+  const ambient = process.env.CARBON8_SKIP_CONFIG_SHAPES;
 
   afterEach(() => {
-    if (ambient === undefined) delete process.env.VIBECARBON_SKIP_CONFIG_SHAPES;
-    else process.env.VIBECARBON_SKIP_CONFIG_SHAPES = ambient;
+    if (ambient === undefined) delete process.env.CARBON8_SKIP_CONFIG_SHAPES;
+    else process.env.CARBON8_SKIP_CONFIG_SHAPES = ambient;
     vi.restoreAllMocks();
   });
 
   it('downgrades a shape problem to a warning and does not throw', () => {
-    process.env.VIBECARBON_SKIP_CONFIG_SHAPES = '1';
+    process.env.CARBON8_SKIP_CONFIG_SHAPES = '1';
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     expect(() =>
@@ -207,13 +207,13 @@ describe('assertOperatorConfig — VIBECARBON_SKIP_CONFIG_SHAPES=1 escape hatch'
 
     const printed = warn.mock.calls.map((c) => c.join(' ')).join('\n');
     expect(printed).toMatch(/HETZNER_API_TOKEN looks wrong/);
-    expect(printed).toMatch(/VIBECARBON_SKIP_CONFIG_SHAPES/);
+    expect(printed).toMatch(/CARBON8_SKIP_CONFIG_SHAPES/);
     // Never the value.
     expect(printed).not.toContain('abc');
   });
 
   it('still refuses a MISSING required value — presence is not a shape problem', () => {
-    process.env.VIBECARBON_SKIP_CONFIG_SHAPES = '1';
+    process.env.CARBON8_SKIP_CONFIG_SHAPES = '1';
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     expect(() => assertOperatorConfig(['provider:hetzner'], { env: {} })).toThrow(
@@ -222,7 +222,7 @@ describe('assertOperatorConfig — VIBECARBON_SKIP_CONFIG_SHAPES=1 escape hatch'
   });
 
   it('with both kinds present, warns about the shape problems and throws only the presence ones', () => {
-    process.env.VIBECARBON_SKIP_CONFIG_SHAPES = '1';
+    process.env.CARBON8_SKIP_CONFIG_SHAPES = '1';
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     let message = '';
@@ -243,8 +243,8 @@ describe('assertOperatorConfig — VIBECARBON_SKIP_CONFIG_SHAPES=1 escape hatch'
   it('is inert unless set to exactly "1" (unset, empty, "0", "true" all keep refusing)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (const value of [undefined, '', '0', 'true']) {
-      if (value === undefined) delete process.env.VIBECARBON_SKIP_CONFIG_SHAPES;
-      else process.env.VIBECARBON_SKIP_CONFIG_SHAPES = value;
+      if (value === undefined) delete process.env.CARBON8_SKIP_CONFIG_SHAPES;
+      else process.env.CARBON8_SKIP_CONFIG_SHAPES = value;
       expect(() => assertOperatorConfig(['tls'], { env: { ACME_CA_SERVER: 'not-a-url' } })).toThrow(
         /ACME_CA_SERVER looks wrong/,
       );
@@ -252,9 +252,9 @@ describe('assertOperatorConfig — VIBECARBON_SKIP_CONFIG_SHAPES=1 escape hatch'
   });
 
   it('the refusal footer documents the hatch', () => {
-    delete process.env.VIBECARBON_SKIP_CONFIG_SHAPES;
+    delete process.env.CARBON8_SKIP_CONFIG_SHAPES;
     expect(() => assertOperatorConfig(['tls'], { env: { ACME_CA_SERVER: 'not-a-url' } })).toThrow(
-      /Set VIBECARBON_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format\.$/,
+      /Set CARBON8_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format\.$/,
     );
   });
 });

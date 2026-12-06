@@ -39,7 +39,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -107,7 +107,7 @@ describe('buildScalewayComposeProgram resources', () => {
       location: ZONE,
       serverType: 'DEV1-S',
       allowedSshIps: ['203.0.113.5/32'],
-      labels: { 'managed-by': 'vibecarbon' },
+      labels: { 'managed-by': 'carbon8' },
     })();
     outputs = await pulumi.output(raw).promise();
   });

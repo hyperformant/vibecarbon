@@ -36,7 +36,7 @@ export type ProbeResult = 'gone' | 'present' | 'unknown';
 export type ResourceProbe = (r: RecordedResource) => Promise<ProbeResult>;
 
 const STACKS = '.pulumi/stacks/';
-const STATE_COPIES = 'vibecarbon/';
+const STATE_COPIES = 'carbon8/';
 const PROBE_CONCURRENCY = 4;
 
 /**
@@ -252,7 +252,7 @@ export async function sweepRunStacks(
 
 /**
  * A project's state file has a copy in this bucket
- * (`vibecarbon/<project>/state.json`, src/lib/state-copy.js). A clean final
+ * (`carbon8/<project>/state.json`, src/lib/state-copy.js). A clean final
  * destroy deletes it; a run that died earlier leaves it, and one that died
  * before its first stack left a copy and no stack. So the copy of an owned
  * project goes unless one of its stacks was kept this pass. Never throws.

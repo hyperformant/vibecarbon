@@ -33,7 +33,7 @@ afterEach(() => {
 function seed(env: Env = {}) {
   dir = createTempDir('vc-ha-records-');
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     JSON.stringify({ projectName: 'app', environments: { prod: env } }),
   );
   vi.spyOn(process, 'cwd').mockReturnValue(dir);

@@ -137,9 +137,9 @@ describe('secret-scan', () => {
     });
 
     it('does NOT flag an all-lowercase hyphenated identifier with cloudflare nearby', () => {
-      // Regression for 2026-05-19 matrix run bq5c4h9l5 — vibecarbon writes
+      // Regression for 2026-05-19 matrix run bq5c4h9l5 — carbon8 writes
       // server names like `${projectName}-${env}-${role}` into
-      // .vibecarbon.json. With the e2e naming convention the substring
+      // .carbon8.json. With the e2e naming convention the substring
       // `testapp-compose-ha-1779192954739-jknrxf-` is exactly 40 chars from
       // [A-Za-z0-9_-]; combined with `dnsProvider: 'cloudflare'` in the
       // same file it tripped the rule and fast-failed every compose-ha
@@ -405,7 +405,7 @@ describe('secret-scan', () => {
     let dir: string;
 
     beforeEach(() => {
-      dir = createTempDir('vibecarbon-secret-scan-');
+      dir = createTempDir('carbon8-secret-scan-');
     });
 
     it('skips local-only env files when there is no .git directory', () => {
@@ -436,7 +436,7 @@ describe('secret-scan', () => {
     let dir: string;
 
     beforeEach(() => {
-      dir = createTempDir('vibecarbon-secret-refuse-');
+      dir = createTempDir('carbon8-secret-refuse-');
     });
 
     afterEach(() => {

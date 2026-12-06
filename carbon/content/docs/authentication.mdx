@@ -92,7 +92,7 @@ await signIn.microsoft();
 
 To enable one (the app's auth reads its credentials from environment variables):
 
-1. Set the provider's credentials. `vibecarbon configure` → **OAuth** writes `GOOGLE_ENABLED` / `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (and the Microsoft equivalents, plus `MICROSOFT_TENANT_ID`) to `.env` / `.env.local`, and `vibecarbon deploy` ships them to the server.
+1. Set the provider's credentials. `carbon8 configure` → **OAuth** writes `GOOGLE_ENABLED` / `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (and the Microsoft equivalents, plus `MICROSOFT_TENANT_ID`) to `.env` / `.env.local`, and `carbon8 deploy` ships them to the server.
 2. In the provider's developer console, set the **authorized redirect URI** to `<SITE_URL>/api/auth/callback/google` (or `/microsoft`).
 3. The provider button automatically appears on the sign-in page.
 

@@ -9,7 +9,7 @@
  *
  * Steps that have an integration partner today (Email → Resend, Analytics →
  * Plausible) carry a provider list; the current-step spotlight turns that into a
- * picker whose selection parameterizes the `vibecarbon configure <feature>
+ * picker whose selection parameterizes the `carbon8 configure <feature>
  * <provider>` command and points a signup button at the chosen provider.
  */
 
@@ -151,7 +151,7 @@ const STEP_DEFS: StepDef[] = [
     description: 'Scaffold your app from the starter',
     spotlightDescription: 'Scaffold a new app from the starter.',
     icon: 'sparkles',
-    command: 'vibecarbon create my-app',
+    command: 'carbon8 create my-app',
     done: () => true,
   },
   {
@@ -160,7 +160,7 @@ const STEP_DEFS: StepDef[] = [
     description: 'Boot it up, then brand & theme',
     spotlightDescription: 'Boot the full stack locally, then make it yours.',
     icon: 'paint',
-    command: 'vibecarbon up',
+    command: 'carbon8 up',
     done: () => true,
   },
   {
@@ -170,7 +170,7 @@ const STEP_DEFS: StepDef[] = [
     spotlightDescription:
       'Wire up SMTP so your users can confirm their address, reset passwords, and receive receipts. Required before you go live.',
     icon: 'mail',
-    command: 'vibecarbon configure email',
+    command: 'carbon8 configure email',
     integrations: EMAIL_INTEGRATIONS,
     done: (f) => f.email,
   },
@@ -180,7 +180,7 @@ const STEP_DEFS: StepDef[] = [
     description: 'One-click sign-in for your users',
     spotlightDescription: 'Let users sign in with Google or Microsoft.',
     icon: 'key',
-    command: 'vibecarbon configure oauth',
+    command: 'carbon8 configure oauth',
     done: (f) => f.oauth,
   },
   {
@@ -189,7 +189,7 @@ const STEP_DEFS: StepDef[] = [
     description: 'Privacy-friendly usage insights',
     spotlightDescription: 'Add privacy-friendly, cookie-free web analytics.',
     icon: 'chart',
-    command: 'vibecarbon configure analytics',
+    command: 'carbon8 configure analytics',
     integrations: ANALYTICS_INTEGRATIONS,
     done: (f) => f.analytics,
   },
@@ -199,7 +199,7 @@ const STEP_DEFS: StepDef[] = [
     description: 'Subscriptions & one-time checkout',
     spotlightDescription: 'Take subscriptions and one-time payments.',
     icon: 'card',
-    command: 'vibecarbon configure payments',
+    command: 'carbon8 configure payments',
     done: (f) => f.payments || f.billingOptOut,
     optedOut: (f) => f.billingOptOut,
   },
@@ -209,7 +209,7 @@ const STEP_DEFS: StepDef[] = [
     description: 'Go live with SSL, backups & DNS handled',
     spotlightDescription: 'Ship it: SSL, backups, and DNS are handled for you.',
     icon: 'rocket',
-    command: 'vibecarbon deploy',
+    command: 'carbon8 deploy',
     launch: true,
     done: (f) => f.deployed,
   },
@@ -255,11 +255,11 @@ export function buildSetupProgress(flags: SetupFlags): SetupProgress {
 
 /**
  * The copy-command for a step, with an optional provider appended to a
- * `vibecarbon configure <feature>` command (non-configure commands are
+ * `carbon8 configure <feature>` command (non-configure commands are
  * returned unchanged).
  */
 export function commandForStep(step: SetupStep, provider?: string): string {
-  if (provider && step.command.startsWith('vibecarbon configure ')) {
+  if (provider && step.command.startsWith('carbon8 configure ')) {
     return `${step.command} ${provider}`;
   }
   return step.command;

@@ -33,7 +33,7 @@ let log: string;
 
 beforeEach(() => {
   dir = createTempDir('apt-quiet-');
-  conf = join(dir, '99zz-vibecarbon-boot');
+  conf = join(dir, '99zz-carbon8-boot');
   log = join(dir, 'calls.log');
 });
 
@@ -67,7 +67,7 @@ describe('aptQuietUpdate', () => {
     const cmd = aptQuietUpdate('-o X=1');
     expect(cmd).not.toContain('\n');
     expect(cmd).not.toContain("'");
-    expect(APT_QUIET_CONF).toBe('/run/vibecarbon-boot.conf');
+    expect(APT_QUIET_CONF).toBe('/run/carbon8-boot.conf');
     expect(cmd).toContain(APT_LOCK_OPT);
   });
 

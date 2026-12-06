@@ -4,7 +4,7 @@ import { readRepoFile, stripComments } from '../../_shared/source-files.js';
 
 /**
  * Escape-class guard: every FILE the core compose files bind-mount from
- * ./volumes/ must be (a) scaffolded by `vibecarbon create` and (b) shipped
+ * ./volumes/ must be (a) scaffolded by `carbon8 create` and (b) shipped
  * to the server by the deploy bundle. A file missing from either list makes
  * Docker auto-create an empty DIRECTORY at the mount source — the service
  * then dies with "Is a directory".

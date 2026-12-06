@@ -44,12 +44,12 @@ describe('listHetznerPages', () => {
       path: '/servers',
       key: 'servers',
       token: 't',
-      query: 'label_selector=managed-by%3Dvibecarbon',
+      query: 'label_selector=managed-by%3Dcarbon8',
       fetchImpl,
     });
 
     expect(fetchImpl.mock.calls[0][0]).toBe(
-      `${HETZNER_API_BASE}/servers?per_page=50&label_selector=managed-by%3Dvibecarbon&page=1`,
+      `${HETZNER_API_BASE}/servers?per_page=50&label_selector=managed-by%3Dcarbon8&page=1`,
     );
   });
 

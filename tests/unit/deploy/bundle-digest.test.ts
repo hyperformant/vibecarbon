@@ -109,7 +109,7 @@ describe('digestDir', () => {
 // digestPaths is digestDir's counterpart for gates whose step consumes a
 // hand-picked SUBSET of a tree — the k3s-build gate watches the app image's
 // build context (Dockerfile COPY sources), never the whole project dir, which
-// would fold in the deploy's own `.vibecarbon/` state file.
+// would fold in the deploy's own `.carbon8/` state file.
 describe('digestPaths', () => {
   let dir: string;
 
@@ -132,8 +132,8 @@ describe('digestPaths', () => {
 
   it('ignores anything not in the list', () => {
     const before = digestPaths(dir, ['package.json', 'src']);
-    mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
-    writeFileSync(join(dir, '.vibecarbon', 'deploy-state-prod.json'), '{"steps":{}}');
+    mkdirSync(join(dir, '.carbon8'), { recursive: true });
+    writeFileSync(join(dir, '.carbon8', 'deploy-state-prod.json'), '{"steps":{}}');
     expect(digestPaths(dir, ['package.json', 'src'])).toBe(before);
   });
 
@@ -163,7 +163,7 @@ describe('setup-files gate is content-aware via bundleDigest', () => {
 
   beforeEach(() => {
     dir = createTempDir('vc-gate-');
-    // StateTracker keys its state file off process.cwd()/.vibecarbon.
+    // StateTracker keys its state file off process.cwd()/.carbon8.
     cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(dir);
   });
   afterEach(() => {

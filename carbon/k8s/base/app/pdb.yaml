@@ -3,7 +3,7 @@ kind: PodDisruptionBudget
 metadata:
   name: app
   labels:
-    app: vibecarbon-app
+    app: carbon8-app
     component: application
 spec:
   # Ensure at least 1 pod is available during voluntary disruptions
@@ -11,4 +11,4 @@ spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app: vibecarbon-app
+      app: carbon8-app

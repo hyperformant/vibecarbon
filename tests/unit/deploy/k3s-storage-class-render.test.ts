@@ -31,7 +31,7 @@ const REAL_GRAFANA_PVC = join(REPO_ROOT, 'services/observability/k8s/grafana-pvc
 const KUSTOMIZATION_CONTROL = [
   'apiVersion: kustomize.config.k8s.io/v1beta1',
   'kind: Kustomization',
-  'namespace: vibecarbon-observability',
+  'namespace: carbon8-observability',
   '',
 ].join('\n');
 

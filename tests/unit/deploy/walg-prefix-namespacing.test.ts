@@ -59,7 +59,7 @@ describe('the write-guard signal is the role file, never a WALG_ROLE env', () =>
 
   it('compose-HA writes the role FILE onto each node (writeComposeWalgRole), never a .env key', async () => {
     // The .env WALG_ROLE is retired (D4): the role lives in
-    // /opt/<project>/.vibecarbon-role/walg-role, bound read-only into db.
+    // /opt/<project>/.carbon8-role/walg-role, bound read-only into db.
     // compose-role-not-in-dotenv-census.test.ts keeps it out of .env.
     ssh.writes.length = 0;
     const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');

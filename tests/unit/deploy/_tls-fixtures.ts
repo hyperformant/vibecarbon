@@ -181,13 +181,13 @@ export function k8sSecretJsonWithCa(opts: K8sSecretOpts): { json: string; ca?: s
     kind: 'Secret',
     type: 'kubernetes.io/tls',
     metadata: {
-      name: 'vibecarbon-tls',
-      namespace: 'vibecarbon',
+      name: 'carbon8-tls',
+      namespace: 'carbon8',
       resourceVersion: '123',
       uid: 'u-1',
       creationTimestamp: '2026-01-01T00:00:00Z',
       managedFields: [{ manager: 'cert-manager' }],
-      ownerReferences: [{ kind: 'Certificate', name: 'vibecarbon-tls' }],
+      ownerReferences: [{ kind: 'Certificate', name: 'carbon8-tls' }],
       annotations: opts.omitIssuer
         ? {}
         : { 'cert-manager.io/issuer-name': opts.issuerName ?? 'letsencrypt-prod' },

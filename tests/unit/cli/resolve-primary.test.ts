@@ -99,7 +99,7 @@ describe('resolvePair', () => {
     env.ha.standby.stack = 'prod-primary';
     expect(() => resolvePair(env, { env: 'prod' })).toThrow(AmbiguousPrimaryError);
     expect(() => resolvePair(env, { env: 'prod' })).toThrow(
-      /^prod: ha\.primary and ha\.standby both name stack prod-primary.*Set ha\.primary\.stack and ha\.standby\.stack in \.vibecarbon\/state\.json/,
+      /^prod: ha\.primary and ha\.standby both name stack prod-primary.*Set ha\.primary\.stack and ha\.standby\.stack in \.carbon8\/state\.json/,
     );
   });
 });
@@ -193,7 +193,7 @@ describe('after a failover swap', () => {
   const seed = (env: object) => {
     dir = createTempDir('vc-resolve-primary-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'app', environments: { prod: env } }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);

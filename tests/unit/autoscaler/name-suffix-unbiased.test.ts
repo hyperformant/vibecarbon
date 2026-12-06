@@ -50,7 +50,7 @@ function manager() {
         region: 'nbg1',
         image: 'ubuntu-26.04',
         cloudInit: '#cloud-config\n',
-        serverLabels: { 'managed-by': 'vibecarbon' },
+        serverLabels: { 'managed-by': 'carbon8' },
         nodeLabels: {},
         taints: [],
         podsPerNode: 110,

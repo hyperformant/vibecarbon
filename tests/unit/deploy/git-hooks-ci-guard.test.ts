@@ -7,7 +7,7 @@
  * against a tree semantic-release has just rewritten.
  *
  * Release run 32605420027 died exactly there: `pnpm lint` rejected the commit,
- * semantic-release aborted during `prepare`, and vibecarbon@0.39.16 never
+ * semantic-release aborted during `prepare`, and carbon8@0.39.16 never
  * published. Nothing was wrong with the commit — test.yml was green for it,
  * which is the condition release.yml already verifies before it will publish
  * at all.

@@ -4,7 +4,7 @@
  *
  * An aborted failover may already have promoted the standby: the same
  * database on a newer timeline. The next deploy's lineage check refused that
- * as a promotion made outside vibecarbon, so abort-then-deploy was blocked.
+ * as a promotion made outside carbon8, so abort-then-deploy was blocked.
  * The abort now records the standby's exact lineage as discardable, and the
  * verdict lets through only that copy: same address, system identifier and
  * timeline. Any other promotion still refuses.
@@ -134,11 +134,11 @@ describe('standbyDbRebuildHint (final review I2)', () => {
     const hint = standbyDbRebuildHint('prod');
     const steps = [
       'on the STANDBY cluster (never the primary)',
-      '`kubectl scale statefulset/db --replicas=0 -n vibecarbon`',
-      '`kubectl wait --for=delete pod/db-0 --timeout=600s -n vibecarbon`',
-      '`kubectl delete pvc data-db-0 -n vibecarbon`',
-      '`kubectl scale statefulset/db --replicas=1 -n vibecarbon`',
-      '`vibecarbon deploy prod` seeds it from the primary',
+      '`kubectl scale statefulset/db --replicas=0 -n carbon8`',
+      '`kubectl wait --for=delete pod/db-0 --timeout=600s -n carbon8`',
+      '`kubectl delete pvc data-db-0 -n carbon8`',
+      '`kubectl scale statefulset/db --replicas=1 -n carbon8`',
+      '`carbon8 deploy prod` seeds it from the primary',
       'docs/technical.md, "Rebuilding a k8s-ha standby whose db cannot start"',
     ];
     let at = -1;

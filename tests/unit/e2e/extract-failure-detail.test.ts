@@ -29,7 +29,7 @@ describe('extractDeployFailureDetail', () => {
     const stdout = [
       '[perf] deploy.k3s.sideload.app 614476ms (failed)',
       '[perf] deploy.k3s.full 868122ms (failed)',
-      'Deploy log saved under /home/x/.vibecarbon/logs/',
+      'Deploy log saved under /home/x/.carbon8/logs/',
       'Error: [step:deploy-cluster] k3s did not become ready on 188.245.40.255 within 600s. Last SSH error: Command failed: ssh -i /k root@188.245.40.255 command -v k3s',
       'ssh: connect to host 188.245.40.255 port 22: Connection timed out',
     ].join('\n');
@@ -79,11 +79,11 @@ describe('extractDeployFailureDetail', () => {
   // classified infra shape read as unexplained for two rounds.
   it('digs past a bare [step:] code wrapper to the last informative Pulumi diagnostic', () => {
     const stdout = [
-      ' +  digitalocean:index:ReservedIp ingress creating (1s) error: expected non-nil error with nil state during Create of urn:pulumi:d3::vibecarbon::digitalocean:index/reservedIp:ReservedIp::ingress',
+      ' +  digitalocean:index:ReservedIp ingress creating (1s) error: expected non-nil error with nil state during Create of urn:pulumi:d3::carbon8::digitalocean:index/reservedIp:ReservedIp::ingress',
       'Diagnostics:',
       '  digitalocean:index:ReservedIp (ingress):',
-      '    error: expected non-nil error with nil state during Create of urn:pulumi:d3::vibecarbon::digitalocean:index/reservedIp:ReservedIp::ingress',
-      '  pulumi:pulumi:Stack (vibecarbon-d3):',
+      '    error: expected non-nil error with nil state during Create of urn:pulumi:d3::carbon8::digitalocean:index/reservedIp:ReservedIp::ingress',
+      '  pulumi:pulumi:Stack (carbon8-d3):',
       '    error: update failed',
       'Error: [step:deploy-cluster] code: -2',
       '[perf] deploy.k3s.full 39022ms (failed)',
@@ -113,13 +113,13 @@ describe('verify-tls multi-line abort (runs 33266321881 / 33273372657)', () => {
   // and a plain propagation timeout (33266321881) both summarized and
   // classified as [unknown].
   const gateAbort = [
-    'Deploy log saved under /home/runner/.vibecarbon/logs/',
+    'Deploy log saved under /home/runner/.carbon8/logs/',
     'Error: [step:verify-tls] Deploy aborted: the domain does not serve a trusted TLS certificate, so browsers would show a security warning.',
     "  Reason: Hostname/IP does not match certificate's altnames: Host: cid2.do.appcarbon.dev. is not in the cert's altnames: DNS:*.cid2.do.appcarbon.dev.",
     '  Served: subject="*.cid2.do.appcarbon.dev" issuer="(STAGING) Dastardly Durum YR1".',
     '  Traefik/ACME log tail:',
     '    traefik | ERR Unable to obtain ACME certificate for domains error="unable to generate a certificate for the domains [cid2.do.appcarbon.dev]: error: one or more domains had a problem:\\n[cid2.do.appcarbon.dev] acme: error: 503 :: POST :: https://acme-staging-v02.api.letsencrypt.org/acme/authz/331645773/4166442713 :: urn:ietf:params:acme:error:rateLimited :: Service busy; retry later.\\n"',
-    '  Certificate issuance is retried automatically by Traefik; re-run `vibecarbon deploy` once the cause above is fixed (the deploy is idempotent).',
+    '  Certificate issuance is retried automatically by Traefik; re-run `carbon8 deploy` once the cause above is fixed (the deploy is idempotent).',
     '[perf] deploy.ha.compose.full 1375199ms (failed)',
   ].join('\n');
 

@@ -37,7 +37,7 @@ const BACKUPS = { bucket: 'proj-backups', region: 'nbg1', endpoint: 'https://nbg
 
 function harness() {
   const snapshot = vi.fn(async () => ({ ok: true, serial: 'AB01' }));
-  // What the domain serves and what Secret/vibecarbon-tls holds: the same
+  // What the domain serves and what Secret/carbon8-tls holds: the same
   // certificate unless a test says otherwise.
   const servedSerial = vi.fn(async (): Promise<string | null> => 'AB01');
   const secretSerial = vi.fn(async (): Promise<string | null> => 'AB01');
@@ -61,7 +61,7 @@ const ARGS = {
   domain: DOMAIN,
   environment: 'prod',
   projectName: 'proj',
-  kubeconfig: '/proj/.vibecarbon/kubeconfig-prod-primary',
+  kubeconfig: '/proj/.carbon8/kubeconfig-prod-primary',
   s3Config: S3,
   backupS3Config: BACKUPS,
 };
@@ -183,8 +183,8 @@ describe('snapshot-tls on k8s (snapshotK8sTls)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const line = String(warn.mock.calls[0][0]);
     expect(line).toContain('app.example.com serves certificate serial CD02');
-    expect(line).toContain('Secret vibecarbon-tls holds serial AB01');
-    expect(line).toContain('`vibecarbon diagnose prod`');
+    expect(line).toContain('Secret carbon8-tls holds serial AB01');
+    expect(line).toContain('`carbon8 diagnose prod`');
     expect(line).not.toContain('—');
   });
 
@@ -228,7 +228,7 @@ describe('snapshot-tls on k8s (snapshotK8sTls)', () => {
     expect(h.servedSerial).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toMatch(
-      /^TLS certificate snapshot not saved \(no kubeconfig at \/proj\/\.vibecarbon\/kubeconfig-prod-primary\)\./,
+      /^TLS certificate snapshot not saved \(no kubeconfig at \/proj\/\.carbon8\/kubeconfig-prod-primary\)\./,
     );
   });
 
@@ -269,16 +269,16 @@ describe('snapshot-tls on k8s: re-issue of a restored certificate (tls-reissue-w
   it('the check warns end to end when a request follows the restore', async () => {
     const h = harness();
     const cert = JSON.stringify({
-      metadata: { name: 'vibecarbon-tls', creationTimestamp: '2026-11-01T10:00:07Z' },
+      metadata: { name: 'carbon8-tls', creationTimestamp: '2026-11-01T10:00:07Z' },
       status: { revision: 1, conditions: [] },
     });
     const requests = JSON.stringify({
       items: [
         {
           metadata: {
-            name: 'vibecarbon-tls-1',
+            name: 'carbon8-tls-1',
             creationTimestamp: '2026-11-01T10:00:07Z',
-            annotations: { 'cert-manager.io/certificate-name': 'vibecarbon-tls' },
+            annotations: { 'cert-manager.io/certificate-name': 'carbon8-tls' },
           },
         },
       ],
@@ -303,9 +303,9 @@ describe('snapshot-tls on k8s: re-issue of a restored certificate (tls-reissue-w
     ) as never;
     await snapshotK8sTls({ ...ARGS, tlsRestoredAt: RESTORED_AT, deps: h.deps });
     const lines = warn.mock.calls.map((c) => String(c[0]));
-    const line = lines.find((l) => l.includes('CertificateRequest vibecarbon-tls-1'));
+    const line = lines.find((l) => l.includes('CertificateRequest carbon8-tls-1'));
     expect(line).toContain('Issuing certificate as Secret does not exist');
-    expect(line).toContain('`vibecarbon diagnose prod`');
+    expect(line).toContain('`carbon8 diagnose prod`');
   });
 
   it('no restore or no kubeconfig: no check', async () => {

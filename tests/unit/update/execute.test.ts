@@ -320,7 +320,7 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
   const nodeJson = (s: Server) => ({
     metadata: {
       name: s.name,
-      annotations: s.marked ? { 'vibecarbon.dev/cordoned-by-update': 'true' } : {},
+      annotations: s.marked ? { 'carbon8.dev/cordoned-by-update': 'true' } : {},
     },
     spec: s.cordoned ? { unschedulable: true } : {},
     status: {
@@ -367,7 +367,7 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
         ? []
         : [
             pod(
-              'vibecarbon',
+              'carbon8',
               `app-${s.name}`,
               s.name,
               'Running',
@@ -377,7 +377,7 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
             ),
           ]),
       pod(
-        'vibecarbon',
+        'carbon8',
         `backup-29001-${s.name}`,
         s.name,
         'Succeeded',
@@ -388,7 +388,7 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
       // Failed long before this run: never waited on, and its controller,
       // whose live pods are elsewhere, is not one this restart must bring back.
       pod(
-        'vibecarbon',
+        'carbon8',
         `old-evicted-${s.name}`,
         s.name,
         'Failed',
@@ -400,13 +400,13 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
     if (s.podFailsAfterBoot) {
       items.push(
         hasFailed(s)
-          ? pod('vibecarbon', 'web-7f9c-abcde', s.name, 'Failed', 'False', iso(failedAt(s)), RS_WEB)
-          : pod('vibecarbon', 'web-7f9c-abcde', s.name, 'Running', 'True', OLD_READY, RS_WEB),
+          ? pod('carbon8', 'web-7f9c-abcde', s.name, 'Failed', 'False', iso(failedAt(s)), RS_WEB)
+          : pod('carbon8', 'web-7f9c-abcde', s.name, 'Running', 'True', OLD_READY, RS_WEB),
       );
     }
     if (s.terminatingBefore && !isBack(s)) {
       const p = pod(
-        'vibecarbon',
+        'carbon8',
         'cache-1',
         s.name,
         'Running',
@@ -420,26 +420,15 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
       const job = controller('Job', 'backup-29002', 'job-29002');
       items.push(
         hasFailed(s)
-          ? pod(
-              'vibecarbon',
-              'backup-29002-abcde',
-              s.name,
-              'Failed',
-              'False',
-              iso(failedAt(s)),
-              job,
-            )
-          : pod('vibecarbon', 'backup-29002-abcde', s.name, 'Running', 'True', OLD_READY, job),
+          ? pod('carbon8', 'backup-29002-abcde', s.name, 'Failed', 'False', iso(failedAt(s)), job)
+          : pod('carbon8', 'backup-29002-abcde', s.name, 'Running', 'True', OLD_READY, job),
       );
     }
     if (s.statefulSet) {
       const sts = controller('StatefulSet', 'db', 'sts-db');
-      if (!isBack(s))
-        items.push(pod('vibecarbon', 'db-0', s.name, 'Running', 'True', OLD_READY, sts));
+      if (!isBack(s)) items.push(pod('carbon8', 'db-0', s.name, 'Running', 'True', OLD_READY, sts));
       else if (clock.now() >= statefulReadyAt(s))
-        items.push(
-          pod('vibecarbon', 'db-0', s.name, 'Running', 'True', iso(statefulReadyAt(s)), sts),
-        );
+        items.push(pod('carbon8', 'db-0', s.name, 'Running', 'True', iso(statefulReadyAt(s)), sts));
     }
     return items;
   };
@@ -450,24 +439,24 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
       const rs = controller('ReplicaSet', `app-${s.name}-5d8f`, `rs-app-${s.name}`);
       if (s.appReplicaSet === 'scaledDown' || s.appReplicaSet === 'short')
         items.push(
-          pod('vibecarbon', `app-${s.name}-other`, 'worker-2', 'Running', 'True', OLD_READY, rs),
+          pod('carbon8', `app-${s.name}-other`, 'worker-2', 'Running', 'True', OLD_READY, rs),
         );
       if (s.appReplicaSet === 'rollout' || s.appReplicaSet === 'deleted') {
         const next = controller('ReplicaSet', `app-${s.name}-9b2c`, `rs-app-${s.name}-next`);
         items.push(
-          pod('vibecarbon', `app-${s.name}-next`, 'worker-2', 'Running', 'True', OLD_READY, next),
+          pod('carbon8', `app-${s.name}-next`, 'worker-2', 'Running', 'True', OLD_READY, next),
         );
       }
     }
     for (const s of servers.filter((x) => x.podFailsAfterBoot)) {
       // The other replica, Ready since long before: it is not a replacement.
       items.push(
-        pod('vibecarbon', 'web-7f9c-other', 'worker-2', 'Running', 'True', OLD_READY, RS_WEB),
+        pod('carbon8', 'web-7f9c-other', 'worker-2', 'Running', 'True', OLD_READY, RS_WEB),
       );
       if (clock.now() >= replacedAt(s)) {
         const node = s.podFailsAfterBoot?.afterUncordon ? s.name : 'worker-2';
         items.push(
-          pod('vibecarbon', 'web-7f9c-fresh', node, 'Running', 'True', iso(replacedAt(s)), RS_WEB),
+          pod('carbon8', 'web-7f9c-fresh', node, 'Running', 'True', iso(replacedAt(s)), RS_WEB),
         );
       }
     }
@@ -475,7 +464,7 @@ function world(specs: Spec[], opts: { publicUnreachable?: boolean; publicAnswer?
   };
 
   const replicaSet = (name: string, uid: string, replicas: number, ready?: number) => ({
-    metadata: { namespace: 'vibecarbon', name, uid },
+    metadata: { namespace: 'carbon8', name, uid },
     spec: { replicas },
     status: ready === undefined ? {} : { readyReplicas: ready },
   });
@@ -690,7 +679,7 @@ const REBOOT = [
   '--collect',
   '--timer-property=RemainAfterElapse=no',
   '--timer-property=AccuracySec=100ms',
-  '--unit=vibecarbon-update-reboot',
+  '--unit=carbon8-update-reboot',
   'systemctl',
   'reboot',
 ];
@@ -702,8 +691,8 @@ const UPGRADE = [
   `${aptWaitForDailyUnits()}; unattended-upgrade --no-minimal-upgrade-steps --verbose`,
 ];
 const CORDONED_HINT =
-  'it is still cordoned, run vibecarbon update prod again once it is Ready, which uncordons it';
-const CONSOLE_HINT = 'check it in your provider console, then run vibecarbon status prod';
+  'it is still cordoned, run carbon8 update prod again once it is Ready, which uncordons it';
+const CONSOLE_HINT = 'check it in your provider console, then run carbon8 status prod';
 
 // Any other exit is the remote side's: systemd-run refused, nothing was
 // scheduled, and ten minutes of polling would only wait out the old boot id.
@@ -712,10 +701,10 @@ const refused = () =>
     status: 1,
     stdout: '',
     stderr:
-      'Failed to start transient timer unit: Unit vibecarbon-update-reboot.timer already exists.\n',
+      'Failed to start transient timer unit: Unit carbon8-update-reboot.timer already exists.\n',
   });
 const REFUSED_ERROR = (name: string) =>
-  `could not restart ${name}: it exited 1\n  Failed to start transient timer unit: Unit vibecarbon-update-reboot.timer already exists.`;
+  `could not restart ${name}: it exited 1\n  Failed to start transient timer unit: Unit carbon8-update-reboot.timer already exists.`;
 
 /** One label per remote call, so a test can read the order at a glance. */
 function label(c: Call): string {
@@ -950,7 +939,7 @@ describe('executeUpdatePlan on compose', () => {
       docker: docker.packages,
       error:
         'could not check whether web-1 needs a restart: it exited 255\n  ssh: connect to host 10.0.0.1 port 22: Connection timed out',
-      hint: 'run vibecarbon update prod again',
+      hint: 'run carbon8 update prod again',
     });
   });
 
@@ -971,7 +960,7 @@ describe('executeUpdatePlan on compose', () => {
       ),
     );
     expect(ctx.log.warn).toHaveBeenCalledWith(
-      'could not install the restart reporter on web-1 (boom), so vibecarbon status may not show when it needs a restart',
+      'could not install the restart reporter on web-1 (boom), so carbon8 status may not show when it needs a restart',
     );
     expect(res.stoppedAt).toBeNull();
     expect(sequence(w.calls.filter((c) => c.ip === '10.0.0.1'))).toEqual([
@@ -1004,7 +993,7 @@ describe('executeUpdatePlan on compose', () => {
       ),
     );
     expect(ctx.log.warn).toHaveBeenCalledWith(
-      'could not install the restart reporter on web-standby (boom), so vibecarbon status may not show when it needs a restart',
+      'could not install the restart reporter on web-standby (boom), so carbon8 status may not show when it needs a restart',
     );
     expect(res.stoppedAt).toBeNull();
     expect(res.outcomes.map((o) => [o.name, o.reporterFailed])).toEqual([
@@ -1080,7 +1069,7 @@ describe('executeUpdatePlan on compose', () => {
     expect(res.stoppedAt).toMatchObject({
       restarted: false,
       error: REFUSED_ERROR('web-1'),
-      hint: 'run vibecarbon update prod again',
+      hint: 'run carbon8 update prod again',
     });
     expect(w.calls.slice(first(w.calls, 'reboot')).filter((c) => label(c) === 'boot')).toEqual([]);
     expect(w.deps.verifyAppHealth).not.toHaveBeenCalled();
@@ -1169,7 +1158,7 @@ describe('executeUpdatePlan on k8s', () => {
       'annotate',
       'node',
       'worker-1',
-      'vibecarbon.dev/cordoned-by-update=true',
+      'carbon8.dev/cordoned-by-update=true',
       '--overwrite',
     ]);
     const drain = kube[first(kube, 'drain')];
@@ -1205,7 +1194,7 @@ describe('executeUpdatePlan on k8s', () => {
       'annotate',
       'node',
       'worker-1',
-      'vibecarbon.dev/cordoned-by-update-',
+      'carbon8.dev/cordoned-by-update-',
     ]);
 
     const all = w.calls;
@@ -1407,7 +1396,7 @@ describe('executeUpdatePlan on k8s', () => {
       'get',
       'pods',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-o',
       'json',
     ]);
@@ -1423,7 +1412,7 @@ describe('executeUpdatePlan on k8s', () => {
     expect(res.stoppedAt).toMatchObject({
       restarted: true,
       error:
-        'db did not become healthy within 5 minutes: no pod Ready since the restart for StatefulSet vibecarbon/db',
+        'db did not become healthy within 5 minutes: no pod Ready since the restart for StatefulSet carbon8/db',
       hint: CONSOLE_HINT,
     });
     expect(w.byName('db')).toMatchObject({ cordoned: false, marked: false });
@@ -1452,7 +1441,7 @@ describe('executeUpdatePlan on k8s', () => {
           'get',
           'replicasets',
           '-n',
-          'vibecarbon',
+          'carbon8',
           '-o',
           'json',
         ]);
@@ -1487,7 +1476,7 @@ describe('executeUpdatePlan on k8s', () => {
       expect(res.stoppedAt).toMatchObject({
         restarted: true,
         error:
-          'db did not become healthy within 5 minutes: no pod Ready since the restart for ReplicaSet vibecarbon/app-db-5d8f',
+          'db did not become healthy within 5 minutes: no pod Ready since the restart for ReplicaSet carbon8/app-db-5d8f',
         hint: CONSOLE_HINT,
       });
       // One list per namespace for the whole wait would be stale: each poll reads it again.
@@ -1620,7 +1609,7 @@ describe('executeUpdatePlan on k8s', () => {
     const res = await runWorker(w);
     // The Succeeded pod and the pod that failed long before are never waited on.
     expect(res.stoppedAt?.error).toBe(
-      'worker-1 did not become healthy within 5 minutes: pods not Ready since the restart: kube-system/hcloud-csi-node-worker-1, vibecarbon/app-worker-1',
+      'worker-1 did not become healthy within 5 minutes: pods not Ready since the restart: kube-system/hcloud-csi-node-worker-1, carbon8/app-worker-1',
     );
     expect(res.stoppedAt?.hint).toContain('still cordoned');
     expect(first(w.calls, 'uncordon')).toBe(-1);
@@ -1638,7 +1627,7 @@ describe('executeUpdatePlan on k8s', () => {
       'get',
       'pods',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-o',
       'json',
     ]);
@@ -1649,7 +1638,7 @@ describe('executeUpdatePlan on k8s', () => {
     const res = await runWorker(w);
     expect(res.stoppedAt).toMatchObject({
       error:
-        'worker-1 did not become healthy within 5 minutes: pods not Ready since the restart: vibecarbon/web-7f9c-abcde',
+        'worker-1 did not become healthy within 5 minutes: pods not Ready since the restart: carbon8/web-7f9c-abcde',
       hint: CORDONED_HINT,
     });
     expect(first(w.calls, 'uncordon')).toBe(-1);
@@ -1674,7 +1663,7 @@ describe('executeUpdatePlan on k8s', () => {
     expect(res.stoppedAt).toBeNull();
     const deletes = w.calls.filter((c) => c.argv[0] === 'delete');
     expect(deletes.map((c) => c.argv)).toEqual([
-      ['delete', 'pod', '-n', 'vibecarbon', 'app-master', '--timeout=300s'],
+      ['delete', 'pod', '-n', 'carbon8', 'app-master', '--timeout=300s'],
     ]);
     expect(deletes[0].opts).toMatchObject({ timeout: 360_000 });
     expect(first(w.calls, 'delete')).toBeGreaterThan(first(w.calls, 'cordon'));
@@ -1728,13 +1717,13 @@ describe('executeUpdatePlan on k8s', () => {
   // cordon without a mark would never be released.
   it('stops with nothing cordoned when the mark cannot be written', async () => {
     const w = world([
-      { ...worker, failKubectl: 'annotate node worker-1 vibecarbon.dev/cordoned-by-update=true' },
+      { ...worker, failKubectl: 'annotate node worker-1 carbon8.dev/cordoned-by-update=true' },
     ]);
     const res = await runWorker(w);
     expect(res.stoppedAt?.error).toMatch(
-      /^could not mark worker-1 as cordoned by vibecarbon update: it exited 1/,
+      /^could not mark worker-1 as cordoned by carbon8 update: it exited 1/,
     );
-    expect(res.stoppedAt?.hint).toBe('run vibecarbon update prod again');
+    expect(res.stoppedAt?.hint).toBe('run carbon8 update prod again');
     expect(sequence(w.calls.filter((c) => c.via === 'kubectl'))).toEqual(['node', 'mark']);
     expect(w.byName('worker-1').cordoned).toBe(false);
   });
@@ -1744,12 +1733,12 @@ describe('executeUpdatePlan on k8s', () => {
     const res = await runWorker(w);
     expect(res.stoppedAt).toMatchObject({
       error: 'could not cordon worker-1: it exited 1\n  error: cordon failed for worker-1',
-      hint: 'run vibecarbon update prod again',
+      hint: 'run carbon8 update prod again',
     });
     expect(w.byName('worker-1')).toMatchObject({ cordoned: false, marked: true });
     // The next run's release reads the node as it was left: marked, schedulable.
     const leftover = {
-      metadata: { name: 'worker-1', annotations: { 'vibecarbon.dev/cordoned-by-update': 'true' } },
+      metadata: { name: 'worker-1', annotations: { 'carbon8.dev/cordoned-by-update': 'true' } },
       spec: {},
       status: { conditions: [{ type: 'Ready', status: 'True' }] },
     };
@@ -1927,7 +1916,7 @@ describe('stopping at the first failure', () => {
       ].join('\n'),
     );
     expect(res.stoppedAt?.hint).toBe(
-      'run vibecarbon update prod again once web-standby is reachable and apt is not busy',
+      'run carbon8 update prod again once web-standby is reachable and apt is not busy',
     );
     expect(w.calls.filter((c) => c.ip === '10.0.0.1').every(isInstall)).toBe(true);
     expect(first(w.calls, 'reboot')).toBe(-1);
@@ -2086,7 +2075,7 @@ describe('installs on every server at once', () => {
     expect(res.stoppedAt).toMatchObject({
       name: 'web-2',
       error: 'stdout closed',
-      hint: 'run vibecarbon update prod again',
+      hint: 'run carbon8 update prod again',
     });
     expect(res.outcomes[0]).toMatchObject({ installed: 2, restarted: false, error: null });
     expect(first(w.calls, 'reboot')).toBe(-1);
@@ -2128,7 +2117,7 @@ describe('a run that throws', () => {
     expect(res.stoppedAt).toMatchObject({
       name: 'web-2',
       error: 'cancelled',
-      hint: 'run vibecarbon update prod again',
+      hint: 'run carbon8 update prod again',
     });
     expect(res.becameDue).toEqual([]);
     // The monitor stopped with the run: no probe after it, no timer left behind.
@@ -2177,7 +2166,7 @@ describe('a run that throws before its first step', () => {
         outageSeconds: null,
         reporterFailed: false,
         error: 'stdout closed',
-        hint: 'run vibecarbon update prod again',
+        hint: 'run carbon8 update prod again',
       },
     ]);
     expect(res.stoppedAt).toBe(res.outcomes[0]);
@@ -2220,7 +2209,7 @@ describe('releaseLeftoverCordons', () => {
   const node = (name: string, ready: string, marked: boolean, cordoned = true) => ({
     metadata: {
       name,
-      annotations: marked ? { 'vibecarbon.dev/cordoned-by-update': 'true' } : {},
+      annotations: marked ? { 'carbon8.dev/cordoned-by-update': 'true' } : {},
     },
     spec: cordoned ? { unschedulable: true } : {},
     status: { conditions: [{ type: 'Ready', status: ready }] },
@@ -2258,7 +2247,7 @@ describe('releaseLeftoverCordons', () => {
     expect(kubectl.mock.calls.map((c) => c[2])).toEqual([
       ['get', 'nodes', '-o', 'json'],
       ['uncordon', 'worker-1'],
-      ['annotate', 'node', 'worker-1', 'vibecarbon.dev/cordoned-by-update-'],
+      ['annotate', 'node', 'worker-1', 'carbon8.dev/cordoned-by-update-'],
     ]);
     for (const c of kubectl.mock.calls) {
       expect(c[0]).toBe(MASTER_IP);
@@ -2347,7 +2336,7 @@ describe('releaseLeftoverCordons', () => {
     expect(result).toEqual({ released: [], unmarked: ['worker-1'], failed: [] });
     expect(kubectl.mock.calls.map((c) => c[2])).toEqual([
       ['get', 'nodes', '-o', 'json'],
-      ['annotate', 'node', 'worker-1', 'vibecarbon.dev/cordoned-by-update-'],
+      ['annotate', 'node', 'worker-1', 'carbon8.dev/cordoned-by-update-'],
     ]);
   });
 
@@ -2375,7 +2364,7 @@ describe('releaseLeftoverCordons', () => {
       'annotate',
       'node',
       'n',
-      'vibecarbon.dev/cordoned-by-update=true',
+      'carbon8.dev/cordoned-by-update=true',
       '--overwrite',
     ]);
     expect(drainArgv('n')).toEqual([
@@ -2386,12 +2375,7 @@ describe('releaseLeftoverCordons', () => {
       '--timeout=300s',
     ]);
     expect(uncordonArgv('n')).toEqual(['uncordon', 'n']);
-    expect(unmarkArgv('n')).toEqual([
-      'annotate',
-      'node',
-      'n',
-      'vibecarbon.dev/cordoned-by-update-',
-    ]);
+    expect(unmarkArgv('n')).toEqual(['annotate', 'node', 'n', 'carbon8.dev/cordoned-by-update-']);
   });
 });
 
@@ -2691,7 +2675,7 @@ describe('podsWithACopyElsewhere', () => {
     over: { ready?: string; phase?: string; deleting?: boolean; namespace?: string } = {},
   ) => ({
     metadata: {
-      namespace: over.namespace ?? 'vibecarbon',
+      namespace: over.namespace ?? 'carbon8',
       name,
       ownerReferences: [owner],
       ...(over.deleting && { deletionTimestamp: '2026-12-04T16:00:00Z' }),
@@ -2715,7 +2699,7 @@ describe('podsWithACopyElsewhere', () => {
         p('web-a', 'master', other, { namespace: 'tools' }),
         p('web-b', 'worker-1', other, { namespace: 'tools' }),
       ]),
-    ).toEqual({ vibecarbon: ['app-a'], tools: ['web-a'] });
+    ).toEqual({ carbon8: ['app-a'], tools: ['web-a'] });
   });
 
   // Each of these leaves the only copy that can answer where it is.

@@ -168,7 +168,7 @@ describe('configurePrimaryForReplication never restarts the primary db', () => {
   const run = () =>
     configurePrimaryForReplication({
       primaryIp: '203.0.113.10',
-      sshKeyPath: '/tmp/vibecarbon-test-key',
+      sshKeyPath: '/tmp/carbon8-test-key',
     });
 
   it('reads the hostPort and issues no StatefulSet or pod mutation', async () => {
@@ -189,7 +189,7 @@ describe('configurePrimaryForReplication never restarts the primary db', () => {
     const err = (await run().catch((e: Error) => e)) as Error;
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/hostPort/);
-    expect(err.message).toMatch(/vibecarbon deploy/);
+    expect(err.message).toMatch(/carbon8 deploy/);
     // Read-only: it did not try to patch it in.
     expect(calls.some((c) => c.includes('patch statefulset'))).toBe(false);
   });

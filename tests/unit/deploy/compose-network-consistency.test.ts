@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-// The vibecarbon-network subnet pin lives in the base compose file: a file
+// The carbon8-network subnet pin lives in the base compose file: a file
 // set without the overlay that pinned it saw a different network, and Docker
 // failed recreating it mid-op (`has active endpoints`).
 //
-// The subnet derives from ${DEV_SUBNET_PREFIX} (`vibecarbon up` writes it when
+// The subnet derives from ${DEV_SUBNET_PREFIX} (`carbon8 up` writes it when
 // the default /24 is taken), so two projects on one daemon do not overlap.
 // That expression, name and default, must be identical in the base subnet,
 // the observability Traefik ipv4_address and GF_AUTH_PROXY_WHITELIST, or
@@ -34,10 +34,10 @@ function topLevelNetworksBlock(content: string): string {
   return lines.slice(start, end).join('\n');
 }
 
-describe('vibecarbon-network is defined consistently across compose overlay subsets', () => {
+describe('carbon8-network is defined consistently across compose overlay subsets', () => {
   it('pins the IPAM subnet in the BASE compose file via the shared prefix expression', () => {
     const net = topLevelNetworksBlock(readFileSync(BASE, 'utf-8'));
-    expect(net).toContain('vibecarbon-network');
+    expect(net).toContain('carbon8-network');
     expect(net).toContain('ipam');
     expect(net).toContain(`${PREFIX_EXPR}.0/24`);
   });

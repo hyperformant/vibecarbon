@@ -139,7 +139,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -159,7 +159,7 @@ const baseConfig = {
   apiToken: 'scw_test_token_1234',
   allowedSshIps: ['203.0.113.5/32', '2001:db8::1/128'],
   allowedK8sApiIps: ['203.0.113.6/32'],
-  labels: { 'managed-by': 'vibecarbon' },
+  labels: { 'managed-by': 'carbon8' },
   // The CLI always passes one (lib/iac/k3s-token.js). Sentinel only.
   k3sToken: 'SENTINEL-k3s-token',
 };
@@ -462,7 +462,7 @@ describe('buildScalewayK8sProgram resource graph', () => {
       expect(ip.inputs.zone, ip.name).toBe(ZONE);
       expect(ip.inputs.type, ip.name).toBe('routed_ipv4');
       expect(ip.inputs.tags, ip.name).toEqual(
-        expect.arrayContaining(['project:acme', 'environment:prod', 'managed-by:vibecarbon']),
+        expect.arrayContaining(['project:acme', 'environment:prod', 'managed-by:carbon8']),
       );
       const labels = decodeLabels(ip.inputs.tags as string[]);
       expect({ project: labels.project, environment: labels.environment }, ip.name).toEqual({
@@ -587,7 +587,7 @@ describe('the security group declares every rule the REST writers leave, in thei
     });
   });
 
-  // RC3: `vibecarbon access` saves the new list, then pushes it
+  // RC3: `carbon8 access` saves the new list, then pushes it
   // (operator-ip.js); the next up builds the program from the saved list.
   it('the next up plans no rule change after an access push', async () => {
     const side = { ...baseConfig, environment: 'prod-primary', replicationPeerIp: PEER };

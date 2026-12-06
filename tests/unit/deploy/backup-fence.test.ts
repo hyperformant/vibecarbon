@@ -4,7 +4,7 @@
  * The retirement fence only reaches a node the CLI can reach. An old primary
  * that stays unreachable through a failover and reboots on its own still reads
  * WALG_ROLE=primary and pushes WAL, base backups and a `delete before` into
- * the shared prefix. Failover now writes `vibecarbon-fence.json` into that
+ * the shared prefix. Failover now writes `carbon8-fence.json` into that
  * prefix (S3 is reachable when the old primary is not), naming the promoted
  * database and the timeline it promoted onto, and every push path refuses when
  * the fence names its database on a newer timeline than its own.
@@ -207,16 +207,7 @@ describe('the fence record', () => {
       },
     });
     expect(r).toMatchObject({ ok: true, fence: { timeline: 3, primaryNode: '10.2.0.1' } });
-    expect(argvs[0].slice(0, 8)).toEqual([
-      '-n',
-      'vibecarbon',
-      'exec',
-      'db-0',
-      '-c',
-      'db',
-      '--',
-      'sh',
-    ]);
+    expect(argvs[0].slice(0, 8)).toEqual(['-n', 'carbon8', 'exec', 'db-0', '-c', 'db', '--', 'sh']);
   });
 });
 
@@ -258,7 +249,7 @@ function stubs(
 # Every call records the prefix it ran against: the lineage folder.
 echo "$WALG_S3_PREFIX" >> ${join(bin, 'prefix.log')}
 if [ "$1" = st ] && [ "$2" = cat ]; then
-  ${fence === null ? `echo "ERROR: download the file: object 'p/vibecarbon-fence.json' not found in storage" >&2; exit 1` : `printf '%s\\n' '${fence}'`}
+  ${fence === null ? `echo "ERROR: download the file: object 'p/carbon8-fence.json' not found in storage" >&2; exit 1` : `printf '%s\\n' '${fence}'`}
   exit 0
 fi
 echo "$*" >> ${log}
@@ -556,7 +547,7 @@ describe('the fence write outcome is persisted and shown', () => {
   const setup = async () => {
     const dir = createTempDir('vc-fence-rec-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: { prod: { ha: { enabled: true, systemIdentifier: SYSID } } },
@@ -588,7 +579,7 @@ describe('the fence write outcome is persisted and shown', () => {
       expect(row).toMatch(
         /^not written \(wal-g st put did not confirm the write\): an old primary/,
       );
-      expect(row).toMatch(/run vibecarbon deploy to write it$/);
+      expect(row).toMatch(/run carbon8 deploy to write it$/);
       expect(row).not.toMatch(/\u2014/);
 
       recordBackupFence({ environment: 'prod' }, { ok: true, fence: {} });

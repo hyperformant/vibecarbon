@@ -3,8 +3,8 @@
  * Flux re-applies k8s/base on every reconcile and drops fields a `kubectl`
  * manager wrote that its manifests leave out. Each src/ site that writes a
  * replica count, a workload's image or env, a rollout restart or undo, an app
- * Deployment patch, a label or annotation in the vibecarbon namespace,
- * vibecarbon-config, or applies a kustomization is listed with why it is safe
+ * Deployment patch, a label or annotation in the carbon8 namespace,
+ * carbon8-config, or applies a kustomization is listed with why it is safe
  * (a plain `apply -f` of a whole object is not read). Usually: it writes
  * through replicas.js (the count alone under `flux-client-side-apply`), or
  * Flux applies none of it (cliOwnedManifests, kube-system, observability).
@@ -64,7 +64,7 @@ const RECORDED: Record<string, string> = {
   // where Flux does not run (gitops), both under flux-client-side-apply.
   'lib/deploy/k8s/k3s.js:applyK3sManifests app patch':
     'the image only off GitOps; under flux-client-side-apply, so Flux keeps the Secret-version annotation that rolls the app',
-  // vibecarbon-config is Flux's. The retired marker is written before the
+  // carbon8-config is Flux's. The retired marker is written before the
   // fence suspends Flux, so under the manager Flux leaves alone; clearing it
   // deletes the key, which leaves Flux no field to take over.
   'lib/deploy/retired-fence.js:apply config write':
@@ -124,14 +124,14 @@ function kindsOf(n: Node, anc: Node[]): Kind[] {
         (w !== null && DEPLOYMENT_KIND.test(w) && words[i + 1] === 'app'),
     );
     if ((at('patch') !== -1 || at('edit') !== -1) && namesApp) kinds.push('app patch');
-    // A label or annotation on anything in the vibecarbon namespace, where
+    // A label or annotation on anything in the carbon8 namespace, where
     // Flux applies.
-    if ((at('annotate') !== -1 || at('label') !== -1) && at('vibecarbon') !== -1) {
+    if ((at('annotate') !== -1 || at('label') !== -1) && at('carbon8') !== -1) {
       kinds.push('metadata write');
     }
     // The shared ConfigMap is Flux's: any write to it.
     const writes = ['patch', 'apply', 'create', 'replace', 'edit', 'set'].some((v) => at(v) !== -1);
-    if (writes && words.some((w: string | null) => /\bvibecarbon-config\b/.test(w ?? ''))) {
+    if (writes && words.some((w: string | null) => /\bcarbon8-config\b/.test(w ?? ''))) {
       kinds.push('config write');
     }
   }
@@ -143,7 +143,7 @@ function kindsOf(n: Node, anc: Node[]): Kind[] {
     if (/\brollout restart\b/.test(t)) kinds.push('rollout restart');
     if (/\brollout undo\b/.test(t)) kinds.push('rollout undo');
     if (/\bset env\b/.test(t)) kinds.push('set env');
-    if (/\b(?:patch|edit|apply|create|replace)\b[^\n]*\bvibecarbon-config\b/.test(t)) {
+    if (/\b(?:patch|edit|apply|create|replace)\b[^\n]*\bcarbon8-config\b/.test(t)) {
       kinds.push('config write');
     }
   }
@@ -239,9 +239,7 @@ describe('census: every write Flux could undo has decided how it does not', () =
   it('bite: each shape is caught, and a write through replicas.js is not', () => {
     const one = (code: string) => [...census([{ rel: 'x.js', code }]).keys()];
     expect(
-      one(
-        "function f() { k(['-n', 'vibecarbon', 'scale', 'deployment', 'app', '--replicas=2']); }",
-      ),
+      one("function f() { k(['-n', 'carbon8', 'scale', 'deployment', 'app', '--replicas=2']); }"),
     ).toEqual(['x.js:f scale']);
     // biome-ignore lint/suspicious/noTemplateCurlyInString: source code under test, not a JS template
     expect(one('const hint = () => `kubectl scale deployment/app --replicas=${n}`;')).toEqual([
@@ -257,7 +255,7 @@ describe('census: every write Flux could undo has decided how it does not', () =
       'x.js:f replicas patch',
     ]);
     expect(
-      one("function f() { k(['-n', 'vibecarbon', 'patch', 'deployment/app', '-p', p]); }"),
+      one("function f() { k(['-n', 'carbon8', 'patch', 'deployment/app', '-p', p]); }"),
     ).toEqual(['x.js:f app patch']);
     expect(one("function f() { k(['patch', 'deploy', 'app', '-p', p]); }")).toEqual([
       'x.js:f app patch',
@@ -271,13 +269,13 @@ describe('census: every write Flux could undo has decided how it does not', () =
     expect(one("function f() { k(['rollout', 'undo', 'deployment/app']); }")).toEqual([
       'x.js:f rollout undo',
     ]);
-    expect(one("function f() { k(['-n', 'vibecarbon', 'annotate', 'svc/app', 'a=b']); }")).toEqual([
+    expect(one("function f() { k(['-n', 'carbon8', 'annotate', 'svc/app', 'a=b']); }")).toEqual([
       'x.js:f metadata write',
     ]);
-    expect(
-      one("function f() { k(['patch', 'configmap', 'vibecarbon-config', '-p', p]); }"),
-    ).toEqual(['x.js:f config write']);
-    expect(one('const hint = () => "kubectl edit configmap vibecarbon-config";')).toEqual([
+    expect(one("function f() { k(['patch', 'configmap', 'carbon8-config', '-p', p]); }")).toEqual([
+      'x.js:f config write',
+    ]);
+    expect(one('const hint = () => "kubectl edit configmap carbon8-config";')).toEqual([
       'x.js:hint config write',
     ]);
     expect(one('async function f() { await applyKustomization(dir, {}); }')).toEqual([

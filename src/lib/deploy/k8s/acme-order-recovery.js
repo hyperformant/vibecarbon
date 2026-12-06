@@ -202,7 +202,7 @@ export async function recoverTerminalAcmeFailure({ finding, runKubectl }) {
  * cluster and are none of our business: repairing one would delete a resource
  * we did not create, on a schedule the user never asked for.
  */
-export const DEPLOY_OWNED_CERTIFICATES = Object.freeze(['vibecarbon/vibecarbon-tls']);
+export const DEPLOY_OWNED_CERTIFICATES = Object.freeze(['carbon8/carbon8-tls']);
 
 /**
  * The one Certificate whose Secret terminates TLS for the apex the health
@@ -211,7 +211,7 @@ export const DEPLOY_OWNED_CERTIFICATES = Object.freeze(['vibecarbon/vibecarbon-t
  * never serve. Any other owned Certificate would be repaired and logged, but
  * never abort the deploy.
  */
-export const PROBED_APEX_CERTIFICATE = 'vibecarbon/vibecarbon-tls';
+export const PROBED_APEX_CERTIFICATE = 'carbon8/carbon8-tls';
 
 /**
  * Build the watchdog the public health probe polls with.

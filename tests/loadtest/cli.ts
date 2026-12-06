@@ -1,14 +1,14 @@
 #!/usr/bin/env tsx
 
 /**
- * Vibecarbon Performance Test Launcher
+ * Carbon8 Performance Test Launcher
  *
- * Interactive CLI that discovers deployed environments from .vibecarbon.json,
+ * Interactive CLI that discovers deployed environments from .carbon8.json,
  * prompts for selection, signs in for a session cookie, runs the performance test
  * suite against each target, and produces a side-by-side comparison.
  *
  * Usage:
- *   pnpm test:loadtest                              # from your vibecarbon project root
+ *   pnpm test:loadtest                              # from your carbon8 project root
  *   pnpm test:loadtest --project-dir /path/to/app  # point at a different project
  *   pnpm test:loadtest --duration 30 --connections 20
  *
@@ -45,7 +45,7 @@ interface EnvConfig {
   services?: Record<string, boolean>;
 }
 
-interface VibecarbonConfig {
+interface Carbon8Config {
   projectName?: string;
   environments?: Record<string, EnvConfig>;
 }
@@ -77,10 +77,10 @@ const connectionsArg = getArg('--connections') ?? getArg('-c');
 
 // ── Config helpers ────────────────────────────────────────────────────────────
 
-function loadVibecarbonConfig(): VibecarbonConfig | null {
-  // The CLI's own reader: .vibecarbon.json merged with .vibecarbon/state.json.
+function loadCarbon8Config(): Carbon8Config | null {
+  // The CLI's own reader: .carbon8.json merged with .carbon8/state.json.
   try {
-    return readProjectConfigFile(projectDir) as VibecarbonConfig | null;
+    return readProjectConfigFile(projectDir) as Carbon8Config | null;
   } catch {
     return null;
   }
@@ -210,10 +210,10 @@ async function main() {
     process.exit(code);
   }
 
-  intro('Vibecarbon Performance Tests');
+  intro('Carbon8 Performance Tests');
 
   // ── Load project config ───────────────────────────────────────────────────
-  const config = loadVibecarbonConfig();
+  const config = loadCarbon8Config();
   const projectEnv = loadProjectEnv();
 
   const duration = durationArg ?? process.env.PERF_DURATION ?? '10';
@@ -223,7 +223,7 @@ async function main() {
   type TargetOption = { value: string; label: string; hint: string; config?: EnvConfig };
   const options: TargetOption[] = [];
 
-  // Deployed environments from .vibecarbon.json
+  // Deployed environments from .carbon8.json
   if (config?.environments) {
     for (const [name, env] of Object.entries(config.environments)) {
       if (env.status !== 'deployed') continue;
@@ -282,8 +282,8 @@ async function main() {
     log.error('No targets found.');
     log.info(
       config
-        ? 'No environments with status "deployed" found in .vibecarbon/state.json.\n  Run: vibecarbon deploy -e <env>'
-        : `No .vibecarbon.json found in ${projectDir}.\n  Run from your project root or use --project-dir <path>`,
+        ? 'No environments with status "deployed" found in .carbon8/state.json.\n  Run: carbon8 deploy -e <env>'
+        : `No .carbon8.json found in ${projectDir}.\n  Run from your project root or use --project-dir <path>`,
     );
     cancel('');
     process.exit(1);

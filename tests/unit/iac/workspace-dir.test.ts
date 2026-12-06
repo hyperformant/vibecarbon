@@ -86,13 +86,13 @@ afterEach(() => {
 });
 
 describe('makeWorkspaceDir and removeWorkspaceDirs', () => {
-  it('a new empty private vibecarbon-pulumi-* directory under the OS temp dir each time, all removed together', () => {
+  it('a new empty private carbon8-pulumi-* directory under the OS temp dir each time, all removed together', () => {
     const a = makeWorkspaceDir();
     const b = makeWorkspaceDir();
     expect(a).not.toBe(b);
     for (const dir of [a, b]) {
       expect(dirname(dir)).toBe(tmpdir());
-      expect(basename(dir)).toMatch(/^vibecarbon-pulumi-/);
+      expect(basename(dir)).toMatch(/^carbon8-pulumi-/);
       expect(statSync(dir).mode & 0o777).toBe(0o700);
       expect(readdirSync(dir)).toEqual([]);
     }

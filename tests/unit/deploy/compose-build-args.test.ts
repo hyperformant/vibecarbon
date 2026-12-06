@@ -3,7 +3,7 @@
  *
  * Verifies that VITE_* values flow through from .env.local into docker
  * --build-arg flags, with VITE_PROJECT_NAME rewritten for production.
- * Regression for vibecarbon.com 2026-05-19 where the browser bundle shipped
+ * Regression for carbon8.dev 2026-05-19 where the browser bundle shipped
  * with empty VITE_* values.
  */
 
@@ -100,7 +100,7 @@ describe('collectComposeBuildArgs', () => {
 
   // The client bundle must agree with the server runtime env: bundle.js ships
   // `.env` as the server baseline, so build-time VITE_* values must come from
-  // `.env` when it has them. Regression for vibecarbon.com 2026-08-22: an
+  // `.env` when it has them. Regression for carbon8.dev 2026-08-22: an
   // .env.local migrated from another project baked that project's client key
   // into the image while the server ran this project's secret from .env —
   // every browser auth call answered 401.

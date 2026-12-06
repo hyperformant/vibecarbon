@@ -31,7 +31,7 @@ name: E2E Perf Run
 # provider's own block.
 #
 # Prerequisite: GitHub Environment `e2e-infra` with
-#   secrets:   HETZNER_API_TOKEN (the dedicated vibecarbon-e2e project),
+#   secrets:   HETZNER_API_TOKEN (the dedicated carbon8-e2e project),
 #              HETZNER_S3_ACCESS_KEY, HETZNER_S3_SECRET_KEY,
 #              DOCKERHUB_TOKEN,
 #              CLOUDFLARE_API_TOKEN (OPTIONAL — only if a dispatch runs
@@ -170,7 +170,7 @@ jobs:
       # in the token-free publish-perf job instead (see below).
       # Frontend smoke check drives headless Chrome over CDP; ubuntu-latest
       # ships Chrome here. Without this the check degrades to a loud skip.
-      VIBECARBON_CHROME_PATH: /usr/bin/google-chrome
+      CARBON8_CHROME_PATH: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -251,7 +251,7 @@ jobs:
           DIGITALOCEAN_API_TOKEN: ${{ secrets.DIGITALOCEAN_API_TOKEN }}
           DIGITALOCEAN_ACCESS_KEY: ${{ secrets.DIGITALOCEAN_ACCESS_KEY }}
           DIGITALOCEAN_SECRET_KEY: ${{ secrets.DIGITALOCEAN_SECRET_KEY }}
-          # Dedicated DO project for e2e (vibecarbon-e2e) — env-first override
+          # Dedicated DO project for e2e (carbon8-e2e) — env-first override
           # for ensureProjectAssignment, so CI runs file droplets into the
           # standing project instead of find-or-creating one per run.
           DIGITALOCEAN_PROJECT_ID: ${{ vars.DIGITALOCEAN_PROJECT_ID }}
@@ -313,13 +313,13 @@ jobs:
       - name: Collect CLI logs and failure diagnostics
         if: always()
         run: |
-          # The vibecarbon CLI writes per-env deploy logs and the e2e runner
+          # The carbon8 CLI writes per-env deploy logs and the e2e runner
           # writes failure-diagnostic dumps to the e2e home's logs folder
-          # (~/.vibecarbon-e2e/logs, tests/e2e/utils/e2e-home.js). Pull them
+          # (~/.carbon8-e2e/logs, tests/e2e/utils/e2e-home.js). Pull them
           # into the artifact root so red runs are debuggable from artifacts
           # alone (upload-artifact does not expand ~).
           mkdir -p tests/results/cli-logs
-          CLI_LOGS="${VIBECARBON_HOME:-$HOME/.vibecarbon-e2e}/logs"
+          CLI_LOGS="${CARBON8_HOME:-$HOME/.carbon8-e2e}/logs"
           if [ -d "$CLI_LOGS" ]; then
             cp -r "$CLI_LOGS/." tests/results/cli-logs/ || true
           fi

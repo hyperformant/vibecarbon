@@ -22,7 +22,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
 
 const { waitForSSH } = await import('../../../src/lib/deploy/compose/index.js');
 
-const KEY = '/proj/.vibecarbon/deploy_key_prod';
+const KEY = '/proj/.carbon8/deploy_key_prod';
 const REFUSES_MS = 100;
 const TIMES_OUT_MS = 10_000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

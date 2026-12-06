@@ -1,11 +1,11 @@
 /**
- * Vibecarbon Failover Command
+ * Carbon8 Failover Command
  *
  * Promotes the standby region of an HA deployment to primary. Handles
  * four scenarios: HA+Cloudflare DNS, HA+Hetzner DNS, HA+manual DNS,
  * and single-server (where failover is a no-op + recovery instructions).
  *
- * Form rule: vibecarbon uses single-dash flags only — see
+ * Form rule: carbon8 uses single-dash flags only. See
  * memory:feedback_cli_single_dash_flags. `-dry` (not `-dry-run` / `-n`)
  * previews the failover plan without executing.
  */
@@ -212,15 +212,15 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon failover', description: 'prompts for env' },
-    { command: 'vibecarbon failover prod -dry', description: 'preview the failover plan' },
-    { command: 'vibecarbon failover prod -y', description: 'execute without confirmation' },
+    { command: 'carbon8 failover', description: 'prompts for env' },
+    { command: 'carbon8 failover prod -dry', description: 'preview the failover plan' },
+    { command: 'carbon8 failover prod -y', description: 'execute without confirmation' },
     {
-      command: 'vibecarbon failover prod -abort',
+      command: 'carbon8 failover prod -abort',
       description: 'call off a stuck failover and keep the old primary',
     },
     {
-      command: 'vibecarbon failover prod -server-type cpx42',
+      command: 'carbon8 failover prod -server-type cpx42',
       description: 'provision failover workers on a specific server type',
     },
   ],
@@ -369,7 +369,7 @@ async function reseedStandbyOrAbort(
       throw new Error(
         `Failover aborted before promotion: ${err.message}\n` +
           'The standby was NOT promoted and the old primary is untouched. Once that stage ' +
-          `has finished, rerun \`vibecarbon failover ${envName}\`.`,
+          `has finished, rerun \`carbon8 failover ${envName}\`.`,
       );
     }
     throw new Error(
@@ -409,7 +409,7 @@ export async function waitForAppTierGone(ip, sshKeyPath, deployments, opts = {})
   const deadline = now() + deadlineMs;
   const selectors = [];
   for (const dep of deployments) {
-    const ns = dep.namespace || 'vibecarbon';
+    const ns = dep.namespace || 'carbon8';
     let raw;
     try {
       raw = await kubectl(ip, sshKeyPath, [
@@ -569,7 +569,7 @@ export async function restorePromotedTls({ promotedIp, sshKeyPath, snapshot, dep
         `(${outcome.error}): no Certificate on the promoted cluster until the next deploy ` +
         're-creates it. The site serves the restored certificate meanwhile. Run:',
     );
-    message(`vibecarbon deploy ${snapshot.envName}`);
+    message(`carbon8 deploy ${snapshot.envName}`);
   } else if (outcome.error) {
     warn(
       `promote-issuer: the certificate restore for ${key} stopped (${outcome.error}), so ` +
@@ -583,7 +583,7 @@ export async function restorePromotedTls({ promotedIp, sshKeyPath, snapshot, dep
 /**
  * Promote half of the single-ACME-issuer policy
  * (src/lib/deploy/k8s/acme-issuer-policy.js): re-point each deploy-owned
- * Certificate whose issuerRef differs from its `vibecarbon.dev/promote-issuer`
+ * Certificate whose issuerRef differs from its `carbon8.dev/promote-issuer`
  * annotation, so the promoted cluster is the sole ACME solver. Runs at the
  * DNS flip step: HTTP-01 is fetched from where the domain resolves.
  * Best-effort: this is past the point of no return, and a site on the
@@ -667,8 +667,8 @@ export async function k8sTlsSnapshotInputs({ envName, envConfig, projectName, de
   return { s3Config, projectName, envName, ca, domain };
 }
 
-const TLS_NAMESPACE = 'vibecarbon';
-const TLS_CERTIFICATE = 'vibecarbon-tls';
+const TLS_NAMESPACE = 'carbon8';
+const TLS_CERTIFICATE = 'carbon8-tls';
 
 /** Per-piece bounds of the promotion's certificate restore (kubectl over ssh). */
 const PROMOTE_TLS_KUBECTL_TIMEOUT_MS = 30_000;
@@ -711,7 +711,7 @@ export function promoteTlsKubectl(ip, sshKeyPath, { makeQuiet = quietSshKubectl 
 }
 
 /**
- * Certificate/vibecarbon-tls is missing on the promoted cluster while a
+ * Certificate/carbon8-tls is missing on the promoted cluster while a
  * snapshot restore was asked for: a failover that crashed between the
  * restore's delete and its re-create, then resumed. When the live Secret is
  * a valid issued certificate (liveK8sTlsIdentity) for the names the deploy
@@ -767,7 +767,7 @@ async function recreateMissingTlsCertificate({ promotedIp, sshKeyPath, snapshot,
       `could not be re-created from its Secret (${reason}). The site has no managed certificate ` +
       'until the next deploy re-creates it. Run:',
   );
-  message(`vibecarbon deploy ${snapshot.envName}`);
+  message(`carbon8 deploy ${snapshot.envName}`);
   return false;
 }
 
@@ -780,7 +780,7 @@ function sameNames(a, b) {
 /**
  * Serve the primary's certificate on the promoted cluster, only when the
  * snapshot is restorable for the annotated issuer and the live names (judged
- * before anything is touched): delete Certificate/vibecarbon-tls so nothing
+ * before anything is touched): delete Certificate/carbon8-tls so nothing
  * re-issues mid-write, restore the Secret (restoreK8sTlsSecret), and re-create
  * the Certificate on the target issuer, which then issues nothing. Key-bearing
  * calls go through quietSshKubectl over stdin; every call is bounded.
@@ -880,7 +880,7 @@ async function promoteTlsFromSnapshot({
  * from one that never answered.
  *
  * Entries are the persisted scale-up list shape `{ name, namespace?, replicas }`.
- * `namespace` defaults to `'vibecarbon'` (the cluster-autoscaler entry lives
+ * `namespace` defaults to `'carbon8'` (the cluster-autoscaler entry lives
  * in `kube-system`). `replicas` is either a fixed count (`0` to quiesce) or the
  * literal string `'up'`, which scales EACH entry to its OWN persisted
  * `replicas` value (the deploy-rendered target, so a multi-replica component
@@ -899,7 +899,7 @@ export async function scaleDeployments(ip, sshKeyPath, deployments, replicas, la
   let reached = false;
   const failed = [];
   for (const dep of deployments) {
-    const ns = dep.namespace || 'vibecarbon';
+    const ns = dep.namespace || 'carbon8';
     const target = replicas === 'up' ? (dep.replicas ?? 1) : replicas;
     try {
       // A patch of the count alone, under the field manager Flux leaves
@@ -941,7 +941,7 @@ export async function scaleDeployments(ip, sshKeyPath, deployments, replicas, la
  * @returns {Promise<string | null>} null once rolled out, else the error's first line
  */
 async function rolloutStatus(kubectl, ip, sshKeyPath, dep, timeoutS) {
-  const ns = dep.namespace || 'vibecarbon';
+  const ns = dep.namespace || 'carbon8';
   try {
     await kubectl(
       ip,
@@ -985,7 +985,7 @@ export async function checkPromotedAddonRollouts(promotedIp, sshKeyPath, scaleUp
     p.log.warn(
       `add-on ${dep.name} is not ready on the promoted cluster (${err}); the failover ` +
         `is complete, so check it with: ssh root@${promotedIp} 'kubectl rollout status ` +
-        `deployment/${dep.name} -n ${dep.namespace || 'vibecarbon'}'`,
+        `deployment/${dep.name} -n ${dep.namespace || 'carbon8'}'`,
     );
   }
   return { notReady };
@@ -1193,14 +1193,14 @@ export async function preflightPilotFailover(_envName, envConfig, deps = {}) {
   const pair = resolvePair(envConfig, { env: _envName });
   const standbyStack = pair?.standby?.stack;
 
-  // Config-presence gate: these are written by `vibecarbon deploy` (Task 7).
+  // Config-presence gate: these are written by `carbon8 deploy` (Task 7).
   // Their absence means this env predates pilot-light HA (or was hand-edited) —
   // there is nothing to provision or scale, so fail fast with a fix-it hint.
   // ha.primary / ha.standby are the role objects the terminal swap rewrites:
   // without both, a promote would end with nothing to persist and the journal
   // left set, so refuse here, before anything is written.
   if (!workerSpec || !Array.isArray(scaleUpList) || !standbyStack || !pair.primary) {
-    p.log.error('Pilot-light failover config missing. Run `vibecarbon deploy` first');
+    p.log.error('Pilot-light failover config missing. Run `carbon8 deploy` first');
     process.exit(1);
   }
 
@@ -1409,7 +1409,7 @@ async function _provisionStandbyCapacityImpl({
       source: serverTypeOverride
         ? '-server-type'
         : serverType === workerSpec.serverType
-          ? '.vibecarbon/state.json ha.standbyWorkerSpec.serverType'
+          ? '.carbon8/state.json ha.standbyWorkerSpec.serverType'
           : fromState,
       // The worker type is the one `-server-type` overrides, so a re-run with
       // an x86 value unblocks this path whichever source it came from.
@@ -1418,13 +1418,13 @@ async function _provisionStandbyCapacityImpl({
     {
       type: standbyMasterType,
       role: 'standby master',
-      source: liveRole('master') ? fromState : '.vibecarbon/state.json ha.standby.masterServerType',
+      source: liveRole('master') ? fromState : '.carbon8/state.json ha.standby.masterServerType',
       flagFixable: false,
     },
     {
       type: standbyDbType,
       role: 'standby database',
-      source: liveRole('db') ? fromState : '.vibecarbon/state.json ha.standby.dbServerType',
+      source: liveRole('db') ? fromState : '.carbon8/state.json ha.standby.dbServerType',
       flagFixable: false,
     },
   ];
@@ -1437,7 +1437,7 @@ async function _provisionStandbyCapacityImpl({
         firstErrorLine(err),
         flagFixable
           ? `Re-run with an explicit x86 worker type: ` +
-            `\`vibecarbon failover ${envName} -server-type ${suggestion}\` ` +
+            `\`carbon8 failover ${envName} -server-type ${suggestion}\` ` +
             `(${suggestion} meets or exceeds ${type}'s vCPU and RAM).`
           : `\`-server-type\` cannot unblock this one; it overrides the standby ` +
             `WORKER type only, and the ${role} node already exists on arm64 ` +
@@ -1445,7 +1445,7 @@ async function _provisionStandbyCapacityImpl({
             `${type}'s vCPU and RAM), but that is a replacement, not a resize.`,
         `Servers cannot be rescaled across architectures, so the permanent fix is to ` +
           `replace this environment's nodes: deploy fresh on x86 types and ` +
-          `\`vibecarbon restore\` from a backup. See docs/deploy-${providerIdFor(envConfig)}.md ` +
+          `\`carbon8 restore\` from a backup. See docs/deploy-${providerIdFor(envConfig)}.md ` +
           `("x86-64 only").`,
       ];
       for (const line of logLines) p.log.error(line);
@@ -1599,7 +1599,7 @@ async function _provisionStandbyCapacityImpl({
       throw new AbortProvisioningError(`Failover aborted: ${logLines[0]}`, {
         cause: err,
         logLines,
-        hint: resizeGuardHint(rerunCommand ?? `vibecarbon failover ${envName}`, { drained }),
+        hint: resizeGuardHint(rerunCommand ?? `carbon8 failover ${envName}`, { drained }),
       });
     }
     // The converge stopped before it opened the standby stack: its k3s token
@@ -1701,7 +1701,7 @@ async function _provisionStandbyCapacityImpl({
       // named in its own words, the servers it spared on lines of their own.
       const refused = revertErr?.name === 'ServerResizeRefusedError';
       const revCause = refused
-        ? `its preview would have resized a server, and ${NEVER_RESIZES_WHY}; this is a bug in vibecarbon, please report it with this log`
+        ? `its preview would have resized a server, and ${NEVER_RESIZES_WHY}; this is a bug in carbon8, please report it with this log`
         : firstErrorLine(revertErr);
       const summary = creds
         ? await summarizeStandbyStack({
@@ -1720,10 +1720,10 @@ async function _provisionStandbyCapacityImpl({
         ...summary,
         resuming
           ? `Leftover workers may exist in stack ${standbyStack}; re-run ` +
-            `\`vibecarbon failover ${envName}\` to finish the failover.`
+            `\`carbon8 failover ${envName}\` to finish the failover.`
           : `Leftover workers may exist in stack ${standbyStack}; re-run ` +
-            `\`vibecarbon failover ${envName}\` (optionally with \`-server-type <id>\`) ` +
-            `or \`vibecarbon destroy ${envName}\` to clean up.`,
+            `\`carbon8 failover ${envName}\` (optionally with \`-server-type <id>\`) ` +
+            `or \`carbon8 destroy ${envName}\` to clean up.`,
       ];
       for (const line of leftover) p.log.error(line);
       logLines.push(...leftover);
@@ -1863,16 +1863,16 @@ function standDownLines({ envName, envConfig, providerName }) {
   if (!envConfig?.ha?.failoverInFlight) {
     return [
       `To call the failover off instead, ${wait}, then run a deploy, which converges each ` +
-        `cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy ${envName}`,
+        `cluster to its role and so takes the standby back to 0 workers: carbon8 deploy ${envName}`,
       early,
     ];
   }
   return [
     "This failover's journal is set, from an earlier run of it, so a deploy refuses until the " +
       `failover is finished or called off. To call it off instead, ${wait}, then run: ` +
-      `vibecarbon failover ${envName} -abort`,
+      `carbon8 failover ${envName} -abort`,
     'After that, a deploy converges each cluster to its role and so takes the standby back to ' +
-      `0 workers: vibecarbon deploy ${envName}`,
+      `0 workers: carbon8 deploy ${envName}`,
     early,
   ];
 }
@@ -2132,7 +2132,7 @@ async function printPromotedSizeReport({
  * @returns {{ head: string, hint: string }}
  */
 function provisionAbortCopy({ envName, mode, planned, journalAtEntry }) {
-  const rerun = `\`vibecarbon failover ${envName}\``;
+  const rerun = `\`carbon8 failover ${envName}\``;
   const withType = `${rerun} (optionally with \`-server-type <id>\`)`;
   if (mode === 'resume') {
     return {
@@ -2153,7 +2153,7 @@ function provisionAbortCopy({ envName, mode, planned, journalAtEntry }) {
         'failover finishes or is called off.',
       hint:
         `Resolve the issue and re-run ${withType} to finish it, or call it off with ` +
-        `\`vibecarbon failover ${envName} -abort\`.`,
+        `\`carbon8 failover ${envName} -abort\`.`,
     };
   }
   return {
@@ -2168,7 +2168,7 @@ function provisionAbortCopy({ envName, mode, planned, journalAtEntry }) {
 export const ABORT_DB_GONE_TIMEOUT_S = 180;
 
 /**
- * The k8s-HA backend of `vibecarbon failover <env> -abort` (failover-abort.js).
+ * The k8s-HA backend of `carbon8 failover <env> -abort` (failover-abort.js).
  * The standby's db StatefulSet is scaled to zero and its pod proven gone (the
  * StatefulSet is never applied by Flux, so nothing scales it back); its app
  * tier goes to zero and its wal-g role intent to standby, so a later scale up
@@ -2196,12 +2196,12 @@ export function k8sFailoverAbortBackend({ envName, envConfig, strategy, deps = {
   if (!servers?.primary?.ip || !servers?.standby?.ip) {
     throw new FailoverRefusedError(
       `Abort refused: the primary and standby clusters of ${envName} could not be read from ` +
-        '.vibecarbon/state.json (ha.primary and ha.standby)',
+        '.carbon8/state.json (ha.primary and ha.standby)',
     );
   }
   const scaleUpList = Array.isArray(envConfig.ha?.scaleUpList) ? envConfig.ha.scaleUpList : [];
   const { primary, standby } = servers;
-  const ns = ['-n', 'vibecarbon'];
+  const ns = ['-n', 'carbon8'];
   const quietly = async (fn) => {
     try {
       await fn();
@@ -2212,7 +2212,7 @@ export function k8sFailoverAbortBackend({ envName, envConfig, strategy, deps = {
   };
   return {
     ips: { primary: primary.floatingIp || primary.ip, standby: standby.ip },
-    stopDbHint: `ssh root@${standby.ip} 'kubectl scale statefulset/${DB_STATEFULSET} -n vibecarbon --replicas=0'`,
+    stopDbHint: `ssh root@${standby.ip} 'kubectl scale statefulset/${DB_STATEFULSET} -n carbon8 --replicas=0'`,
     readStandbyLineage: async () => {
       try {
         return parseDbLineage(await psql(standby.ip)(DB_LINEAGE_SQL));
@@ -2220,7 +2220,7 @@ export function k8sFailoverAbortBackend({ envName, envConfig, strategy, deps = {
         return null;
       }
     },
-    unfenceHint: `ssh root@${primary.ip} 'kubectl -n vibecarbon exec ${DB_POD} -- ${UNFENCE_SQL_HINT}'`,
+    unfenceHint: `ssh root@${primary.ip} 'kubectl -n carbon8 exec ${DB_POD} -- ${UNFENCE_SQL_HINT}'`,
     stopStandbyDb: async () => {
       try {
         await kubectl(standby.ip, [
@@ -2425,7 +2425,7 @@ export async function restorePromotedWalgRole({ promotedIp, oldPrimaryIp, sshKey
       warn(
         `Could not demote the old primary's wal-g write-guard (${oldPrimaryIp}): ${error.message}. ` +
           `If it comes back up it may archive into the same backup prefix as the new primary, ` +
-          `\`vibecarbon deploy\` fixes this when it converges the ex-primary to pilot-light. ` +
+          `\`carbon8 deploy\` fixes this when it converges the ex-primary to pilot-light. ` +
           slotDropSkippedNote(oldPrimaryIp),
       );
       health.demoted = { ok: false, error };
@@ -2453,7 +2453,7 @@ export function walgVerdictsDetail(health) {
 }
 
 /**
- * `vibecarbon failover <env>` on k8s-ha (pilot-light): the shared flow
+ * `carbon8 failover <env>` on k8s-ha (pilot-light): the shared flow
  * (failover-flow.js runFailover) through k8sFailoverBackend. The DNS token is
  * resolved here, before the plan and the confirmation, so the prompt never
  * lands mid-outage.
@@ -2474,7 +2474,7 @@ export async function failoverHA(
   const servers = identify(envName, envConfig, projectConfig);
   if (!servers) {
     p.log.error('Could not identify primary and standby servers');
-    p.log.info('Ensure HA deployment was set up with vibecarbon deploy');
+    p.log.info('Ensure HA deployment was set up with carbon8 deploy');
     process.exit(1);
   }
   const sshKeyPath = getKeyPath(envName);
@@ -2597,12 +2597,12 @@ export function k8sFailoverBackend({
     k8sPrimaryOnlyWorkloads(declaredAddonNames()).map((w) => `${w.namespace}/${w.name}`),
   );
   const isPrimaryOnly = (dep) =>
-    dep.addon === true && primaryOnlyKeys.has(`${dep.namespace || 'vibecarbon'}/${dep.name}`);
+    dep.addon === true && primaryOnlyKeys.has(`${dep.namespace || 'carbon8'}/${dep.name}`);
   const replicasCommands = (list, replicas) =>
     list
       .map((d) =>
         replicasCommand({
-          namespace: d.namespace || 'vibecarbon',
+          namespace: d.namespace || 'carbon8',
           name: d.name,
           replicas: replicas ?? d.replicas ?? 1,
         }),
@@ -2651,7 +2651,7 @@ export function k8sFailoverBackend({
         try {
           pod = await kubectl(
             servers.standby.ip,
-            ['-n', 'vibecarbon', 'get', 'pod', DB_POD, '-o', 'json'],
+            ['-n', 'carbon8', 'get', 'pod', DB_POD, '-o', 'json'],
             { timeout: 30_000 },
           );
         } catch {
@@ -2660,7 +2660,7 @@ export function k8sFailoverBackend({
         if (pod != null && !podMountsWalgRoleDir(pod)) {
           throw new FailoverRefusedError(
             `Failover refused: the standby cluster's db predates the live wal-g role (no ` +
-              `${WALG_ROLE_DIR} mount on ${DB_POD}); run \`vibecarbon deploy ${envName}\` once ` +
+              `${WALG_ROLE_DIR} mount on ${DB_POD}); run \`carbon8 deploy ${envName}\` once ` +
               `(one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
           );
         }
@@ -2803,7 +2803,7 @@ export function k8sFailoverBackend({
       return null;
     },
 
-    unfenceHint: `ssh root@${servers.primary.ip} 'kubectl -n vibecarbon exec ${DB_POD} -- ${UNFENCE_SQL_HINT}'`,
+    unfenceHint: `ssh root@${servers.primary.ip} 'kubectl -n carbon8 exec ${DB_POD} -- ${UNFENCE_SQL_HINT}'`,
     stopWritersHint: () =>
       `ssh root@${servers.primary.ip} ${shEscape(replicasCommands(pre.scaleUpList, 0))}`,
 
@@ -2840,7 +2840,7 @@ export function k8sFailoverBackend({
       } catch (disarmErr) {
         return (
           `The standby could NOT be disarmed (${firstErrorLine(disarmErr)}): run ` +
-          `\`vibecarbon deploy ${envName}\` before it can push a backup.`
+          `\`carbon8 deploy ${envName}\` before it can push a backup.`
         );
       }
     },
@@ -2895,7 +2895,7 @@ export function k8sFailoverBackend({
      * Scale up the promoted app tier from the persisted list ('up' = each
      * entry's own deploy-rendered replica count), the primary-only add-ons held
      * back. Then the saved certificate into the promoted cluster's
-     * vibecarbon-tls Secret, its Certificate re-created on the ACME issuer, so
+     * carbon8-tls Secret, its Certificate re-created on the ACME issuer, so
      * the site serves a trusted certificate the moment DNS moves (best-effort;
      * with no snapshot the Certificate stays on the self-signed issuer until
      * armAcme).
@@ -3026,9 +3026,9 @@ export function k8sFailoverBackend({
       pushBaseBackup({ tier: 'k8s', ip: servers.standby.ip, sshKeyPath, envName }),
 
     recoveryLines: () => [
-      `Re-run \`vibecarbon deploy ${envName}\`; it converges the recovered ex-primary ` +
+      `Re-run \`carbon8 deploy ${envName}\`; it converges the recovered ex-primary ` +
         `(${servers.primary.ip}) to pilot-light and re-establishes streaming.`,
-      `If ${servers.primary.ip} was down, run \`vibecarbon status ${envName}\` as soon as it ` +
+      `If ${servers.primary.ip} was down, run \`carbon8 status ${envName}\` as soon as it ` +
         'answers: that fences it (backups and writes refused) before it can push a backup.',
     ],
 
@@ -3093,7 +3093,7 @@ async function failoverSingleServer(envName, envConfig) {
       });
     } else {
       p.log.info(
-        `Export ${backupCredentialVars(envConfig)} to list the backups ${c.info(`vibecarbon restore ${envName}`)} can use.`,
+        `Export ${backupCredentialVars(envConfig)} to list the backups ${c.info(`carbon8 restore ${envName}`)} can use.`,
       );
     }
   } catch (err) {
@@ -3104,9 +3104,9 @@ async function failoverSingleServer(envName, envConfig) {
   }
 
   p.log.info(c.bold('Recovery steps:'));
-  p.log.message(`  1. ${c.info(`vibecarbon deploy ${envName}`)}`);
-  p.log.message(`  2. ${c.info(`vibecarbon restore ${envName}`)}`);
-  p.log.message(`  3. ${c.info(`vibecarbon status ${envName}`)}`);
+  p.log.message(`  1. ${c.info(`carbon8 deploy ${envName}`)}`);
+  p.log.message(`  2. ${c.info(`carbon8 restore ${envName}`)}`);
+  p.log.message(`  3. ${c.info(`carbon8 status ${envName}`)}`);
   logFailoverModeHint(envConfig, p.log.message);
 }
 
@@ -3125,7 +3125,7 @@ export function logFailoverModeHint(envConfig, logCommand) {
     p.log.info(
       'For one-command failover, deploy a new environment in k8s-ha mode (an environment keeps the mode of its first deploy):',
     );
-    logCommand(`  ${c.info('vibecarbon deploy <new-env> -mode k8s-ha')}`);
+    logCommand(`  ${c.info('carbon8 deploy <new-env> -mode k8s-ha')}`);
     return;
   }
   p.log.info(
@@ -3138,7 +3138,7 @@ export function logFailoverModeHint(envConfig, logCommand) {
 // ============================================================================
 
 /**
- * `vibecarbon failover <env> -abort`, both HA tiers. Refuses on a non-HA env,
+ * `carbon8 failover <env> -abort`, both HA tiers. Refuses on a non-HA env,
  * and (inside abortFailover) when no journal is set or the standby's database
  * cannot be proven down.
  *
@@ -3212,7 +3212,7 @@ export async function runFailoverAbort({ envName, envConfig, projectConfig, pars
  */
 export function failoverRerunCommand(envName, parsed) {
   return [
-    `vibecarbon failover ${envName}`,
+    `carbon8 failover ${envName}`,
     ...(parsed.serverType ? [`-server-type ${parsed.serverType}`] : []),
     ...(parsed.forceUnproven ? ['-force-unproven'] : []),
     ...(parsed.forceUnplanned ? ['-force-unplanned'] : []),
@@ -3225,7 +3225,7 @@ export async function run(args) {
   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // failover` from a parent directory emits the canonical message.
   const projectConfig = assertInProjectDir();
 
@@ -3265,7 +3265,7 @@ export async function run(args) {
 
   // `-server-type` is raw operator input that goes straight to the converge as
   // workerServerType, so it never passes through a filtered option list.
-  // vibecarbon is x86-64 only (src/lib/deploy/platform.js) — reject a non-amd64
+  // carbon8 is x86-64 only (src/lib/deploy/platform.js): reject a non-amd64
   // SKU up front rather than provisioning standby workers the app image can't
   // run on, mid-failover.
   //

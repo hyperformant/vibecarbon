@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: prometheus-pvc
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 spec:
   accessModes:

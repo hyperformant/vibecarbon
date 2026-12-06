@@ -58,7 +58,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -76,7 +76,7 @@ const baseConfig = {
   apiToken: 'dop_v1_test_token_1234',
   allowedSshIps: ['203.0.113.5/32'],
   allowedK8sApiIps: ['203.0.113.5/32'],
-  labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+  labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
   // The CLI always passes one (lib/iac/k3s-token.js). Sentinel only.
   k3sToken: 'SENTINEL-k3s-token',
 };
@@ -262,7 +262,7 @@ describe('buildDigitalOceanK8sProgram — resource graph (via Pulumi mocks)', ()
     const workers = droplets.filter((d) => (d.inputs.name as string).includes('-worker-'));
 
     expect(master?.inputs.tags).toEqual(
-      expect.arrayContaining(['role:master', `cluster:${CLUSTER_NAME}`, 'managed-by:vibecarbon']),
+      expect.arrayContaining(['role:master', `cluster:${CLUSTER_NAME}`, 'managed-by:carbon8']),
     );
     expect(dbDroplet?.inputs.tags).toEqual(
       expect.arrayContaining(['role:db', 'node-pool:db-pool', `cluster:${CLUSTER_NAME}`]),

@@ -222,7 +222,7 @@ export class HetznerProvider extends BaseProvider {
     cpx31: { vcpu: 4, ram: 8, disk: 160 },
     cpx41: { vcpu: 8, ram: 16, disk: 240 },
     cpx51: { vcpu: 16, ram: 32, disk: 360 },
-    // No `cax*` (ARM) entries — vibecarbon is x86-64 only (see
+    // No `cax*` (ARM) entries: carbon8 is x86-64 only (see
     // src/lib/deploy/platform.js). Hetzner's ARM line existed in just 3 of 6
     // locations (fsn1/hel1/nbg1) and 4 SKUs anyway; listing it here made ARM
     // reachable from every offline-path prompt.
@@ -356,7 +356,7 @@ export class HetznerProvider extends BaseProvider {
 
   // Prefix-based fallback for region filtering when live data is unavailable.
   // x86 families only: `cax` (ARM) is deliberately absent from the EU list —
-  // vibecarbon is amd64-only (see src/lib/deploy/platform.js), and this list is
+  // carbon8 is amd64-only (see src/lib/deploy/platform.js), and this list is
   // what `getServerTypesForRegion` offers the operator when the API is
   // unreachable.
   static REGION_TYPE_PREFIXES = {
@@ -752,7 +752,7 @@ export class HetznerProvider extends BaseProvider {
    * Called by BOTH HA standby fan-outs (deploy/effects/k8s-ha.js and, since
    * 2026-08-20, deploy/effects/compose-ha.js) to translate the primary's types
    * into SKUs the standby region actually offers. Result is always x86 —
-   * vibecarbon is amd64-only (src/lib/deploy/platform.js).
+   * carbon8 is amd64-only (src/lib/deploy/platform.js).
    * @param {string} [role] - the role the node plays (compose, master, db,
    *   worker): a type not stocked there is re-picked for that role
    *   (src/lib/sizing.js standbyStandIn), never smaller than `serverType`
@@ -773,7 +773,7 @@ export class HetznerProvider extends BaseProvider {
     // assertAmd64ServerType in the deploy prompt — so in practice nothing ARM
     // reaches here. Every path where an unvalidated type could reach real
     // hardware (scale -type, failover -server-type, the persisted
-    // ha.standbyWorkerSpec.serverType, .vibecarbon.json) REJECTS instead. The
+    // ha.standbyWorkerSpec.serverType, .carbon8.json) REJECTS instead. The
     // substitution is size-preserving (armToAmd64Equivalent), so if it ever
     // does fire it cannot quietly downsize a node.
     const requested = HetznerProvider.armToAmd64Equivalent(serverType);
@@ -881,7 +881,7 @@ export class HetznerProvider extends BaseProvider {
         enable_ipv6: true,
       },
       labels: labels || {
-        'managed-by': 'vibecarbon',
+        'managed-by': 'carbon8',
         environment: environment || 'default',
       },
     };
@@ -1184,7 +1184,7 @@ export class HetznerProvider extends BaseProvider {
       return existingByKey.id;
     }
 
-    // 3. Truly new — create it. Always tag with `managed-by=vibecarbon` so
+    // 3. Truly new: create it. Always tag with `managed-by=carbon8` so
     // post-run sweeps that filter by label_selector reap it on cleanup.
     // Without the label, leaked keys only show up in the name-prefix
     // preflight scan and silently block the next e2e run.
@@ -1193,7 +1193,7 @@ export class HetznerProvider extends BaseProvider {
       body: JSON.stringify({
         name,
         public_key: publicKey,
-        labels: { 'managed-by': 'vibecarbon' },
+        labels: { 'managed-by': 'carbon8' },
       }),
     });
 
@@ -1484,7 +1484,7 @@ export class HetznerProvider extends BaseProvider {
    * program labels its ingress IP with the project and the stack's
    * environment). Destroy asks after `pulumi destroy`: a deploy killed while
    * Pulumi was creating the IP leaves it out of the stack's state (the
-   * pre-destroy refresh drops a pending create) and out of .vibecarbon.json,
+   * pre-destroy refresh drops a pending create) and out of .carbon8.json,
    * and it bills until deleted.
    *
    * The listing asks for the labels (`label_selector`) and the result is
@@ -1510,7 +1510,7 @@ export class HetznerProvider extends BaseProvider {
     if (!complete) {
       throw new Error(
         status === undefined
-          ? 'the project has more Floating IPs than vibecarbon reads'
+          ? 'the project has more Floating IPs than carbon8 reads'
           : `GET /floating_ips failed: HTTP ${status}`,
       );
     }

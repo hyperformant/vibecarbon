@@ -1,8 +1,8 @@
 # 2026-08-22: create makes npm's lockfile with a real install
 
-When `vibecarbon create` has to generate a `package-lock.json`, it runs a full
+When `carbon8 create` has to generate a `package-lock.json`, it runs a full
 `npm install`, never `npm install --package-lock-only`. pnpm uses its
-lockfile-only mode; bun installs, and `vibecarbon up` then skips its install.
+lockfile-only mode; bun installs, and `carbon8 up` then skips its install.
 
 **Why:** the lock that `--package-lock-only` writes is rejected by `npm ci`
 under the same npm that wrote it ("Invalid: lock file's ajv-formats@3.0.1 does

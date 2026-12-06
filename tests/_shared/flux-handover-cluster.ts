@@ -1,6 +1,6 @@
 /**
  * A fake cluster for the Flux handover: the app Secret's address, which the
- * readiness read checks (readFluxHandoverBlockers), and the vibecarbon
+ * readiness read checks (readFluxHandoverBlockers), and the carbon8
  * namespace's Deployments with the manager that owns each one's count, which
  * Flux's first apply and the handover's count step change
  * (settleCountsAfterHandover).
@@ -8,7 +8,7 @@
  * - `ready`: a cluster this version deployed, no Flux yet. The Secret holds
  *   https://<domain>, and the deploy wrote the counts it changed under
  *   flux-client-side-apply.
- * - `old`: an older vibecarbon deployed it last, no Flux. The Secret holds
+ * - `old`: an older carbon8 deployed it last, no Flux. The Secret holds
  *   .env.local's address, and kubectl owns the counts.
  * - `oldFlux`: an older `configure cicd` handed it to Flux following main,
  *   whose base declared `replicas:`, so Flux's own manager owns every count
@@ -70,7 +70,7 @@ export function oldFluxHandoverCluster(): FakeHandoverCluster {
 }
 
 /**
- * What one `vibecarbon deploy` with this version leaves that the readiness
+ * What one `carbon8 deploy` with this version leaves that the readiness
  * read sees: the app Secret's address. It writes the Secret whether Flux
  * runs the cluster or not; on an `oldFlux` cluster it moves no count for
  * good, since the old Flux puts each declared one back.

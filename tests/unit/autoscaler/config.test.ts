@@ -31,7 +31,7 @@ function validConfig() {
         cloudInit: '#cloud-config\nruncmd: []\n',
         serverLabels: {
           'cluster-autoscaler/node': 'worker-pool',
-          'managed-by': 'vibecarbon',
+          'managed-by': 'carbon8',
           environment: 'prod',
           cluster: 'acme-prod',
         },

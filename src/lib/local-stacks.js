@@ -1,5 +1,5 @@
 /**
- * Every vibecarbon compose stack on this Docker host, read from the labels
+ * Every carbon8 compose stack on this Docker host, read from the labels
  * Compose stamps on each container, and which of them have lost the folder
  * they were started from.
  *
@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 
-const NETWORK_SUFFIX = '_vibecarbon-network';
+const NETWORK_SUFFIX = '_carbon8-network';
 const PROJECT_LABEL = 'com.docker.compose.project';
 const DIR_LABEL = 'com.docker.compose.project.working_dir';
 const FILES_LABEL = 'com.docker.compose.project.config_files';
@@ -25,7 +25,7 @@ const FILES_LABEL = 'com.docker.compose.project.config_files';
  * @param {{ execFile?: typeof execFileSync, timeoutMs?: number }} [options]
  * @returns {Array<{ project: string, workingDir: string, configFiles: string[], containers: Array<{ name: string, state: string }> }>}
  */
-export function listVibecarbonStacks({ execFile = execFileSync, timeoutMs = 3000 } = {}) {
+export function listCarbon8Stacks({ execFile = execFileSync, timeoutMs = 3000 } = {}) {
   const opts = { encoding: 'utf-8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'ignore'] };
   let inspected;
   try {
@@ -69,7 +69,7 @@ export function listVibecarbonStacks({ execFile = execFileSync, timeoutMs = 3000
  * compose file the stack was started with (a different checkout at the same
  * path). Either way `docker compose up` from that folder can't recreate it.
  * Missing files only count while nothing in the stack is running:
- * `vibecarbon remove <addon>` deletes the add-on's compose files from a stack
+ * `carbon8 remove <addon>` deletes the add-on's compose files from a stack
  * that is still live.
  */
 export function findOrphanStacks(stacks, { exists = existsSync } = {}) {

@@ -1,6 +1,6 @@
 # 2026-12-06: A Vultr k8s scale replaces each worker instead of resizing it (#753)
 
-On Vultr (`VultrProvider.SCALE_REPLACES_WORKERS`), `vibecarbon scale` on
+On Vultr (`VultrProvider.SCALE_REPLACES_WORKERS`), `carbon8 scale` on
 k8s or k8s-ha changes a static worker's type by deleting the worker and
 making a new one on the new plan. For a scale's up alone
 (`replaceWorkersOnSizeChange`, set by `convergeClusterInfra` when it is given

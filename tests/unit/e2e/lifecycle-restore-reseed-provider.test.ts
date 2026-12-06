@@ -4,7 +4,7 @@ import { readRepoFile } from '../../_shared/source-files.js';
 /**
  * Source-level guard: _run-lifecycle.ts runs only in real-infra e2e, so this
  * pins a wiring invariant statically (as preplan-spinner-coverage.test.ts does).
- * Every re-deploy step re-seeds `.vibecarbon.json` (seedDeployEnvConfig). Once
+ * Every re-deploy step re-seeds `.carbon8.json` (seedDeployEnvConfig). Once
  * only the first deploy passed `provider`, so a DigitalOcean scenario's
  * redeploy defaulted to Hetzner and tripped the region guard. The six steps
  * now share `deployScenario`: it passes every setting, nothing deploys

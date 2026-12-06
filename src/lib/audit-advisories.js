@@ -1,5 +1,5 @@
 /**
- * Dependency-advisory check for `vibecarbon upgrade`.
+ * Dependency-advisory check for `carbon8 upgrade`.
  *
  * After an upgrade merges the template's security floors into the user's
  * package.json and regenerates the lockfile, this surfaces known CVEs in the

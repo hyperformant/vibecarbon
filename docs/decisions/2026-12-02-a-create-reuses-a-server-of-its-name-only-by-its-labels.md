@@ -11,7 +11,7 @@ labels it lacks, and never uses or deletes it. The check is written once,
 fallback that took any unlabelled server in the network named
 `<cluster>-network` is gone. And `deploy` refuses an environment name ending
 in `-primary` or `-standby` (`environmentNameProblem` in
-`src/lib/environment-name.js`), in its prompt, in the `vibecarbon` menu's
+`src/lib/environment-name.js`), in its prompt, in the `carbon8` menu's
 prompt, and for a name given on the command line.
 
 **Why:** the five copies took the first server of the name, whoever's it was,

@@ -13,7 +13,7 @@ Every e2e run records into `tests/results/e2e.db` (SQLite; schema in
 - **`steps`**: wall-clock per lifecycle step (`failover`, `verify-failover`, …)
   per scenario (`mode` = `k8s-ha`, `compose-ha`, …).
 - **`perf_substep`**: sub-stage timings parsed from the CLI's
-  `[perf] <name> <ms>ms` stderr lines (`VIBECARBON_PERF=1`, forced on by the
+  `[perf] <name> <ms>ms` stderr lines (`CARBON8_PERF=1`, forced on by the
   e2e harness), keyed to the parent step.
 - **`verifications`**: named post-step checks
   (`tests/e2e/checks/`), including the replication/continuity battery.
@@ -22,7 +22,7 @@ CI record runs (the **E2E Perf Run** workflow, `e2e-us-perf.yml`) upload `e2e.db
 artifact, so figures can be rendered from the exact db that produced the
 README perf table.
 
-The e2e `failover` step runs `vibecarbon failover` against a **healthy
+The e2e `failover` step runs `carbon8 failover` against a **healthy
 primary**, i.e. the **planned-switchover** path, with **real** standby worker
 provisioning (pilot-light), the quiesce, the WAL catch-up gate, promotion,
 app-tier scale-up, the readiness gate, and the DNS flip. That is the
@@ -85,9 +85,9 @@ primary instead, and is proven free of the copied fence before it is promoted.
 A failover that aborts before anything could promote lifts the fence; after a
 completed failover the retired node stays read-only. The fence is recorded
 (`ha.writeFence`) before it is applied, so a run interrupted before its
-journal leaves a marker: the next `vibecarbon failover` or `vibecarbon deploy`
+journal leaves a marker: the next `carbon8 failover` or `carbon8 deploy`
 lifts it, deploy also checks the primary takes writes after bring-up, and
-`vibecarbon status` shows a write-fenced primary. Evidenced per run: the e2e
+`carbon8 status` shows a write-fenced primary. Evidenced per run: the e2e
 writes a marker row on the old primary immediately before failover and asserts
 it survived onto the promoted primary (`replication_failover_continuity`). The
 renderer **refuses to publish** figures from any run where that check is
@@ -102,16 +102,16 @@ primary is alive behind a partition, so failover refuses unless you pass
 - every backup script refuses on it (`retired node: backups refused`, exit 1);
 - its database is read-only;
 - its writers are at zero (on k8s, after its Flux Kustomizations are suspended);
-- its wal-g role file reads `standby` (`/opt/<project>/.vibecarbon-role/walg-role`
-  on compose; on k8s, `/var/lib/vibecarbon/role/walg-role` in the db container,
-  backed by the `vibecarbon-db-role` intent ConfigMap).
+- its wal-g role file reads `standby` (`/opt/<project>/.carbon8-role/walg-role`
+  on compose; on k8s, `/var/lib/carbon8/role/walg-role` in the db container,
+  backed by the `carbon8-db-role` intent ConfigMap).
 
 The fence is applied whenever the CLI reaches the node: by the failover itself
-if the node answers, otherwise by the next `vibecarbon status`, `failover` or
-`deploy`. **When a dead old primary comes back, run `vibecarbon status <env>`
-(or `vibecarbon deploy <env>`) right away**, so its fence lands before its
+if the node answers, otherwise by the next `carbon8 status`, `failover` or
+`deploy`. **When a dead old primary comes back, run `carbon8 status <env>`
+(or `carbon8 deploy <env>`) right away**, so its fence lands before its
 nightly backup or WAL archiver can push. Its row in `status` shows its pg_wal
-size, which grows while archiving is refused. `vibecarbon deploy` rebuilds it as
+size, which grows while archiving is refused. `carbon8 deploy` rebuilds it as
 the new standby, and the fence comes off only once it streams.
 
 **Unplanned RPO = replication lag at failure.** Not a per-run e2e figure: it
@@ -120,7 +120,7 @@ is whatever WAL was in flight when the primary died. It is evidenced two ways:
 - *Mechanism*: the e2e `replication_streaming` and
   `replication_data_propagation` checks prove the stream carries data within
   budget on every green run.
-- *Operations*: `vibecarbon status <env>` prints a live replication-lag line
+- *Operations*: `carbon8 status <env>` prints a live replication-lag line
   (primary `pg_stat_replication` byte lag via `pg_wal_lsn_diff`, plus the
   standby's last-replay position). That number *is* the unplanned RPO
   exposure at any moment, and monitoring it is the published guidance.
@@ -152,7 +152,7 @@ then commit.
 
 ## Instrumentation gaps (owed to the failover path owners)
 
-Only two `[perf]` markers exist inside `vibecarbon failover` today
+Only two `[perf]` markers exist inside `carbon8 failover` today
 (`failover.provisionWorkers`, `failover.promoteStandby`), so quiesce, the WAL
 catch-up gate, the wal-g write-guard move, app-tier scale-up, the readiness
 gate, and the DNS flip are published as one **remainder** bucket. That is
@@ -161,7 +161,7 @@ total − provisioning), but a finer four-way breakdown wants markers in
 `src/failover.js` at these seams: `failover.quiesce`, `failover.catchUp`,
 `failover.reseed`, `failover.walgRoleMove`, `failover.appScaleUp`,
 `failover.readinessGate`, `failover.dnsFlip`. `perfTimer` is zero-overhead
-when `VIBECARBON_PERF` is unset. Until then, the DNS-propagation tail is
+when `CARBON8_PERF` is unset. Until then, the DNS-propagation tail is
 evidenced by the `verify-failover` gate log line
 (`Waiting for <domain> to resolve to promoted IP …`) and bounded by the 60s
 TTL.
@@ -197,7 +197,7 @@ customer cold path, and pinning it would hide an unpublished record.
 
 ## Compose-HA after a failover
 
-`vibecarbon failover` on a `compose-ha` environment promotes the standby,
+`carbon8 failover` on a `compose-ha` environment promotes the standby,
 repoints DNS, and records the swap by exchanging `ha.primary` and `ha.standby`,
 which name the stack serving each role (`swapHaRoles` in
 `src/lib/deploy/failover-guard.js`, the one swap both HA tiers use). The
@@ -208,26 +208,26 @@ and so do the WireGuard tunnel addresses: the `-primary` stack's node keeps
 `10.99.0.1` whatever its role, because re-addressing would recreate the serving
 primary's database.
 
-To get back to two nodes, run `vibecarbon deploy <env>`. It rebuilds the
+To get back to two nodes, run `carbon8 deploy <env>`. It rebuilds the
 retired node as the new standby, with no downtime. Deploy reads the pair from
 `ha.primary` / `ha.standby` (`resolvePair` in `src/lib/cli/resolve-primary.js`,
 and `src/lib/deploy/compose/ha-role-swap.js`): the promoted node keeps
 serving as the primary and its database is never stopped, restarted or
 reseeded; the retired node's app tier is held at zero, and it is reseeded from
 the promoted node over the promoted node's own tunnel address. It refuses, with
-the cause, while a failover is still in flight (rerun `vibecarbon failover
+the cause, while a failover is still in flight (rerun `carbon8 failover
 <env>` first), while the promoted node is still in recovery, and while DNS
 does not point at the promoted node yet. A deploy that fails part way leaves
 the environment swapped and degraded, and rerunning it resumes. Every later
 deploy of the pair stays role-aware, and skips the reseed while the standby
 streams.
 
-Until that deploy has verified streaming, a second `vibecarbon failover` is
+Until that deploy has verified streaming, a second `carbon8 failover` is
 refused before any ssh call (the retired node is frozen at the failover and
-replicates nothing) and names `vibecarbon deploy <env>`. Once the deploy has
+replicates nothing) and names `carbon8 deploy <env>`. Once the deploy has
 reconverged the pair, failover works again in either direction.
-`vibecarbon restore` on a failed-over pair restores the primary and leaves the
-standby re-seed to `vibecarbon deploy <env>`, which rebuilds it by role.
+`carbon8 restore` on a failed-over pair restores the primary and leaves the
+standby re-seed to `carbon8 deploy <env>`, which rebuilds it by role.
 
 What the environment's DR posture actually is while it sits in that state:
 
@@ -239,8 +239,8 @@ What the environment's DR posture actually is while it sits in that state:
   timeline in the same lineage folder (one database, one system identifier
   under the environment's `WALG_S3_PREFIX_BASE`), so base backups and WAL archiving
   are continuous across the failover: RPO for a *further* loss is then still
-  bounded by the archiving cadence, recoverable via `vibecarbon restore <env>`.
-  That move is proven, not assumed: `vibecarbon failover` exits **non-zero** if
+  bounded by the archiving cadence, recoverable via `carbon8 restore <env>`.
+  That move is proven, not assumed: `carbon8 failover` exits **non-zero** if
   it did not land, so a failover that reported success is your evidence. A
   failover that exited non-zero is not: treat the environment as unbacked-up
   until you have verified it.
@@ -253,8 +253,8 @@ What the environment's DR posture actually is while it sits in that state:
   continues if the demote fails), and a retired node whose wal-g role file still
   reads `primary` would push a **stale base backup** into the shared prefix.
   Check the role file on the retired node before running any manual backup
-  there: `cat /opt/<project>/.vibecarbon-role/walg-role` on compose, or
-  `kubectl -n vibecarbon exec db-0 -c db -- cat /var/lib/vibecarbon/role/walg-role`
+  there: `cat /opt/<project>/.carbon8-role/walg-role` on compose, or
+  `kubectl -n carbon8 exec db-0 -c db -- cat /var/lib/carbon8/role/walg-role`
   on k8s. It must print `standby`.
 
 k8s-HA records its pair the same way, and the same `swapHaRoles` swaps
@@ -276,12 +276,12 @@ command above.
 
 ---
 
-## Disaster-recovery runbook: fresh cluster from S3 (`vibecarbon deploy -restore`)
+## Disaster-recovery runbook: fresh cluster from S3 (`carbon8 deploy -restore`)
 
 For when a region or cluster is lost outright (no standby to fail over to), or
 when seeding a brand-new environment from a production backup. This path is
 **k8s / k8s-ha only**. For restoring into an *existing* environment (any mode,
-including compose), use `vibecarbon restore` instead.
+including compose), use `carbon8 restore` instead.
 
 ### Step 1: confirm what's in S3
 
@@ -292,7 +292,7 @@ variables, e.g. `HETZNER_ACCESS_KEY` and `HETZNER_SECRET_KEY`), and no server
 has to be up:
 
 ```bash
-vibecarbon restore <env> -l     # or: vibecarbon backup <env> -l
+carbon8 restore <env> -l     # or: carbon8 backup <env> -l
 ```
 
 The newest base backup plus the continuous WAL archive after it define your
@@ -303,16 +303,16 @@ timestamp can land anywhere inside the window.
 
 ```bash
 # Replay everything (latest base backup + all archived WAL):
-vibecarbon deploy <env> -mode k8s -restore latest -y
+carbon8 deploy <env> -mode k8s -restore latest -y
 
 # Or point-in-time (ISO-8601, replay stops at the target):
-vibecarbon deploy <env> -mode k8s -restore 2026-08-05T14:30:00Z -y
+carbon8 deploy <env> -mode k8s -restore 2026-08-05T14:30:00Z -y
 ```
 
 ### What actually happens
 
 1. Pulumi provisions fresh nodes, firewalls, and S3 bindings as on any cold
-   deploy; the restore marker is stamped into the `vibecarbon-infra-secrets`
+   deploy; the restore marker is stamped into the `carbon8-infra-secrets`
    Secret: `RESTORE_BACKUP` (the exact base backup the CLI resolved from the
    bucket), `RESTORE_RECOVERY_CONF` (the recovery settings, rendered by the
    CLI) and `RESTORE_TARGET`. All empty on normal boots, making the next step a
@@ -323,7 +323,7 @@ vibecarbon deploy <env> -mode k8s -restore 2026-08-05T14:30:00Z -y
    live data (with retries for stale storage frontends). Only a complete
    fetch is swapped in; the live data moves aside to `.vc-prev` and stays
    until the restored database has promoted and proved writable. A boot that
-   finds a swap half done refuses with `restore interrupted; rerun vibecarbon
+   finds a swap half done refuses with `restore interrupted; rerun carbon8
    restore`.
 3. It then configures archive recovery: `restore_command = 'wal-g wal-fetch …'`
    pulls WAL segments back from S3, `recovery.signal` puts Postgres into

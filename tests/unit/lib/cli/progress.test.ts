@@ -47,13 +47,7 @@ import {
 // The env signals shouldAnimateSpinner() reads. The unit suite itself runs in
 // CI (GITHUB_ACTIONS/CI set), so the spinner() integration tests that need the
 // ANIMATE path must clear every signal, not just CI.
-const CI_SIGNALS = [
-  'CI',
-  'CONTINUOUS_INTEGRATION',
-  'GITHUB_ACTIONS',
-  'NO_COLOR',
-  'VIBECARBON_PLAIN',
-];
+const CI_SIGNALS = ['CI', 'CONTINUOUS_INTEGRATION', 'GITHUB_ACTIONS', 'NO_COLOR', 'CARBON8_PLAIN'];
 const origIsTTY = process.stdout.isTTY;
 const origEnv: Record<string, string | undefined> = {};
 for (const k of [...CI_SIGNALS, 'TERM']) origEnv[k] = process.env[k];
@@ -95,7 +89,7 @@ describe('shouldAnimateSpinner', () => {
     ['CONTINUOUS_INTEGRATION', { CONTINUOUS_INTEGRATION: 'true' }],
     ['NO_COLOR', { NO_COLOR: '1' }],
     ['TERM=dumb', { TERM: 'dumb' }],
-    ['VIBECARBON_PLAIN (escape hatch)', { VIBECARBON_PLAIN: '1' }],
+    ['CARBON8_PLAIN (escape hatch)', { CARBON8_PLAIN: '1' }],
   ])('does NOT animate when %s is set (even on a TTY)', (_label, env) => {
     expect(shouldAnimateSpinner(TTY, env as NodeJS.ProcessEnv)).toBe(false);
   });

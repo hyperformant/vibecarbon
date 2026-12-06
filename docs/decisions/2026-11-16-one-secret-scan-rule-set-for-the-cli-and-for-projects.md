@@ -3,7 +3,7 @@
 The rules that decide what a secret is now live in one file,
 `src/lib/secret-scan-rules.js`, with a byte-identical copy in the template at
 `scripts/lib/secret-scan-rules.js`. The deploy check and a project's
-pre-commit scan both import it. `vibecarbon upgrade` brings the file and the
+pre-commit scan both import it. `carbon8 upgrade` brings the file and the
 new scanner to existing projects.
 
 **Why:** the project scanner carried a hand-copied rule list with a comment

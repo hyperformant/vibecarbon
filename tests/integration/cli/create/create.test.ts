@@ -1,5 +1,5 @@
 /**
- * vibecarbon create — flag matrix. Success-path tests already live in
+ * carbon8 create — flag matrix. Success-path tests already live in
  * tests/integration/template/create.test.ts (which actually scaffolds
  * a project + lints/builds it). Here: help + flag rejections only.
  */
@@ -7,7 +7,7 @@ import { beforeEach, describe, it } from 'vitest';
 import { createTempDir } from '../../../_shared/temp-dir.js';
 import { assertExitWith, runCli } from '../../_harness/index.js';
 
-describe('vibecarbon create — flag rejections', () => {
+describe('carbon8 create — flag rejections', () => {
   let parent: string;
   beforeEach(() => {
     parent = createTempDir('vc-create-flags-');

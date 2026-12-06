@@ -1,5 +1,5 @@
 /**
- * Census: a template test `vibecarbon upgrade` ships moves with what it reads.
+ * Census: a template test `carbon8 upgrade` ships moves with what it reads.
  *
  * Template tests are the project's own by default (upgrade-policy.js leaves
  * tests/** alone). One that checks files upgrade does ship has to ship with

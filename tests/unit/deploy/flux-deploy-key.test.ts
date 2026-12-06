@@ -52,7 +52,7 @@ const {
 const { handOverCluster } = await import('../../../src/lib/deploy/k8s/flux-handover.js');
 
 const MODULE = join(REPO_ROOT, 'src/lib/deploy/k8s/flux-deploy-key.js');
-const kubeconfigPath = '/project/.vibecarbon/kubeconfig-prod';
+const kubeconfigPath = '/project/.carbon8/kubeconfig-prod';
 const env = { KUBECONFIG: kubeconfigPath } as NodeJS.ProcessEnv;
 
 /**
@@ -78,7 +78,7 @@ const github =
   ({
     keys = [] as Array<{ id: number; title: string }>,
     added = 42,
-    title = 'vibecarbon flux prod',
+    title = 'carbon8 flux prod',
   } = {}) =>
   (argv: string[]) => {
     if (argv[2] === 'meta') return `${HOST_KEYS.join('\n')}\n`;
@@ -102,8 +102,8 @@ const cluster =
 const OBJECTS = [
   'secret',
   'source-controller',
-  'gitrepository/vibecarbon',
-  'kustomization/vibecarbon-base',
+  'gitrepository/carbon8',
+  'kustomization/carbon8-base',
 ];
 
 /** One line per call: the tool, then what it did. */
@@ -184,7 +184,7 @@ describe('addDeployKey', () => {
   it('adds a read-only key named for the cluster', async () => {
     const { publicKey } = generateDeployKeyPair();
     h.gh = () => '42\n';
-    expect(deployKeyTitle('prod-standby')).toBe('vibecarbon flux prod-standby');
+    expect(deployKeyTitle('prod-standby')).toBe('carbon8 flux prod-standby');
     await expect(
       addDeployKey({
         owner: 'acme',
@@ -201,7 +201,7 @@ describe('addDeployKey', () => {
         'POST',
         'repos/acme/shop/keys',
         '-f',
-        'title=vibecarbon flux prod-standby',
+        'title=carbon8 flux prod-standby',
         '-f',
         `key=${publicKey}`,
         '-F',
@@ -228,7 +228,7 @@ describe('addDeployKey', () => {
     );
     expect(err?.message).toBe(
       'adding a deploy key to acme/shop needs admin rights on the repo. ' +
-        'ask an admin to give you admin, or to run vibecarbon configure cicd prod',
+        'ask an admin to give you admin, or to run carbon8 configure cicd prod',
     );
     expect(writes()).toEqual([]);
   });
@@ -270,7 +270,7 @@ describe('listDeployKeys', () => {
     // naming key 9 as this cluster's, and key 9 would be removed.
     const keys = [
       { id: 9, title: 'deploy bot' },
-      { id: 10, title: 'notes\n9\tvibecarbon flux prod' },
+      { id: 10, title: 'notes\n9\tcarbon8 flux prod' },
     ];
     h.gh = () => keys.map((k) => `${JSON.stringify(k)}\n`).join('');
     await expect(listDeployKeys({ owner: 'acme', repo: 'shop' })).resolves.toEqual(keys);
@@ -321,8 +321,8 @@ describe('rotateFluxDeployKey', () => {
   it('rotates: new key, the Secret written whole, then the old key with the same title removed', async () => {
     h.gh = github({
       keys: [
-        { id: 7, title: 'vibecarbon flux prod' },
-        { id: 8, title: 'vibecarbon flux prod-standby' },
+        { id: 7, title: 'carbon8 flux prod' },
+        { id: 8, title: 'carbon8 flux prod-standby' },
         { id: 9, title: 'deploy bot' },
       ],
     });
@@ -369,9 +369,9 @@ describe('rotateFluxDeployKey', () => {
   it("a title that only starts like this cluster's is never removed", async () => {
     h.gh = github({
       keys: [
-        { id: 5, title: 'vibecarbon flux prod-standby' },
-        { id: 6, title: 'vibecarbon flux prod ' },
-        { id: 7, title: 'Vibecarbon flux prod' },
+        { id: 5, title: 'carbon8 flux prod-standby' },
+        { id: 6, title: 'carbon8 flux prod ' },
+        { id: 7, title: 'Carbon8 flux prod' },
       ],
     });
     h.kubectl = cluster();
@@ -397,7 +397,7 @@ describe('rotateFluxDeployKey', () => {
     // Run B added key 42 and found flux-system at version 100; run A wrote the
     // Secret (version 101, holding key 41) before B did. B must not leave the
     // cluster holding a key GitHub dropped, nor drop A's key 41.
-    h.gh = github({ keys: [{ id: 41, title: 'vibecarbon flux prod' }] });
+    h.gh = github({ keys: [{ id: 41, title: 'carbon8 flux prod' }] });
     h.kubectl = (args) => {
       if (args[0] === 'replace') {
         throw Object.assign(new Error('replace failed'), {
@@ -430,7 +430,7 @@ describe('rotateFluxDeployKey', () => {
     // kubectl can report a failure for a write the API server committed (a
     // lost response), so the cluster may hold either key: both stay at
     // GitHub, and the next run removes the one it does not write.
-    h.gh = github({ keys: [{ id: 7, title: 'vibecarbon flux prod' }] });
+    h.gh = github({ keys: [{ id: 7, title: 'carbon8 flux prod' }] });
     const refused = new Error(
       'flux: replace Secret/flux-system failed with exit 1: http2: client connection lost',
     );
@@ -453,7 +453,7 @@ describe('rotateFluxDeployKey', () => {
     // private half was never kept), so the handover goes on.
     h.gh = (argv) => {
       if (argv.includes('--paginate')) throw ghFailed(argv, 'HTTP 502: Bad Gateway');
-      return github({ keys: [{ id: 7, title: 'vibecarbon flux prod' }] })(argv);
+      return github({ keys: [{ id: 7, title: 'carbon8 flux prod' }] })(argv);
     };
     h.kubectl = cluster();
     const warn = vi.fn();
@@ -470,11 +470,11 @@ describe('rotateFluxDeployKey', () => {
     ]);
     expect(warn).toHaveBeenCalledTimes(1);
     const said = String(warn.mock.calls[0][0]);
-    expect(said).toContain('"vibecarbon flux prod"');
+    expect(said).toContain('"carbon8 flux prod"');
     expect(said).toContain('HTTP 502: Bad Gateway');
     // The list never answered, so it cannot say a key was left.
     expect(said).toContain(
-      'the deploy keys on acme/shop could not be listed, so any old "vibecarbon flux prod" key is still there',
+      'the deploy keys on acme/shop could not be listed, so any old "carbon8 flux prod" key is still there',
     );
     expect(said).not.toContain('was not removed');
     expect(said).toMatch(/gh repo deploy-key list$/);
@@ -487,8 +487,8 @@ describe('rotateFluxDeployKey', () => {
       }
       return github({
         keys: [
-          { id: 7, title: 'vibecarbon flux prod' },
-          { id: 41, title: 'vibecarbon flux prod' },
+          { id: 7, title: 'carbon8 flux prod' },
+          { id: 41, title: 'carbon8 flux prod' },
         ],
       })(argv);
     };
@@ -503,9 +503,9 @@ describe('rotateFluxDeployKey', () => {
     ]);
     expect(warn).toHaveBeenCalledTimes(1);
     const said = String(warn.mock.calls[0][0]);
-    expect(said).toContain('"vibecarbon flux prod"');
+    expect(said).toContain('"carbon8 flux prod"');
     expect(said).toContain('HTTP 500: Internal Server Error');
-    expect(said).toContain('an old "vibecarbon flux prod" key on acme/shop was not removed');
+    expect(said).toContain('an old "carbon8 flux prod" key on acme/shop was not removed');
     expect(said).toMatch(/gh repo deploy-key list$/);
     expect(said).not.toMatch(/PRIVATE KEY/);
   });
@@ -514,8 +514,8 @@ describe('rotateFluxDeployKey', () => {
     // Key 41 is the one the failed run added; 7 the one before it.
     h.gh = github({
       keys: [
-        { id: 7, title: 'vibecarbon flux prod' },
-        { id: 41, title: 'vibecarbon flux prod' },
+        { id: 7, title: 'carbon8 flux prod' },
+        { id: 41, title: 'carbon8 flux prod' },
       ],
     });
     h.kubectl = cluster();
@@ -525,7 +525,7 @@ describe('rotateFluxDeployKey', () => {
   it('the private key rides stdin only and never touches disk', async () => {
     for (const secret of [true, false]) {
       h.calls.length = 0;
-      h.gh = github({ keys: [{ id: 7, title: 'vibecarbon flux prod' }] });
+      h.gh = github({ keys: [{ id: 7, title: 'carbon8 flux prod' }] });
       h.kubectl = cluster({ secret });
       const result = await rotate();
       expect(JSON.stringify(result)).not.toContain('PRIVATE KEY');
@@ -556,11 +556,11 @@ describe('handOverCluster with the deploy key', () => {
     const refusal =
       "failed to checkout and determine revision: unable to clone 'ssh://git@github.com/acme/shop': " +
       'ssh: handshake failed: ssh: unable to authenticate, attempted methods [none publickey], no supported methods remain';
-    h.gh = github({ keys: [{ id: 7, title: 'vibecarbon flux prod' }] });
+    h.gh = github({ keys: [{ id: 7, title: 'carbon8 flux prod' }] });
     h.kubectl = (args) => {
       if (args.includes('source-controller')) return 'source-controller v2.10.0';
-      if (args[2] === 'get' && args[3] === 'gitrepository/vibecarbon') return `False\n${refusal}`;
-      if (args[2] === 'get' && args[3] === 'kustomization/vibecarbon-base') return 'True\nApplied';
+      if (args[2] === 'get' && args[3] === 'gitrepository/carbon8') return `False\n${refusal}`;
+      if (args[2] === 'get' && args[3] === 'kustomization/carbon8-base') return 'True\nApplied';
       return cluster()(args);
     };
     const err = await handOverCluster({
@@ -594,9 +594,9 @@ describe('handOverCluster with the deploy key', () => {
       // A public package: no pull Secret, and a stale one is deleted.
       'kubectl delete secret',
       'kubectl apply',
-      'kubectl annotate gitrepository/vibecarbon',
-      'kubectl wait gitrepository/vibecarbon',
-      'kubectl get gitrepository/vibecarbon',
+      'kubectl annotate gitrepository/carbon8',
+      'kubectl wait gitrepository/carbon8',
+      'kubectl get gitrepository/carbon8',
     ]);
   });
 });

@@ -24,7 +24,7 @@ export class StateTracker {
   constructor(projectName, environment) {
     this.projectName = projectName;
     this.environment = environment;
-    this.stateDir = join(process.cwd(), '.vibecarbon');
+    this.stateDir = join(process.cwd(), '.carbon8');
     this.stateFile = join(this.stateDir, `deploy-state-${environment}.json`);
     this.state = this.load();
   }

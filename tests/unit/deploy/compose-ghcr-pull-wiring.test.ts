@@ -7,7 +7,7 @@
  * headless run with no GHCR_PULL_TOKEN, a token with more than read:packages)
  * stops the deploy before any server is created or provisioned. Local and
  * direct builds pull nothing from ghcr: their plan still runs the ghcr-login step, with a null
- * credential, so a gh token an older vibecarbon left on the server goes.
+ * credential, so a gh token an older carbon8 left on the server goes.
  *
  * Drives the REAL executeDeployment with the REAL plans (the harness of
  * deploy-bundle-lifetime.test.ts); the plan's effects are stubs that record
@@ -263,9 +263,9 @@ const resolveArgs = () => {
 let project: string;
 /** The deploy key a redeploy's recorded servers trust (not a real key: nothing reads it here). */
 const withDeployKey = () => {
-  mkdirSync(join(project, '.vibecarbon'), { recursive: true });
-  writeFileSync(join(project, '.vibecarbon', 'deploy_key_prod'), 'not-a-real-key\n');
-  writeFileSync(join(project, '.vibecarbon', 'deploy_key_prod.pub'), 'ssh-ed25519 AAAA test\n');
+  mkdirSync(join(project, '.carbon8'), { recursive: true });
+  writeFileSync(join(project, '.carbon8', 'deploy_key_prod'), 'not-a-real-key\n');
+  writeFileSync(join(project, '.carbon8', 'deploy_key_prod.pub'), 'ssh-ed25519 AAAA test\n');
 };
 
 beforeEach(() => {

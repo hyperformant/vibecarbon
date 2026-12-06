@@ -86,7 +86,7 @@ const { resolveGhcrPull } = await import('../../../src/lib/deploy/ghcr-pull.js')
 
 const IP = '203.0.113.5';
 const IP2 = '203.0.113.6';
-const KEY = '/project/.vibecarbon/deploy_key_prod';
+const KEY = '/project/.carbon8/deploy_key_prod';
 const DOCKER_HUB = 'https://index.docker.io/v1/';
 
 /** A classic token's shape: ghp_ and 36 more. Distinct enough to grep for. */
@@ -304,9 +304,9 @@ describe('a compose-ha redeploy with one side down', () => {
   });
 });
 
-describe('a stale token an earlier vibecarbon left on a compose server', () => {
+describe('a stale token an earlier carbon8 left on a compose server', () => {
   const NEW = `ghp_${'vcpullnewtoken'.padEnd(36, 'N')}`;
-  // The gh token an earlier vibecarbon wrote, and a narrower stray one.
+  // The gh token an earlier carbon8 wrote, and a narrower stray one.
   const GH = `ghp_${'vcpullghtoken'.padEnd(36, 'G')}`;
   const NARROW = `ghp_${'vcpullnarrow'.padEnd(36, 'R')}`;
   const SCOPES: Record<string, string> = {
@@ -316,7 +316,7 @@ describe('a stale token an earlier vibecarbon left on a compose server', () => {
     [TOKEN]: 'read:packages',
   };
   const REVOKE =
-    'that is likely the gh token an earlier vibecarbon left there, and it reaches every repo you can push to: ' +
+    'that is likely the gh token an earlier carbon8 left there, and it reaches every repo you can push to: ' +
     "if anyone else may have had root on that server, revoke GitHub CLI's token at https://github.com/settings/applications";
   const fetcher = async (url: string, init: { headers?: Record<string, string> } = {}) => {
     const authz = init.headers?.Authorization ?? '';
@@ -471,7 +471,7 @@ describe('the removal python, run against a login file', () => {
     // Why, then what to do, ending with the command.
     expect(err?.stderr?.trim()).toBe(
       `${file} is not json docker can read but names ghcr.io, so its login could not be removed. ` +
-        `fix or remove ${file} on that server, then deploy again: vibecarbon deploy <env>`,
+        `fix or remove ${file} on that server, then deploy again: carbon8 deploy <env>`,
     );
     expect(err?.stderr).not.toContain(TOKEN);
     expect(readFileSync(file, 'utf-8')).toBe(broken);
@@ -505,7 +505,7 @@ describe('the removal python, run against a login file', () => {
     expect(err?.status).toBe(1);
     expect(err?.stderr?.trim()).toBe(
       `the server has no python3 to edit ${file}, so its ghcr.io login could not be removed. ` +
-        `install python3 or remove ${file} on that server, then deploy again: vibecarbon deploy <env>`,
+        `install python3 or remove ${file} on that server, then deploy again: carbon8 deploy <env>`,
     );
     expect(readFileSync(file, 'utf-8')).toBe(broken);
   });
@@ -537,7 +537,7 @@ describe('making a server login match the pull credential', () => {
   it('a login file that names ghcr.io but cannot be read stops the step, saying why', async () => {
     setLogin(IP, '{"auths": {"ghcr.io": ');
     await expect(ensureGhcrLoginOn(IP, KEY, null)).rejects.toThrow(
-      /names ghcr\.io, so its login could not be removed\. fix or remove \S+ on that server, then deploy again: vibecarbon deploy <env>\s*$/,
+      /names ghcr\.io, so its login could not be removed\. fix or remove \S+ on that server, then deploy again: carbon8 deploy <env>\s*$/,
     );
     expect(loginText(IP)).toBe('{"auths": {"ghcr.io": ');
   });

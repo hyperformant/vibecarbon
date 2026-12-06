@@ -3,7 +3,7 @@
 # archive_command invokes it as `bash /etc/postgresql/wal-archive.sh %p` (a
 # startup flag on the StatefulSet). wal-g reads AWS_* from the db container's
 # env, and WALG_S3_PREFIX and the wal-g role (VC_WALG_ROLE, from the role file
-# /var/lib/vibecarbon/role/walg-role) from walg-env.sh. The StatefulSet's pod
+# /var/lib/carbon8/role/walg-role) from walg-env.sh. The StatefulSet's pod
 # template carries this file's sha, so a changed script rolls the db pod on the
 # next deploy.
 #
@@ -17,7 +17,7 @@
 # A third key, db-guard.sh, is the db container's entrypoint (the StatefulSet's
 # `command`, mounted at /usr/local/bin/db-guard.sh), exactly as compose runs
 # it: it refuses to boot over an interrupted restore, applies the wal-g role
-# intent (ConfigMap vibecarbon-db-role) to the role file, and finishes a
+# intent (ConfigMap carbon8-db-role) to the role file, and finishes a
 # pending in-place standby reseed before handing over to the image's
 # db-entrypoint.sh.
 #
@@ -42,10 +42,10 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: vibecarbon-wal-archive
-  namespace: vibecarbon
+  name: carbon8-wal-archive
+  namespace: carbon8
   labels:
-    app: vibecarbon-backup
+    app: carbon8-backup
     component: backup
 data:
   wal-archive.sh: |
@@ -57,16 +57,16 @@ data:
     #   2. On final failure, logs WAL_ARCHIVE_FAILED to stderr (the db container's
     #      logs) and exits 1: postgres keeps the segment and retries it, and
     #      pg_stat_archiver's failed_count / last_failed_time show the failure
-    #      (vibecarbon status turns red). No segment is lost to a bucket outage.
+    #      (carbon8 status turns red). No segment is lost to a bucket outage.
     #   3. Drops a segment (exit 0) only under disk pressure: when the pg_wal
     #      filesystem has less than 10% or less than 2 GiB free, a held segment
     #      would take the database down with the disk. It logs WAL_ARCHIVE_DROPPED
-    #      and appends `<segment> <UTC time>` to $PGDATA/vibecarbon-wal-gap, the
-    #      durable record vibecarbon status reads (a restore across a dropped
+    #      and appends `<segment> <UTC time>` to $PGDATA/carbon8-wal-gap, the
+    #      durable record carbon8 status reads (a restore across a dropped
     #      segment stops at it). The next pushed base backup clears the entries
     #      older than itself (backup/compose-backup.sh, the k8s backup CronJob).
     #   4. Refuses (exit 1) on a node a failover retired: its PGDATA carries the
-    #      vibecarbon-retired marker, or the backup prefix's fence object names
+    #      carbon8-retired marker, or the backup prefix's fence object names
     #      its database on a newer timeline.
     #   5. Archives only on a node whose wal-g role file (walg-env.sh reads it
     #      into VC_WALG_ROLE) says primary. standby skips (exit 0); a missing,
@@ -74,7 +74,7 @@ data:
     #      pressure: the role guard sits before every push and every drop.
     #
     # THIS FILE IS THE SINGLE SOURCE OF TRUTH FOR BOTH DEPLOY TIERS. compose mounts
-    # it directly; k8s ships a byte-identical copy in the vibecarbon-wal-archive
+    # it directly; k8s ships a byte-identical copy in the carbon8-wal-archive
     # ConfigMap (carbon/k8s/base/backup/configmap-walg.yaml), pinned by
     # tests/unit/deploy/walg-archive-script-parity.test.ts. Edit here, then re-run
     # that test — it prints the exact indented block to paste into the ConfigMap.
@@ -91,7 +91,7 @@ data:
     SLEEP_BASE="${WAL_ARCHIVE_SLEEP:-2}"
     PGDATA_DIR="${PGDATA:-/var/lib/postgresql/data}"
     # The durable record of segments dropped under disk pressure (see above).
-    WAL_GAP_FILE="${PGDATA_DIR}/vibecarbon-wal-gap"
+    WAL_GAP_FILE="${PGDATA_DIR}/carbon8-wal-gap"
     # The wal-g binary. WAL_ARCHIVE_WALG exists for the script tests only (a stub
     # in place of the real binary); nothing in a deploy sets it.
     WALG="${WAL_ARCHIVE_WALG:-/usr/local/bin/wal-g}"
@@ -103,8 +103,8 @@ data:
     # logs every retry) rather than reading as a skip. The
     # reseed that rebuilds this node as the standby replaces PGDATA and the marker
     # with it. Checked first, before any other guard, psql or wal-g.
-    if [ -f "${PGDATA_DIR}/vibecarbon-retired" ]; then
-        echo "wal-archive: retired node: backups refused, not archiving '${WAL_PATH}' (run vibecarbon deploy to rebuild it as the standby)." >&2
+    if [ -f "${PGDATA_DIR}/carbon8-retired" ]; then
+        echo "wal-archive: retired node: backups refused, not archiving '${WAL_PATH}' (run carbon8 deploy to rebuild it as the standby)." >&2
         exit 1
     fi
 
@@ -145,7 +145,7 @@ data:
             exit 0
             ;;
         *)
-            echo "WAL_ARCHIVE_ROLE_UNKNOWN: no wal-g role in ${VC_WALG_ROLE_FILE:-/var/lib/vibecarbon/role/walg-role}; keeping '${WAL_PATH}', postgres retries it (vibecarbon deploy writes the role)." >&2
+            echo "WAL_ARCHIVE_ROLE_UNKNOWN: no wal-g role in ${VC_WALG_ROLE_FILE:-/var/lib/carbon8/role/walg-role}; keeping '${WAL_PATH}', postgres retries it (carbon8 deploy writes the role)." >&2
             exit 1
             ;;
     esac
@@ -173,7 +173,7 @@ data:
         exit 0
     fi
 
-    # BACKUP-PREFIX FENCE: a failover wrote vibecarbon-fence.json into this prefix,
+    # BACKUP-PREFIX FENCE: a failover wrote carbon8-fence.json into this prefix,
     # naming the promoted primary's database, the timeline it promoted onto and the
     # segment that timeline branched in. An old primary that rebooted unreached is
     # the same database on an OLDER timeline: its segments from the branch on
@@ -188,7 +188,7 @@ data:
     case "$WAL_NAME" in
         *.history|*.partial) ;;
         *)
-            fence="$("$WALG" st cat vibecarbon-fence.json 2>/dev/null)"
+            fence="$("$WALG" st cat carbon8-fence.json 2>/dev/null)"
             fence_tl="$(printf '%s' "$fence" | grep -o '"timeline":[0-9]*' | grep -o '[0-9]*$')"
             fence_sysid="$(printf '%s' "$fence" | grep -o '"systemIdentifier":"[0-9]*"' | grep -o '[0-9][0-9]*')"
             fence_switch="$(printf '%s' "$fence" | grep -o '"switchSegment":"[0-9A-F]\{16\}"' | grep -o '[0-9A-F]\{16\}')"
@@ -212,7 +212,7 @@ data:
                     local_sysid="$(psql -U "${PGUSER:-postgres}" -d postgres -tAXc 'SELECT system_identifier FROM pg_control_system()' 2>/dev/null | tr -d '[:space:]')"
                 fi
                 if [ -z "$local_sysid" ] || [ "$local_sysid" = "$fence_sysid" ]; then
-                    echo "wal-archive: backup prefix fenced to another primary (timeline ${fence_tl}): not archiving '${WAL_PATH}' from timeline $((16#$seg_tl)) (a failover retired this node; run vibecarbon status, then vibecarbon deploy to rebuild it as the standby)." >&2
+                    echo "wal-archive: backup prefix fenced to another primary (timeline ${fence_tl}): not archiving '${WAL_PATH}' from timeline $((16#$seg_tl)) (a failover retired this node; run carbon8 status, then carbon8 deploy to rebuild it as the standby)." >&2
                     exit 1
                 fi
             fi
@@ -283,7 +283,7 @@ data:
     # Each database lineage archives under its own folder of the environment's
     # prefix, named by its system identifier (pg_controldata):
     #
-    #   <WALG_S3_PREFIX_BASE>/<system identifier>/{basebackups_005,wal_005,vibecarbon-fence.json}
+    #   <WALG_S3_PREFIX_BASE>/<system identifier>/{basebackups_005,wal_005,carbon8-fence.json}
     #
     # A destroyed and redeployed environment is a new database with a new system
     # identifier, so it never archives into, or takes over the newest base of, the
@@ -304,7 +304,7 @@ data:
     #
     # THIS FILE IS THE SINGLE SOURCE OF TRUTH FOR BOTH DEPLOY TIERS. compose mounts
     # it at /etc/postgresql/walg-env.sh; k8s ships a byte-identical copy in the
-    # vibecarbon-wal-archive ConfigMap (carbon/k8s/base/backup/configmap-walg.yaml),
+    # carbon8-wal-archive ConfigMap (carbon/k8s/base/backup/configmap-walg.yaml),
     # pinned by tests/unit/deploy/walg-archive-script-parity.test.ts.
     # The wal-g WRITE-GUARD role (src/lib/deploy/walg-role.js WALG_ROLE_PARSE_SH,
     # carried verbatim): one word in a file OUTSIDE PGDATA (k8s: a sibling subPath
@@ -314,7 +314,7 @@ data:
     # every writer of WAL or base backups treats as "do not write".
     # Test seams, for the script tests only: VC_WALG_ROLE_FILE here (the file),
     # VC_WALG_ROLE_DIR in db-guard.sh (its directory).
-    vc_walg_role_file="${VC_WALG_ROLE_FILE:-/var/lib/vibecarbon/role/walg-role}"
+    vc_walg_role_file="${VC_WALG_ROLE_FILE:-/var/lib/carbon8/role/walg-role}"
     VC_WALG_ROLE=""
     if [ -f "$vc_walg_role_file" ] && [ ! -L "$vc_walg_role_file" ]; then
         case "$(cat "$vc_walg_role_file" 2>/dev/null)" in
@@ -363,7 +363,7 @@ data:
     # Line 2 is the reseed protocol marker: the CLI greps it in the RUNNING pod's
     # mounted copy before it stops postgres for an in-place reseed.
     #
-    # `vibecarbon restore` fetches the backup into a staging dir inside PGDATA and
+    # `carbon8 restore` fetches the backup into a staging dir inside PGDATA and
     # only then swaps it in, with .vc-restore-in-progress in PGDATA for the length
     # of the swap. A boot that finds the marker would start postgres on a half
     # moved data directory, or initdb an empty one over it. So it stops and says
@@ -373,7 +373,7 @@ data:
     # Invoked as `sh /usr/local/bin/db-guard.sh` (carbon/docker-compose.yml, and
     # the db StatefulSet's `command`, k8s/base/db/statefulset.yaml), so the file
     # mode of the scaffold copy or the ConfigMap mount does not matter. The k8s
-    # copy is the `db-guard.sh` key of the vibecarbon-wal-archive ConfigMap
+    # copy is the `db-guard.sh` key of the carbon8-wal-archive ConfigMap
     # (k8s/base/backup/configmap-walg.yaml), byte-identical to this file
     # (tests/unit/deploy/walg-archive-script-parity.test.ts).
     set -eu
@@ -381,14 +381,14 @@ data:
     PGDATA="${PGDATA:-/var/lib/postgresql/data}"
 
     if [ -z "${RESTORE_BACKUP:-}" ] && [ -e "$PGDATA/.vc-restore-in-progress" ]; then
-      echo "restore interrupted; rerun vibecarbon restore" >&2
+      echo "restore interrupted; rerun carbon8 restore" >&2
       exit 1
     fi
 
-    # k8s wal-g role intent (ConfigMap vibecarbon-db-role, src/lib/deploy/walg-role.js).
+    # k8s wal-g role intent (ConfigMap carbon8-db-role, src/lib/deploy/walg-role.js).
     # Compose never sets it. Applied on every container start, so a db pod the CLI
     # could not reach comes back with the role the CLI last recorded.
-    VC_ROLE_DIR="${VC_WALG_ROLE_DIR:-/var/lib/vibecarbon/role}"
+    VC_ROLE_DIR="${VC_WALG_ROLE_DIR:-/var/lib/carbon8/role}"
     if [ -n "${VC_WALG_ROLE_INTENT:-}" ] && [ -d "$VC_ROLE_DIR" ] && [ ! -L "$VC_ROLE_DIR" ]; then
       chown 0:0 "$VC_ROLE_DIR" 2>/dev/null || true
       chmod 0755 "$VC_ROLE_DIR"
@@ -432,7 +432,7 @@ data:
         state="$(cat "$R_MARK")"
         case "$state" in
           "out "?*|"in "?*) ;;
-          *) echo "db-guard: $R_MARK holds an unknown reseed state '$state'; refusing to boot (no tree is moved). The old cluster is in $PGDATA or $R_DISC: run vibecarbon restore, or move $R_DISC's entries back into $PGDATA and remove $R_MARK, $R_READY and $R_STAGE" >&2; exit 1 ;;
+          *) echo "db-guard: $R_MARK holds an unknown reseed state '$state'; refusing to boot (no tree is moved). The old cluster is in $PGDATA or $R_DISC: run carbon8 restore, or move $R_DISC's entries back into $PGDATA and remove $R_MARK, $R_READY and $R_STAGE" >&2; exit 1 ;;
         esac
       fi
       if [ -z "$state" ]; then
@@ -485,7 +485,7 @@ data:
             rm -rf "$R_STAGE"
           fi
           if [ ! -f "$PGDATA/PG_VERSION" ]; then
-            echo "db-guard: reseed $id moved in no PG_VERSION; refusing to boot. The old cluster is in $R_DISC: run vibecarbon restore, or replace what the reseed moved into $PGDATA with $R_DISC's entries and remove $R_MARK and $R_READY" >&2
+            echo "db-guard: reseed $id moved in no PG_VERSION; refusing to boot. The old cluster is in $R_DISC: run carbon8 restore, or replace what the reseed moved into $PGDATA with $R_DISC's entries and remove $R_MARK and $R_READY" >&2
             exit 1
           fi
           vc_put "$R_DONE" "$id"

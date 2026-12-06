@@ -29,7 +29,7 @@ const SAFE_PATTERNS = [
   // earlier upgrade left are the user's now: never touched, never deleted.
   '.github/workflows/**',
   // Node line for the project. Safe to replace: it's a version pin we own,
-  // and .github/workflows/vibecarbon-build.yml (also SAFE) reads it via
+  // and .github/workflows/carbon8-build.yml (also SAFE) reads it via
   // node-version-file — upgrading one without the other breaks CI.
   '.nvmrc',
   'biome.json',
@@ -202,7 +202,7 @@ export function getAddonFilePolicy(relativePath, src) {
 
 /**
  * Does upgrade add this path to a project that does not have it? A safe or
- * merge file, unless it is a workflow `vibecarbon configure cicd` installs
+ * merge file, unless it is a workflow `carbon8 configure cicd` installs
  * (src/lib/ci-setup.js CICD_WORKFLOW_FILES), which create does not: that one
  * is kept current where it is, and added only to a project whose manifest
  * says CI/CD is on (`cicdEnabled`), which lost it. Adding it anywhere else
@@ -216,7 +216,7 @@ export function getAddonFilePolicy(relativePath, src) {
  *
  * @param {string} relativePath - Path relative to project root
  * @param {'safe' | 'merge' | 'never'} [policy] - an add-on file's own policy
- * @param {{ cicdEnabled?: boolean }} [manifest] - the project's .vibecarbon.json
+ * @param {{ cicdEnabled?: boolean }} [manifest] - the project's .carbon8.json
  * @returns {boolean}
  */
 export function upgradeAddsWhenMissing(

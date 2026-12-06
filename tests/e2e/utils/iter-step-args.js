@@ -8,7 +8,7 @@ import { COMMANDS } from '../../../src/lib/cli/command-registry.js';
 import { parseFlags } from '../../../src/lib/cli/parse-flags.js';
 import { selectE2EDbImage } from './db-image-select.js';
 
-/** The steps iter-step can run, each a vibecarbon command of the same name. */
+/** The steps iter-step can run, each a carbon8 command of the same name. */
 export const ITER_STEPS = [
   'deploy',
   'failover',
@@ -42,7 +42,7 @@ export async function iterStepCliArgs(step, envPrefix, extraArgs) {
   // Every env command takes the positional (status too, since proof run 3),
   // and `status` and `diagnose` never prompt, so neither takes `-y`.
   const entry = COMMANDS.find((c) => c.name === step);
-  if (!entry) throw new Error(`no vibecarbon command named "${step}"`);
+  if (!entry) throw new Error(`no carbon8 command named "${step}"`);
   const spec = await entry.loadSpec();
   const takesEnv = (spec.positional ?? []).some((p) => p.name === 'env');
   const takesYes = (spec.flags ?? []).some((f) => f.name === 'y');
@@ -54,7 +54,7 @@ export async function iterStepCliArgs(step, envPrefix, extraArgs) {
  * iter-step run the lifecycle's post-destroy cleanup (tests/e2e/utils/
  * rig-teardown.ts). A plain destroy keeps the backup bucket on purpose, and
  * the orphan sweep would delete it. Read with the CLI's own parser and spec,
- * so it means what `vibecarbon destroy` itself takes the flag to mean.
+ * so it means what `carbon8 destroy` itself takes the flag to mean.
  *
  * @param {string} step
  * @param {string[]} extraArgs - the caller's own arguments
@@ -63,7 +63,7 @@ export async function iterStepCliArgs(step, envPrefix, extraArgs) {
 export async function isPurgeDestroy(step, extraArgs) {
   if (step !== 'destroy') return false;
   const entry = COMMANDS.find((c) => c.name === 'destroy');
-  if (!entry) throw new Error('no vibecarbon command named "destroy"');
+  if (!entry) throw new Error('no carbon8 command named "destroy"');
   const { values } = parseFlags(extraArgs, await entry.loadSpec());
   return values.purge === true;
 }

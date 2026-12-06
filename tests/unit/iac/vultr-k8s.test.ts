@@ -92,7 +92,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -112,7 +112,7 @@ const baseConfig = {
   apiToken: 'vultr_test_token_1234',
   allowedSshIps: ['203.0.113.5/32', '2001:db8::1/128'],
   allowedK8sApiIps: ['203.0.113.6/32'],
-  labels: { 'managed-by': 'vibecarbon' },
+  labels: { 'managed-by': 'carbon8' },
   // The CLI always passes one (lib/iac/k3s-token.js). Sentinel only.
   k3sToken: 'SENTINEL-k3s-token',
 };
@@ -312,7 +312,7 @@ describe('buildVultrK8sProgram resource graph', () => {
   });
 
   // Ruling RV5, one writer per rule: the operator ports (22, 6443) are
-  // REST's (the deploy writes them after the up, `vibecarbon access` rewrites
+  // REST's (the deploy writes them after the up, `carbon8 access` rewrites
   // them), as is the k8s-ha replication rule. The program declares only the
   // rules nothing else writes.
   it('opens exactly the web and the VPC, one rule per source, and no operator port', () => {
@@ -391,7 +391,7 @@ describe('buildVultrK8sProgram resource graph', () => {
 
 // Review Focus 3 and ruling RV5: one writer per rule. The program owns the
 // web and VPC rules. REST owns the operator ports (the deploy's push after
-// the up, then `vibecarbon access`) and the k8s-ha replication rule
+// the up, then `carbon8 access`) and the k8s-ha replication rule
 // (openReplicationFirewallForPeers: find, build, set). Each writer changes
 // only its own rules, so the program's keep their ids, and the next up (a
 // scale, a failover, the other side of an HA deploy) finds them as it left

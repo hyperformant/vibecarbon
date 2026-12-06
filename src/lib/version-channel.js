@@ -24,7 +24,7 @@ import { activateImageSet, bundledImageSet, PRE_CHANNEL_KUBERNETES } from './ima
 
 /** Fixed at the top of the file so a CLI never fetches a location it was handed. */
 export const CHANNEL_URL =
-  'https://raw.githubusercontent.com/hyperformant/vibecarbon/channel/lines.json';
+  'https://raw.githubusercontent.com/hyperformant/carbon8/channel/lines.json';
 
 /** lines.json's. channel.json, for releases up to v0.55.2, stays on 1. */
 export const CHANNEL_SCHEMA = 2;

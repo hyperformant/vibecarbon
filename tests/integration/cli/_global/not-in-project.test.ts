@@ -36,7 +36,7 @@ const IN_PROJECT_COMMANDS: Array<{ name: string; argv: string[] }> = [
   { name: 'diagnose', argv: ['diagnose', 'prod'] },
 ];
 
-describe('vibecarbon — outside a project directory: canonical refusal', () => {
+describe('carbon8 — outside a project directory: canonical refusal', () => {
   let tmp: string;
 
   beforeEach(() => {
@@ -53,10 +53,10 @@ describe('vibecarbon — outside a project directory: canonical refusal', () => 
   });
 
   for (const { name, argv } of IN_PROJECT_COMMANDS) {
-    it(`${name} → emits "Not in a Vibecarbon project directory." and exits 1`, () => {
+    it(`${name} → emits "Not in a Carbon8 project directory." and exits 1`, () => {
       // runCli gives the child a throwaway HOME and a closed API port, so a
       // command that misses its guard cannot touch the developer's
-      // ~/.vibecarbon or report to production. Hard ceiling: the guard runs
+      // ~/.carbon8 or report to production. Hard ceiling: the guard runs
       // synchronously and returns at once; past 15 s is a regression.
       const result = runCli(argv[0], argv.slice(1), { cwd: tmp, timeoutMs: 15_000 });
 
@@ -67,10 +67,10 @@ describe('vibecarbon — outside a project directory: canonical refusal', () => 
         `${name}: expected exit 1 (assertInProjectDir). exit=${result.exitCode} output:\n${combined}`,
       ).toBe(1);
       expect(combined, `${name}: missing canonical error message`).toContain(
-        'Not in a Vibecarbon project directory.',
+        'Not in a Carbon8 project directory.',
       );
       expect(combined, `${name}: missing follow-up info line`).toContain(
-        'Run this command from within a project created with `vibecarbon create`.',
+        'Run this command from within a project created with `carbon8 create`.',
       );
       // No upstream check should have run before the project guard. In
       // particular, the secret-scan must not have walked the temp dir.
@@ -84,11 +84,11 @@ describe('vibecarbon — outside a project directory: canonical refusal', () => 
   }
 });
 
-// A project is a directory with a .vibecarbon.json. A compose file, a
+// A project is a directory with a .carbon8.json. A compose file, a
 // package.json and a .env.local used to be enough: loadProjectConfig made a
 // project up from them, so the guard let any Node project with a compose file
 // through.
-describe('vibecarbon: a directory without .vibecarbon.json is not a project', () => {
+describe('carbon8: a directory without .carbon8.json is not a project', () => {
   let tmp: string;
 
   beforeEach(() => {
@@ -106,9 +106,9 @@ describe('vibecarbon: a directory without .vibecarbon.json is not a project', ()
       const result = runCli(argv[0], argv.slice(1), { cwd: tmp, timeoutMs: 15_000 });
       const combined = `${result.stdout}\n${result.stderr}`;
       expect(result.exitCode, combined).toBe(1);
-      expect(combined).toContain('Not in a Vibecarbon project directory.');
+      expect(combined).toContain('Not in a Carbon8 project directory.');
       expect(combined).toContain(
-        'Run this command from within a project created with `vibecarbon create`.',
+        'Run this command from within a project created with `carbon8 create`.',
       );
     });
   }
@@ -124,16 +124,16 @@ describe('vibecarbon: a directory without .vibecarbon.json is not a project', ()
 // docker-compose.yml, .env.local, k8s overlays and relative arguments against
 // the cwd, so running from `src/client` would read a tree the user did not
 // mean. What changes is the follow-up line: telling someone already inside a
-// created project to "run this from within a project created with vibecarbon
+// created project to "run this from within a project created with carbon8
 // create" describes their situation wrongly and leaves them to find the root
 // themselves.
-describe('vibecarbon — inside a project but below its root: refusal names the root', () => {
+describe('carbon8 — inside a project but below its root: refusal names the root', () => {
   let root: string;
   let sub: string;
 
   beforeEach(() => {
     root = createTempDir('vc-subdir-');
-    writeFileSync(join(root, '.vibecarbon.json'), JSON.stringify({ projectName: 'acme' }));
+    writeFileSync(join(root, '.carbon8.json'), JSON.stringify({ projectName: 'acme' }));
     writeFileSync(join(root, 'docker-compose.yml'), 'services: {}\n');
     sub = join(root, 'src', 'client');
     mkdirSync(sub, { recursive: true });
@@ -153,7 +153,7 @@ describe('vibecarbon — inside a project but below its root: refusal names the 
         `${name}: expected exit 1. exit=${result.exitCode} output:\n${combined}`,
       ).toBe(1);
       expect(combined, `${name}: missing canonical error message`).toContain(
-        'Not in a Vibecarbon project directory.',
+        'Not in a Carbon8 project directory.',
       );
       expect(combined, `${name}: did not name the project root`).toContain(
         `The project root is ${root}`,

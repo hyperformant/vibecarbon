@@ -1,12 +1,12 @@
 /**
- * Vibecarbon Remove Command
+ * Carbon8 Remove Command
  *
  * Mirrors `add`: interactive-by-default, single-dash flags, variadic
- * positional. Bare `vibecarbon remove` prompts for which feature to
+ * positional. Bare `carbon8 remove` prompts for which feature to
  * remove. Service data (volumes, databases) is preserved — only
  * deployment configs (Docker / k8s manifests) get removed.
  *
- * Form rule: vibecarbon uses single-dash flags only — see
+ * Form rule: carbon8 uses single-dash flags only. See
  * memory:feedback_cli_single_dash_flags.
  */
 
@@ -67,9 +67,9 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon remove', description: 'prompts for a feature to remove' },
-    { command: 'vibecarbon remove redis', description: 'remove a specific feature' },
-    { command: 'vibecarbon remove redis -force', description: 'remove without confirmation' },
+    { command: 'carbon8 remove', description: 'prompts for a feature to remove' },
+    { command: 'carbon8 remove redis', description: 'remove a specific feature' },
+    { command: 'carbon8 remove redis -force', description: 'remove without confirmation' },
   ],
 };
 
@@ -307,7 +307,7 @@ async function main(cliArgs) {
     const installed = Object.keys(projectConfig?.services || {});
     if (installed.length === 0) {
       p.log.error('No features installed in this project.');
-      p.log.info(`Add one with ${c.info('vibecarbon add <feature>')}.`);
+      p.log.info(`Add one with ${c.info('carbon8 add <feature>')}.`);
       process.exit(1);
     }
     const choice = await p.select({
@@ -336,10 +336,7 @@ async function main(cliArgs) {
 
   if (success) {
     p.note(
-      formatCommandNote([
-        '# Restart services to apply changes:',
-        'vibecarbon down && vibecarbon up',
-      ]),
+      formatCommandNote(['# Restart services to apply changes:', 'carbon8 down && carbon8 up']),
       'Next steps',
     );
     p.outro('Services removed successfully!');

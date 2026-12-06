@@ -1,17 +1,17 @@
 /**
- * Census: every `vibecarbon <cmd> -flag` an operator is told to type names a
+ * Census: every `carbon8 <cmd> -flag` an operator is told to type names a
  * flag that command's SPEC really has.
  *
  * Class: "printed command names a flag the CLI does not have". Instance that
- * bought this: the k8s-ha deploy summary printed `vibecarbon failover
+ * bought this: the k8s-ha deploy summary printed `carbon8 failover
  * --target standby`, but failover has no -target and no double-dash flags, so
  * the one command an operator copies mid-incident was rejected by the parser.
  *
  * The walk reads every string in src/**\/*.js (comment-only lines skipped),
- * finds `vibecarbon <cmd>` followed by dash tokens, loads <cmd>'s SPEC from
+ * finds `carbon8 <cmd>` followed by dash tokens, loads <cmd>'s SPEC from
  * the command registry and asserts each flag exists. `--flag` fails outright:
- * this CLI is single-dash only. Tokens after `vibecarbon` that are not a
- * registered command (e.g. `vibecarbon get pods`) are skipped.
+ * this CLI is single-dash only. Tokens after `carbon8` that are not a
+ * registered command (e.g. `carbon8 get pods`) are skipped.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -31,12 +31,12 @@ interface PrintedFlag {
   flag: string;
 }
 
-/** Every dash token that follows `vibecarbon <registered-command>` on a line. */
+/** Every dash token that follows `carbon8 <registered-command>` on a line. */
 function printedFlags(file: string, source: string): PrintedFlag[] {
   const hits: PrintedFlag[] = [];
   source.split('\n').forEach((text, i) => {
     if (/^\s*(\*|\/\/)/.test(text)) return;
-    for (const m of text.matchAll(/vibecarbon ([a-z][a-z-]*)((?: +[^\s`'"\\)]+)*)/g)) {
+    for (const m of text.matchAll(/carbon8 ([a-z][a-z-]*)((?: +[^\s`'"\\)]+)*)/g)) {
       if (!specs.has(m[1])) continue;
       for (const tok of m[2].split(/\s+/)) {
         const f = tok.match(/^(--?)([a-zA-Z][\w-]*)/);
@@ -60,7 +60,7 @@ describe('printed commands name real flags', () => {
     if (hits.length === 0) continue;
     it(`${file}: every printed flag exists in its command's SPEC and is single-dash`, () => {
       for (const h of hits) {
-        const where = `${h.file}:${h.line} \`vibecarbon ${h.command} ${h.flag}\``;
+        const where = `${h.file}:${h.line} \`carbon8 ${h.command} ${h.flag}\``;
         expect(h.flag.startsWith('--'), `${where} uses a double-dash flag`).toBe(false);
         expect(specs.get(h.command)?.has(h.flag.slice(1)), `${where} is not in the SPEC`).toBe(
           true,

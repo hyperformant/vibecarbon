@@ -1,13 +1,13 @@
 /**
  * Census: a command a message tells the operator to run is never glued to
- * punctuation. Copied with a double-click or a drag, `rerun vibecarbon
+ * punctuation. Copied with a double-click or a drag, `rerun carbon8
  * restore.` runs `restore.`, and `ssh root@ip '... start app'.` hands the
  * shell a stray `.` after the quote. Either the command ends the sentence with
  * nothing after it, or it sits on its own indented line (the multi-line
  * messages in restore and restoreCompose).
  *
  * Two shapes are flagged in every src/ string (comment lines skipped):
- *   1. `vibecarbon <command>` plus its flags and placeholders, then . , ; or :
+ *   1. `carbon8 <command>` plus its flags and placeholders, then . , ; or :
  *   2. a shell single-quoted argument closing, then . , ; or :, then the end
  *      of the JS string.
  */
@@ -24,10 +24,10 @@ const files = execFileSync('git', ['ls-files', 'src/*.js', 'src/**/*.js'], {
   .filter(Boolean);
 
 const commands = KNOWN_COMMANDS.filter((c: string) => /^[a-z][a-z-]*$/.test(c)).join('|');
-// Plain words count as arguments: `vibecarbon deploy staging.` copies `staging.`.
+// Plain words count as arguments: `carbon8 deploy staging.` copies `staging.`.
 const ARGS = String.raw`(?: [a-z0-9][a-z0-9-]*| -[a-z-]+| <[a-z-]+>| \$\{[^}]+\})*`;
-const VIBECARBON_THEN_PUNCT = new RegExp(
-  String.raw`\bvibecarbon (?:${commands})${ARGS}[.,;:](?=[\s'"\x60)]|$)`,
+const CARBON8_THEN_PUNCT = new RegExp(
+  String.raw`\bcarbon8 (?:${commands})${ARGS}[.,;:](?=[\s'"\x60)]|$)`,
 );
 // The same for the tools a message hands the operator. They must open like a
 // real invocation (a subcommand, or ssh with a user@host), so prose and code
@@ -42,9 +42,9 @@ const QUOTED_THEN_PUNCT = /'[.,;:]["`]/;
 /** Lines that only look like it: not a command an operator copies. */
 const ALLOW = [
   // Comments written into the git hooks create installs, not a message.
-  /# Pre-(commit|push) hook installed by vibecarbon create\./,
+  /# Pre-(commit|push) hook installed by carbon8 create\./,
   // A label in the shell banner, not a command.
-  /echo " {2}vibecarbon shell: env=/,
+  /echo " {2}carbon8 shell: env=/,
   // Code, not text: a JS string ending in a quoted shell word.
   /No server IP found for environment '\$\{envName\}'\./,
   /stack '\$\{environment\}-\$\{role\}'\./,
@@ -60,7 +60,7 @@ function offenders(text: string, file: string) {
     if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return;
     if (ALLOW.some((a) => a.test(line))) return;
     if (
-      VIBECARBON_THEN_PUNCT.test(line) ||
+      CARBON8_THEN_PUNCT.test(line) ||
       TOOL_THEN_PUNCT.test(line) ||
       QUOTED_THEN_PUNCT.test(line)
     ) {
@@ -85,13 +85,13 @@ describe('copyable commands are never followed by punctuation', () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: source text under test, not a JS placeholder
     const env = '${environment}';
     for (const bad of [
-      "'then rerun vibecarbon restore.',",
-      `\`run vibecarbon deploy ${env}.\``,
-      `\`then rerun vibecarbon deploy: ${env}\``,
-      "'No project here. Pass the name: vibecarbon destroy <env>.',",
+      "'then rerun carbon8 restore.',",
+      `\`run carbon8 deploy ${env}.\``,
+      `\`then rerun carbon8 deploy: ${env}\``,
+      "'No project here. Pass the name: carbon8 destroy <env>.',",
       `"&& docker compose start app'.",`,
-      `\`run vibecarbon deploy ${env} first, which points it\``,
-      "'check kubectl get pods -n vibecarbon, then retry',",
+      `\`run carbon8 deploy ${env} first, which points it\``,
+      "'check kubectl get pods -n carbon8, then retry',",
       "'run docker compose logs db.',",
       "'run sh vc-compose logs db.',",
       "'ssh root@10.0.0.1; then look',",
@@ -99,11 +99,11 @@ describe('copyable commands are never followed by punctuation', () => {
       expect(offenders(bad, 'x.js'), bad).toHaveLength(1);
     }
     for (const ok of [
-      "'  vibecarbon restore',",
-      `\`run vibecarbon deploy ${env}\``,
-      "'  kubectl get pods -n vibecarbon',",
+      "'  carbon8 restore',",
+      `\`run carbon8 deploy ${env}\``,
+      "'  kubectl get pods -n carbon8',",
       "'(\\`ssh -i key root@1.2.3.4\\`; the db)',",
-      "'a dedicated API token per vibecarbon project.',",
+      "'a dedicated API token per carbon8 project.',",
     ]) {
       expect(offenders(ok, 'x.js'), ok).toEqual([]);
     }

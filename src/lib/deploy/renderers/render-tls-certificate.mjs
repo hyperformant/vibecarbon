@@ -1,30 +1,30 @@
 /**
- * The vibecarbon-tls Certificate a k8s cluster runs with. The vibecarbon CLI
+ * The carbon8-tls Certificate a k8s cluster runs with. The carbon8 CLI
  * imports this module when it applies a cluster (renderK8sBase writes it into
  * the rendered k8s/base copy); on a GitOps cluster too, where
- * `vibecarbon deploy <env>` applies it.
+ * `carbon8 deploy <env>` applies it.
  *
  * The names and issuer are per environment, but the committed `k8s/base` is
  * shared by every environment Flux reconciles from the same branch, so they
  * cannot live there. The Certificate is therefore DEPLOY-owned: Flux's
- * vibecarbon-base Kustomization drops it (`$patch: delete`,
+ * carbon8-base Kustomization drops it (`$patch: delete`,
  * k8s/flux/clusters/*), and the live object carries
  * kustomize.toolkit.fluxcd.io/prune: disabled.
  *
  * `effectiveIssuer` is what cert-manager issues from: the ACME issuer, or on
  * a pilot standby the local self-signed one. The real ACME issuer always
- * rides the vibecarbon.dev/promote-issuer annotation, which a failover
+ * rides the carbon8.dev/promote-issuer annotation, which a failover
  * promotion re-points issuerRef from.
  */
 
 /** Annotation carrying the env's real ACME ClusterIssuer (acme-issuer-policy.js). */
-const PROMOTE_ISSUER_ANNOTATION = 'vibecarbon.dev/promote-issuer';
+const PROMOTE_ISSUER_ANNOTATION = 'carbon8.dev/promote-issuer';
 
 /** The pilot standby's local issuer (src/lib/deploy/tls-issuer-names.js). */
-const STANDBY_SELFSIGNED_ISSUER = 'vibecarbon-standby-selfsigned';
+const STANDBY_SELFSIGNED_ISSUER = 'carbon8-standby-selfsigned';
 
-const NAME = 'vibecarbon-tls';
-const NAMESPACE = 'vibecarbon';
+const NAME = 'carbon8-tls';
+const NAMESPACE = 'carbon8';
 
 /** letsencrypt-{prod,staging}, as pickIssuerName names them. */
 const ACME_ISSUER = /^letsencrypt-(prod|staging)$/;
@@ -60,7 +60,7 @@ export function validateTlsCertificate({ dnsNames, issuerName, effectiveIssuer }
 }
 
 /**
- * The vibecarbon-tls Certificate, as YAML. Every scalar is a JSON string,
+ * The carbon8-tls Certificate, as YAML. Every scalar is a JSON string,
  * which YAML reads verbatim (no YAML library ships with the CLI).
  *
  * @param {{ dnsNames: string[], issuerName: string, effectiveIssuer: string }} tls
@@ -70,7 +70,7 @@ export function renderTlsCertificateManifest(tls) {
   const { dnsNames, issuerName, effectiveIssuer } = validateTlsCertificate(tls);
   const q = (v) => JSON.stringify(String(v));
   return [
-    '# Rendered by the vibecarbon deploy (scripts/render-tls-certificate.mjs); Flux does not own it.',
+    '# Rendered by the carbon8 deploy (scripts/render-tls-certificate.mjs); Flux does not own it.',
     'apiVersion: cert-manager.io/v1',
     'kind: Certificate',
     'metadata:',

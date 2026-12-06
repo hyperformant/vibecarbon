@@ -25,7 +25,7 @@ export { STANDBY_SELFSIGNED_ISSUER };
  * (pickIssuerName's output) — what the failover promote patches issuerRef
  * back to.
  */
-export const PROMOTE_ISSUER_ANNOTATION = 'vibecarbon.dev/promote-issuer';
+export const PROMOTE_ISSUER_ANNOTATION = 'carbon8.dev/promote-issuer';
 
 /**
  * The deploy-owned Certificates the promote half may touch, as
@@ -35,5 +35,5 @@ export const PROMOTE_ISSUER_ANNOTATION = 'vibecarbon.dev/promote-issuer';
  * promote half still skips not-found quietly.
  */
 export const PROMOTABLE_CERTIFICATES = Object.freeze([
-  { namespace: 'vibecarbon', name: 'vibecarbon-tls' },
+  { namespace: 'carbon8', name: 'carbon8-tls' },
 ]);

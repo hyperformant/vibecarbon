@@ -62,7 +62,7 @@ pulumi.runtime.setMocks(
     },
     call: (args: pulumi.runtime.MockCallArgs) => args.inputs,
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 

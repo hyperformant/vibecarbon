@@ -12,7 +12,7 @@
  *     non-streaming standby runs on the primary;
  *   - every demotion drops the old primary's inactive slots
  *     (DROP_INACTIVE_SLOTS_SQL), since nobody streams from it after a failover;
- *   - `vibecarbon status` reads the slot's wal_status and retained WAL
+ *   - `carbon8 status` reads the slot's wal_status and retained WAL
  *     (REPLICATION_SLOT_HEALTH_SQL).
  *
  * Both drops work on a write-fenced server (default_transaction_read_only=on):
@@ -23,7 +23,7 @@ import { escapeSql } from '../shell.js';
 
 // The physical replication slot name is a project-wide constant: the primary
 // creates it and the standby streams through it (primary_slot_name).
-export const REPLICATION_SLOT = 'vibecarbon_standby_slot';
+export const REPLICATION_SLOT = 'carbon8_standby_slot';
 
 /**
  * The db argv's replication settings, equal on compose and k8s
@@ -161,7 +161,7 @@ export function slotDropWarning(ip, error) {
 /** What an undropped slot does, in slotDropWarning's words (both messages share it). */
 const SLOT_RETAINS_WAL =
   `holds WAL on that node up to max_slot_wal_keep_size ` +
-  `(${SLOT_WAL_SETTINGS.max_slot_wal_keep_size}) until \`vibecarbon deploy\` rebuilds it as the standby.`;
+  `(${SLOT_WAL_SETTINGS.max_slot_wal_keep_size}) until \`carbon8 deploy\` rebuilds it as the standby.`;
 
 /**
  * The note a demotion adds when its role write failed and so it skipped the

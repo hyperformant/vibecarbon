@@ -19,7 +19,7 @@ const GUARD_MESSAGE =
   'terminal state, configuration was NOT persisted and the replication/DR gate was NOT ' +
   'verified. This is the silent-failure guard: the deploy did NOT complete (a deploy step ' +
   'likely hung or an awaited promise never settled). Treat this environment as NOT deployed; ' +
-  're-run `vibecarbon deploy` and check the deploy log.\n';
+  're-run `carbon8 deploy` and check the deploy log.\n';
 
 let armed = false;
 let completed = false;

@@ -46,7 +46,7 @@ describe('k3s SSH host-key pinning (PR 1B-T6)', () => {
     );
 
     const tmp = createTempDir('vc-k3s-test-');
-    const khPath = join(tmp, '.vibecarbon', 'known_hosts_e2e');
+    const khPath = join(tmp, '.carbon8', 'known_hosts_e2e');
 
     await waitForK3sReady('1.2.3.4', '/tmp/key', khPath, 5);
 
@@ -122,12 +122,12 @@ describe('k3s SSH host-key pinning (PR 1B-T6)', () => {
     // fetchKubeconfig reads then writes the kubeconfig file. Stub the
     // intermediate file so the post-scp readFileSync doesn't crash.
     const { writeFileSync, mkdirSync } = await import('node:fs');
-    mkdirSync(join(projectDir, '.vibecarbon'), { recursive: true });
+    mkdirSync(join(projectDir, '.carbon8'), { recursive: true });
     writeFileSync(
-      join(projectDir, '.vibecarbon', 'kubeconfig-e2e'),
+      join(projectDir, '.carbon8', 'kubeconfig-e2e'),
       'apiVersion: v1\nkind: Config\nclusters:\n- cluster:\n    server: https://127.0.0.1:6443\n',
     );
-    const khPath = join(tmp, '.vibecarbon', 'known_hosts_e2e');
+    const khPath = join(tmp, '.carbon8', 'known_hosts_e2e');
 
     await fetchKubeconfig('1.2.3.4', '/tmp/key', khPath, projectDir, 'e2e');
 

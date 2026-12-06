@@ -1,6 +1,6 @@
 /**
  * pmScrubbedEnv (tests/_shared/pm-env.ts) — the one env builder for
- * test-spawned `vibecarbon create`. See its module doc for the two rounds of
+ * test-spawned `carbon8 create`. See its module doc for the two rounds of
  * runner-inherited package-manager detection it exists to prevent. These pins
  * are what the registry row in shared-helper-consumers.test.ts points at as
  * deep coverage.
@@ -28,7 +28,7 @@ describe('pmScrubbedEnv', () => {
     // config, and on 2026-08-05 npm 12 began hard-erroring on part of it
     // (EALLOWSCRIPTS). Keeping the lowercase surface meant keeping the leak.
     vi.stubEnv('npm_config_registry', 'https://registry.internal/');
-    vi.stubEnv('npm_config_allow_scripts', 'vibecarbon');
+    vi.stubEnv('npm_config_allow_scripts', 'carbon8');
     vi.stubEnv('pnpm_config_verify_deps_before_run', 'false');
     const env = pmScrubbedEnv();
     expect(env.npm_config_registry).toBeUndefined();

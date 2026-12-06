@@ -74,13 +74,13 @@ describe('runKubectlWithRetry: kubectl stdout reaches the deploy log, not the te
   let errTerminal: string[];
   const realStdout = process.stdout.write;
   const realStderr = process.stderr.write;
-  const prevHome = process.env.VIBECARBON_HOME;
+  const prevHome = process.env.CARBON8_HOME;
 
   beforeEach(() => {
     spawnMock.mockReset();
     h.sshOut = [];
     home = mkdtempSync(join(tmpdir(), 'vc-kubectl-out-'));
-    process.env.VIBECARBON_HOME = home;
+    process.env.CARBON8_HOME = home;
     terminal = [];
     errTerminal = [];
     // What reaches the terminal: withDeployLog tees on top of these.
@@ -97,8 +97,8 @@ describe('runKubectlWithRetry: kubectl stdout reaches the deploy log, not the te
   afterEach(() => {
     process.stdout.write = realStdout;
     process.stderr.write = realStderr;
-    if (prevHome === undefined) delete process.env.VIBECARBON_HOME;
-    else process.env.VIBECARBON_HOME = prevHome;
+    if (prevHome === undefined) delete process.env.CARBON8_HOME;
+    else process.env.CARBON8_HOME = prevHome;
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -112,7 +112,7 @@ describe('runKubectlWithRetry: kubectl stdout reaches the deploy log, not the te
   it("a patch's output on this machine: in the log, not on the terminal (the handover's line)", async () => {
     spawnMock.mockReturnValueOnce(fakeChild(0, 'deployment.apps/app patched (no change)\n'));
     await withDeployLog('e4', () =>
-      runKubectlWithRetry(['-n', 'vibecarbon', 'patch', 'deployment', 'app'], { env: {} }),
+      runKubectlWithRetry(['-n', 'carbon8', 'patch', 'deployment', 'app'], { env: {} }),
     );
     expect(terminal.join('')).not.toContain('patched');
     expect(logText()).toContain('\ndeployment.apps/app patched (no change)\n');

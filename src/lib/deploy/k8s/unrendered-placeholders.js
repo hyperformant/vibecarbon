@@ -39,7 +39,7 @@ const TEMPLATE_DIR = join(
  * standby's too, as deploy.yml did: what puts Flux's GitRepository and
  * Kustomization there.
  */
-export const FLUX_CLUSTER_FILE = 'k8s/flux/clusters/primary/vibecarbon.yaml';
+export const FLUX_CLUSTER_FILE = 'k8s/flux/clusters/primary/carbon8.yaml';
 
 /**
  * The repo the Flux cluster file still has Flux clone over https, as that
@@ -64,10 +64,10 @@ export function fluxHttpsSource(projectDir) {
 /**
  * The branch Flux follows: main's newest green build with the app image
  * pinned to the digest it pushed. The build workflow's deploy-branch job
- * (carbon/.github/workflows/vibecarbon-build.yml) force-pushes it; main
+ * (carbon/.github/workflows/carbon8-build.yml) force-pushes it; main
  * itself never gets a bot commit.
  */
-export const FLUX_DEPLOY_BRANCH = 'vibecarbon/deploy';
+export const FLUX_DEPLOY_BRANCH = 'carbon8/deploy';
 
 /**
  * The branch the Flux cluster file's GitRepository follows (`ref.branch`),
@@ -372,7 +372,7 @@ export function fluxDeclaredReplicas(projectDir) {
  * Kustomizations builds from a path in the repo, minus what it strips.
  *
  * `upgradeStrips` says whether the cluster file this CLI ships strips all of
- * a finding's tokens: then taking the new cluster file (`vibecarbon
+ * a finding's tokens: then taking the new cluster file (`carbon8
  * upgrade`) is the way out. Otherwise no cluster file of ours will, and the
  * token itself has to go.
  *

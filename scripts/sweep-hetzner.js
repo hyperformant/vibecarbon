@@ -3,7 +3,7 @@
  * Belt-and-suspenders Hetzner resource sweep.
  *
  * Lists every server / firewall / ssh-key / network / load-balancer /
- * volume labeled `managed-by=vibecarbon` and deletes them. Also sweeps
+ * volume labeled `managed-by=carbon8` and deletes them. Also sweeps
  * orphaned Hetzner Object Storage buckets named `testapp-*` across all
  * three S3 regions (nbg1/fsn1/hel1) when HETZNER_ACCESS_KEY and HETZNER_SECRET_KEY
  * are set — e2e runs that crash before their in-process sweep fires
@@ -19,7 +19,7 @@
  */
 
 // First, before every other import: e2e destroys record leaked volumes in the
-// e2e home's ledger (~/.vibecarbon-e2e), so that is the ledger this reads.
+// e2e home's ledger (~/.carbon8-e2e), so that is the ledger this reads.
 import '../tests/e2e/utils/e2e-home.js';
 import { boundedFetch } from '../tests/e2e/utils/bounded-fetch.js';
 
@@ -30,7 +30,7 @@ const token = process.env.HETZNER_API_TOKEN;
 
 const API = HETZNER_API_BASE;
 const headers = { Authorization: `Bearer ${token}` };
-const sel = 'managed-by=vibecarbon';
+const sel = 'managed-by=carbon8';
 
 // Every listing below goes through the SHARED page-walker (the one
 // HetznerProvider's destroy sweeps use). Before that, each listing was a
@@ -47,8 +47,8 @@ async function listPages(type, key, query = '') {
 
 // SAFETY: this sweep only ever deletes e2e scratch resources, which are always
 // named `testapp-*` (the e2e naming convention, and what preflight's clean-check
-// matches). Real deployments (e.g. `vibecarbon-web-prod`) ALSO carry the
-// `managed-by=vibecarbon` label, so a label-only sweep would delete a production
+// matches). Real deployments (e.g. `carbon8-web-prod`) ALSO carry the
+// `managed-by=carbon8` label, so a label-only sweep would delete a production
 // server. Scope every deletion to the `testapp-` prefix so a shared label can
 // never take down real infra. The S3 bucket half is already prefix-scoped.
 // Namespace scoping: `E2E_NAMESPACE=ci` shifts the scratch prefix to
@@ -84,7 +84,7 @@ export async function listScopedResources(type, key) {
   }
 
   // Fallback: name-prefix scan to catch resources created without the
-  // `managed-by=vibecarbon` label. The e2e preflight matches on
+  // `managed-by=carbon8` label. The e2e preflight matches on
   // `testapp-*` name prefix, so a label-only sweep can declare success
   // while preflight still flags residue and aborts the next matrix run.
   const all = await listPages(type, key);
@@ -98,7 +98,7 @@ export async function listScopedResources(type, key) {
   const scoped = [];
   for (const it of [...labeled.items, ...all.items]) {
     // Scope to e2e scratch names — never delete a real deployment that merely
-    // shares the `managed-by=vibecarbon` label.
+    // shares the `managed-by=carbon8` label.
     if (!isE2eScratchResource(it.name) || seen.has(it.id)) continue;
     seen.add(it.id);
     scoped.push(it);
@@ -170,7 +170,7 @@ export const CLOUD_KINDS = [
 
 // --- CSI-orphan volume pass -------------------------------------------------
 //
-// The Hetzner CSI driver names volumes `pvc-<uuid>` without vibecarbon's
+// The Hetzner CSI driver names volumes `pvc-<uuid>` without carbon8's
 // label or name prefix, so the sweep above cannot see them. Its own labels
 // (`managed-by=csi-driver`, `project=<name>`) are not keyed on here: a rig
 // and a real deployment share the `project` value, and older volumes carry
@@ -186,8 +186,8 @@ export function isCsiVolumeName(name) {
 // --- Ledger pass: volumes a destroy PROVED were its own ---------------------
 //
 // The zero-servers gate above rarely fires during a matrix and never for a
-// customer. `vibecarbon destroy` records volume ids it could not confirm
-// deleted in ~/.vibecarbon/leaked-volumes.json (src/lib/csi-volumes.js,
+// customer. `carbon8 destroy` records volume ids it could not confirm
+// deleted in ~/.carbon8/leaked-volumes.json (src/lib/csi-volumes.js,
 // src/lib/volume-ledger.js): identities, so no gate. A ledger is a claim
 // about the past, so a volume is deleted only if it still carries the
 // recorded NAME (ids may be reused) and is UNATTACHED (in use means the
@@ -404,7 +404,7 @@ async function main() {
     console.error('HETZNER_API_TOKEN required');
     process.exit(2);
   }
-  console.log(`[sweep] ${new Date().toISOString()} — checking vibecarbon-managed resources`);
+  console.log(`[sweep] ${new Date().toISOString()} — checking carbon8-managed resources`);
   let touched = 0;
   for (const [type, key, labelFn] of CLOUD_KINDS) {
     touched += await sweepKind(type, key, labelFn);
@@ -432,7 +432,7 @@ async function main() {
   touched += s3.deleted;
 
   if (canSkipRecheck({ touched, volumes: await listVolumePages(), bucketGaps: s3.gaps })) {
-    console.log('[sweep] clean — no vibecarbon-managed resources remaining');
+    console.log('[sweep] clean — no carbon8-managed resources remaining');
     process.exit(0);
   }
 

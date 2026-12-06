@@ -35,7 +35,7 @@ export function buildVultrComposeProgram(config) {
   // v4+v6 pair each. SSH (22) from the operator CIDRs is REST's, as on k8s
   // (vultr-k8s.js says why): the deploy writes it right after the up, before
   // its first ssh (writeOperatorRulesAfterUp,
-  // VultrProvider.OPERATOR_RULES_AFTER_UP), and `vibecarbon access` rewrites
+  // VultrProvider.OPERATOR_RULES_AFTER_UP), and `carbon8 access` rewrites
   // it. So is compose-ha's replication rule (UDP 51821 from the peer server):
   // the deploy and the scale write it over REST, and no up touches it. A rule
   // both wrote was created again by the next up, which Vultr refuses ("This

@@ -66,7 +66,7 @@ describe('supportsHyperlinks', () => {
       { FORCE_COLOR: 'false' },
       { CI: 'true' },
       { GITHUB_ACTIONS: 'true' },
-      { VIBECARBON_PLAIN: '1' },
+      { CARBON8_PLAIN: '1' },
       { TERM: 'dumb' },
     ]) {
       expect(

@@ -169,7 +169,7 @@ export async function buildRemote(
   // pinned host (MITM on an established env fails); GlobalKnownHostsFile=
   // /dev/null ignores the system file and never touches ~/.ssh/known_hosts.
   const sshWrapper = `#!/bin/bash
-exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$VIBECARBON_KNOWN_HOSTS" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o ControlPath="$VIBECARBON_SSH_MUX/%C" -o ControlPersist=60s "$@"
+exec /usr/bin/ssh -i "$CARBON8_SSH_KEY" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$CARBON8_KNOWN_HOSTS" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o ControlPath="$CARBON8_SSH_MUX/%C" -o ControlPersist=60s "$@"
 `;
 
   // A docker config of its own, holding the deploy's registry login and
@@ -185,8 +185,8 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
     DOCKER_HOST: dockerHost,
     DOCKER_BUILDKIT: '1',
     PATH: `${tempBinDir}:${process.env.PATH}`, // Prepend our wrapper
-    VIBECARBON_SSH_KEY: sshKeyPath,
-    VIBECARBON_KNOWN_HOSTS: knownHostsPathForKey(sshKeyPath),
+    CARBON8_SSH_KEY: sshKeyPath,
+    CARBON8_KNOWN_HOSTS: knownHostsPathForKey(sshKeyPath),
     // Multiplex every ssh the build spawns over ONE master connection.
     // BuildKit dials several concurrent sessions (dial-stdio per stream,
     // worker listing) on top of our probe — a burst of unauthenticated
@@ -195,7 +195,7 @@ exec /usr/bin/ssh -i "$VIBECARBON_SSH_KEY" -o StrictHostKeyChecking=accept-new -
     // read: Connection reset by peer` (linode 32640636398, taken by the
     // exhaustion diagnostics). With a mux, the burst authenticates once.
     // Scoped to tempBinDir so cleanup removes the socket with the wrapper.
-    VIBECARBON_SSH_MUX: tempBinDir,
+    CARBON8_SSH_MUX: tempBinDir,
   };
 
   try {

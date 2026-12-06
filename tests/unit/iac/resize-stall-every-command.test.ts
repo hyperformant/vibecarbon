@@ -49,19 +49,19 @@ const COMMANDS: Record<
   Command,
   { rerun: string; side: 'primary' | 'standby' | null; noun: string }
 > = {
-  scale: { rerun: 'vibecarbon scale prod -type vc2-4c-8gb -y', side: 'primary', noun: 'scale' },
+  scale: { rerun: 'carbon8 scale prod -type vc2-4c-8gb -y', side: 'primary', noun: 'scale' },
   deploy: {
-    rerun: 'vibecarbon deploy prod -server-type vc2-4c-8gb -y',
+    rerun: 'carbon8 deploy prod -server-type vc2-4c-8gb -y',
     side: null,
     noun: 'deploy',
   },
   restore: {
-    rerun: 'vibecarbon deploy prod -mode k8s -server-type vc2-4c-8gb -restore latest -y',
+    rerun: 'carbon8 deploy prod -mode k8s -server-type vc2-4c-8gb -restore latest -y',
     side: null,
     noun: 'deploy',
   },
   failover: {
-    rerun: 'vibecarbon failover prod -server-type vc2-4c-8gb -y',
+    rerun: 'carbon8 failover prod -server-type vc2-4c-8gb -y',
     side: 'standby',
     noun: 'failover',
   },
@@ -463,7 +463,7 @@ describe('the stop, word for word', () => {
       `Vultr has kept the database server ${FACTS} powered off and still on vc2-1c-2gb for 20 minutes, since 21:59 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${STOPPED}), so the deploy stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is your cluster's database server, so your app may be down while it is off.`,
     );
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same deploy again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once every server in this deploy is running again (start one in the Vultr console if it stays off), run the same deploy again: it picks up where this one stopped and resizes whatever is still on the old plan.\n  vibecarbon deploy prod -server-type vc2-4c-8gb -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same deploy again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once every server in this deploy is running again (start one in the Vultr console if it stays off), run the same deploy again: it picks up where this one stopped and resizes whatever is still on the old plan.\n  carbon8 deploy prod -server-type vc2-4c-8gb -y`,
     );
   });
 
@@ -476,7 +476,7 @@ describe('the stop, word for word', () => {
       downAs: STOP,
     });
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same deploy again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once every server in this deploy is running again (start one in the Vultr console if it stays off), run the same deploy again: it picks up where this one stopped, resizes whatever is still on the old plan and goes on with the restore.\n  vibecarbon deploy prod -mode k8s -server-type vc2-4c-8gb -restore latest -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same deploy again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once every server in this deploy is running again (start one in the Vultr console if it stays off), run the same deploy again: it picks up where this one stopped, resizes whatever is still on the old plan and goes on with the restore.\n  carbon8 deploy prod -mode k8s -server-type vc2-4c-8gb -restore latest -y`,
     );
   });
 
@@ -493,7 +493,7 @@ describe('the stop, word for word', () => {
       `Vultr has kept the database server ${FACTS} powered off and still on vc2-1c-2gb for 20 minutes, since 21:59 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${STOPPED}), so the failover stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is on the standby cluster your app is failing over to, so the failover cannot finish until it is back.`,
     );
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once Vultr has finished or reverted the resize and myapp-prod-db is running again (start it in the Vultr console if it stays off), run the same failover again: it reads the size each server runs then and asks for no resize, so it goes on with the failover.\n  vibecarbon failover prod -server-type vc2-4c-8gb -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID} and ask them to finish or revert the resize. once Vultr has finished or reverted the resize and myapp-prod-db is running again (start it in the Vultr console if it stays off), run the same failover again: it reads the size each server runs then and asks for no resize, so it goes on with the failover.\n  carbon8 failover prod -server-type vc2-4c-8gb -y`,
     );
   });
 
@@ -510,7 +510,7 @@ describe('the stop, word for word', () => {
       `Vultr has kept the database server ${FACTS} unreachable and still on vc2-1c-2gb for 20 minutes, since 21:59 UTC, instead of resizing it to vc2-4c-8gb (Vultr reports ${RUNNING}, but it has not answered on its SSH port from here), so the failover stopped here rather than wait up to an hour on it. A resize that stalls like this is on Vultr's side, not something in your project. It is on the standby cluster your app is failing over to, so the failover cannot finish until it is back.`,
     );
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID}: Vultr reports it running on vc2-1c-2gb, but it does not answer, so ask them to finish or revert the resize and bring it back. once Vultr has finished or reverted the resize and myapp-prod-db is running and answering again, run the same failover again: it reads the size each server runs then and asks for no resize, so it goes on with the failover.\n  vibecarbon failover prod -server-type vc2-4c-8gb -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same failover again. if not, open a ticket with Vultr support quoting instance ${DB_ID}: Vultr reports it running on vc2-1c-2gb, but it does not answer, so ask them to finish or revert the resize and bring it back. once Vultr has finished or reverted the resize and myapp-prod-db is running and answering again, run the same failover again: it reads the size each server runs then and asks for no resize, so it goes on with the failover.\n  carbon8 failover prod -server-type vc2-4c-8gb -y`,
     );
   });
 
@@ -548,7 +548,7 @@ describe('the stop, word for word', () => {
       downAs: QUIET,
     });
     expect(hint).toBe(
-      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same scale again. if not, open a ticket with Vultr support quoting instance ${DB_ID}: Vultr reports it running on vc2-1c-2gb, but it does not answer, so ask them to finish or revert the resize and bring it back. once every server in this scale is running and answering again, run the same scale again: it resizes whatever is still on the old plan and finishes the rest.\n  vibecarbon scale prod -type vc2-4c-8gb -y`,
+      `check the Vultr console first: if it shows myapp-prod-db running on vc2-4c-8gb, Vultr finished the resize late, so just run the same scale again. if not, open a ticket with Vultr support quoting instance ${DB_ID}: Vultr reports it running on vc2-1c-2gb, but it does not answer, so ask them to finish or revert the resize and bring it back. once every server in this scale is running and answering again, run the same scale again: it resizes whatever is still on the old plan and finishes the rest.\n  carbon8 scale prod -type vc2-4c-8gb -y`,
     );
   });
 

@@ -4,7 +4,7 @@
  * The k8s-HA failover used to treat "the standby is not in recovery" as "a
  * previous run already promoted it". That one inference let three different
  * worlds promote stale or empty data, flip DNS and exit 0:
- *   - a failback right after a failover, before `vibecarbon deploy`
+ *   - a failback right after a failover, before `carbon8 deploy`
  *     reconverged (the "standby" is the old primary, holding no replica of
  *     the new data);
  *   - an unseeded standby finalized under `-allow-degraded` (a fresh initdb,
@@ -67,7 +67,7 @@ const { PROMOTE_DEADLINE_MS, promoteStandby } = await import(
 const SYSID = '7412345678901234567';
 const OTHER_SYSID = '7499999999999999999';
 
-const SCALE_UP_LIST = [{ name: 'app', namespace: 'vibecarbon', replicas: 2 }];
+const SCALE_UP_LIST = [{ name: 'app', namespace: 'carbon8', replicas: 2 }];
 
 type StandbyState = {
   inRecovery: boolean | null;
@@ -394,7 +394,7 @@ describe('failoverHA state matrix', () => {
   it('an unconfirmed quiesce aborts before the database fence and the gate, and lifts it on a first run', async () => {
     const { order, thrown } = await run({ quiesceUnconfirmed: true });
     expect(thrown?.message).toMatch(/quiesced app tier on the primary did not stop/);
-    expect(thrown?.message).toContain('rerun vibecarbon failover e4');
+    expect(thrown?.message).toContain('rerun carbon8 failover e4');
     expect(order).not.toContain('dbFence');
     expect(order).not.toContain('dbUnfence');
     expect(order).not.toContain('catchup');
@@ -532,7 +532,7 @@ describe('failoverHA state matrix', () => {
     });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
     expect(thrown?.message).toMatch(/not a replica/);
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expectNoMutation(order);
   });
 
@@ -542,11 +542,11 @@ describe('failoverHA state matrix', () => {
     });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
     expect(thrown?.message).toMatch(/degraded/);
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expectNoMutation(order);
   });
 
-  it('a failback before reconverge (roles swapped since the last deploy) refuses and names vibecarbon deploy', async () => {
+  it('a failback before reconverge (roles swapped since the last deploy) refuses and names carbon8 deploy', async () => {
     const { order, thrown } = await run({
       // The state a completed failover leaves behind: lastFailover after the
       // last deploy. swapHaRoles also flags replication degraded; the failback
@@ -559,7 +559,7 @@ describe('failoverHA state matrix', () => {
       standbyState: streamingStandby({ inRecovery: false, receiverStatus: null }),
     });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expect(thrown?.message).toMatch(/failover/);
     expectNoMutation(order);
   });
@@ -589,7 +589,7 @@ describe('failoverHA state matrix', () => {
     delete (envConfig.ha as Record<string, unknown>).systemIdentifier;
     const { order, thrown } = await run({ primaryReachable: false, envConfig });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expectNoMutation(order);
   });
 
@@ -626,7 +626,7 @@ describe('failoverHA state matrix', () => {
       },
     });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expectNoMutation(order);
   });
 
@@ -637,7 +637,7 @@ describe('failoverHA state matrix', () => {
     expect(order.filter((s) => s === 'unquiesce')).toHaveLength(0);
     expect(order).not.toContain('clearJournal');
     expect(thrown?.message).toMatch(/kept fenced/);
-    expect(thrown?.message).toMatch(/rerun `vibecarbon failover e4` to finish/);
+    expect(thrown?.message).toMatch(/rerun `carbon8 failover e4` to finish/);
     // Nothing past the promote ran on an unconfirmed promotion.
     expect(order).not.toContain('scaleUp');
     expect(order).not.toContain('dns');
@@ -935,7 +935,7 @@ describe('promoteStandby (tri-state, deadline not poll count)', () => {
     );
     // Exactly one remote write, the promote itself; nothing tries to withdraw it.
     expect(calls).toEqual([
-      'exec -n vibecarbon db-0 -- su postgres -c pg_ctl promote -D /var/lib/postgresql/data',
+      'exec -n carbon8 db-0 -- su postgres -c pg_ctl promote -D /var/lib/postgresql/data',
     ]);
   });
 
@@ -986,7 +986,7 @@ describe('failover journal (R2)', () => {
   const seed = (env: Record<string, unknown>) => {
     dir = createTempDir('vc-journal-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'proj', environments: { e4: env } }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -1173,7 +1173,7 @@ describe('a provisioning abort says what the primary is in, in every mode', () =
       'error Failover aborted before any change to the primary; it is still serving.',
     );
     expect(hint).toBe(
-      'info Nothing to clean up on the primary. Resolve the issue and re-run `vibecarbon failover e4` (optionally with `-server-type <id>`).',
+      'info Nothing to clean up on the primary. Resolve the issue and re-run `carbon8 failover e4` (optionally with `-server-type <id>`).',
     );
   });
 
@@ -1194,7 +1194,7 @@ describe('a provisioning abort says what the primary is in, in every mode', () =
       'error Failover aborted before this run changed the primary. An earlier run of this failover journaled a promote that may still land, so the primary stays quiesced and the site may be down until this failover finishes or is called off.',
     );
     expect(hint).toBe(
-      'info Resolve the issue and re-run `vibecarbon failover e4` (optionally with `-server-type <id>`) to finish it, or call it off with `vibecarbon failover e4 -abort`.',
+      'info Resolve the issue and re-run `carbon8 failover e4` (optionally with `-server-type <id>`) to finish it, or call it off with `carbon8 failover e4 -abort`.',
     );
   });
 
@@ -1218,7 +1218,7 @@ describe('a provisioning abort says what the primary is in, in every mode', () =
     );
     expect(head).not.toMatch(/serving/);
     expect(hint).toBe(
-      'info Resolve the issue and re-run `vibecarbon failover e4` to finish the failover.',
+      'info Resolve the issue and re-run `carbon8 failover e4` to finish the failover.',
     );
   });
 });

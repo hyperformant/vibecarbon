@@ -19,12 +19,12 @@ import { join } from 'node:path';
 import { gitSafeEnv, runCommandAsync } from '../command.js';
 import { AMD64_BUILD_HINT, PLATFORM_BUILD_FLAG } from './platform.js';
 
-const LOCAL_REGISTRY_PREFIX = 'vibecarbon-local';
+const LOCAL_REGISTRY_PREFIX = 'carbon8-local';
 
 /**
  * Build a unique local image tag.
  *
- * Tag scheme: `vibecarbon-local/<project>:<sha>[-dirty]-<timestamp>`. The
+ * Tag scheme: `carbon8-local/<project>:<sha>[-dirty]-<timestamp>`. The
  * `-dirty` marker fires when the working tree has uncommitted changes, so
  * stale rebuilds from a clean tree don't collide with iterative
  * uncommitted work. Timestamp is UTC YYYYMMDDHHMMSS for sortability.
@@ -113,7 +113,7 @@ export async function buildLocalImage(projectDir, options) {
   // Pin the target architecture. This build runs on the OPERATOR's machine, so
   // without the flag the image inherits whatever the operator's Docker daemon
   // is — an Apple Silicon operator silently shipped an arm64 image to an amd64
-  // server and only found out when the container failed to exec. vibecarbon is
+  // server and only found out when the container failed to exec. carbon8 is
   // x86-64 only (see platform.js for the provider data behind that decision),
   // so state it here rather than hoping the operator's host matches.
   const args = ['build', PLATFORM_BUILD_FLAG];

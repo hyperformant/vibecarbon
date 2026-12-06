@@ -1,21 +1,21 @@
 /**
- * Vibecarbon Access Command
+ * Carbon8 Access Command
  *
  * Manage the project-level operator-CIDR allowlist that locks SSH (port 22)
  * and the Kubernetes API (port 6443) on all deployed environments'
  * firewalls, each pushed with its own provider's token. Most operators won't
- * run this directly — `vibecarbon deploy`, `vibecarbon shell`, etc. auto-add
+ * run this directly: `carbon8 deploy`, `carbon8 shell`, etc. auto-add
  * the current operator's IP on first use (interactive flows only). This
  * command exists for explicit management: adding a teammate's CIDR, pruning
  * stale entries, or showing the list.
  *
  * Usage:
- *   vibecarbon access                  # List current CIDRs (default)
- *   vibecarbon access list             # Same as above (explicit)
- *   vibecarbon access add <cidr>       # Add + push to all firewalls
- *   vibecarbon access remove <cidr>    # Remove + push to all firewalls
- *   vibecarbon access prune            # Drop entries older than 90d, push
- *   vibecarbon access -h
+ *   carbon8 access                  # List current CIDRs (default)
+ *   carbon8 access list             # Same as above (explicit)
+ *   carbon8 access add <cidr>       # Add + push to all firewalls
+ *   carbon8 access remove <cidr>    # Remove + push to all firewalls
+ *   carbon8 access prune            # Drop entries older than 90d, push
+ *   carbon8 access -h
  */
 
 import * as p from '@clack/prompts';
@@ -49,8 +49,8 @@ export const SPEC = {
   name: 'access',
   summary: 'Manage the SSH and k8s-API operator-CIDR allowlist',
   description: [
-    "Most operators don't need to run this. `vibecarbon deploy` and",
-    '`vibecarbon shell` (and other commands that need port 22 or 6443)',
+    "Most operators don't need to run this. `carbon8 deploy` and",
+    '`carbon8 shell` (and other commands that need port 22 or 6443)',
     "auto-add the current operator's IP on first interactive use.",
     '',
     'Use `add` to grant a teammate access, `remove` to revoke, `prune`',
@@ -71,10 +71,10 @@ export const SPEC = {
     { name: 'v', boolean: true, description: 'Show version' },
   ],
   examples: [
-    { command: 'vibecarbon access' },
-    { command: 'vibecarbon access add 5.6.7.8/32' },
-    { command: 'vibecarbon access remove 5.6.7.8/32' },
-    { command: 'vibecarbon access prune' },
+    { command: 'carbon8 access' },
+    { command: 'carbon8 access add 5.6.7.8/32' },
+    { command: 'carbon8 access remove 5.6.7.8/32' },
+    { command: 'carbon8 access prune' },
   ],
 };
 
@@ -230,7 +230,7 @@ async function pushToFirewalls(
  *
  * @param {Array<{ name: string, reason: string }>} failed
  * @param {string} state e.g. "Removed 1.2.3.4/32 from the list, but these firewalls still allow it"
- * @param {string} retry e.g. "rerun `vibecarbon access remove 1.2.3.4/32`"
+ * @param {string} retry e.g. "rerun `carbon8 access remove 1.2.3.4/32`"
  */
 function pushFailed(failed, state, retry) {
   const named = failed.map((f) => `${f.name} (${f.reason})`).join('; ');
@@ -245,7 +245,7 @@ async function listAction(projectConfig) {
   const list = loadOperatorCidrs(projectConfig);
   if (list.length === 0) {
     p.note(
-      'No operator CIDRs configured yet. Run an interactive `vibecarbon deploy` or `vibecarbon shell` to bootstrap, or use `vibecarbon access add <cidr>`.',
+      'No operator CIDRs configured yet. Run an interactive `carbon8 deploy` or `carbon8 shell` to bootstrap, or use `carbon8 access add <cidr>`.',
       'Empty allowlist',
     );
     return;
@@ -265,14 +265,14 @@ async function listAction(projectConfig) {
   if (detectedCidr && !list.find((e) => e.cidr === detectedCidr)) {
     p.log.info(
       `Your detected IP (${detectedCidr}) is NOT in the list. ` +
-        `Run \`vibecarbon access add ${detectedCidr}\` to grant yourself access, ` +
+        `Run \`carbon8 access add ${detectedCidr}\` to grant yourself access, ` +
         `or run any command that needs SSH/k8s API to auto-add it.`,
     );
   }
 }
 
 async function addAction(projectConfig, cidr) {
-  if (!cidr) throw new Error('Missing CIDR. Usage: vibecarbon access add <cidr>');
+  if (!cidr) throw new Error('Missing CIDR. Usage: carbon8 access add <cidr>');
   if (!isValidCidrFormat(cidr)) {
     throw new Error(`Invalid CIDR format: ${cidr}. Expected e.g. "1.2.3.4/32" or "10.0.0.0/8".`);
   }
@@ -292,7 +292,7 @@ async function addAction(projectConfig, cidr) {
     throw pushFailed(
       failed,
       `${cidr} is in the list, but these firewalls do not allow it yet`,
-      `rerun \`vibecarbon access add ${cidr}\``,
+      `rerun \`carbon8 access add ${cidr}\``,
     );
   }
 }
@@ -312,9 +312,9 @@ function envsStillAllowing(projectConfig, cidr) {
 }
 
 async function removeAction(projectConfig, cidr) {
-  if (!cidr) throw new Error('Missing CIDR. Usage: vibecarbon access remove <cidr>');
+  if (!cidr) throw new Error('Missing CIDR. Usage: carbon8 access remove <cidr>');
   const list = loadOperatorCidrs(projectConfig);
-  const retry = `rerun \`vibecarbon access remove ${cidr}\``;
+  const retry = `rerun \`carbon8 access remove ${cidr}\``;
   if (!list.some((e) => e.cidr === cidr)) {
     // Already gone from the list, maybe by a remove whose push failed: push
     // the list again to every environment that may still let it in.
@@ -334,7 +334,7 @@ async function removeAction(projectConfig, cidr) {
   }
   if (list.length === 1) {
     throw new Error(
-      `Refusing to remove the last CIDR (${cidr}); that would lock everyone out of every environment. Add another entry first, or use \`vibecarbon destroy\` if you want to tear down.`,
+      `Refusing to remove the last CIDR (${cidr}); that would lock everyone out of every environment. Add another entry first, or use \`carbon8 destroy\` if you want to tear down.`,
     );
   }
 
@@ -392,7 +392,7 @@ async function pruneAction(projectConfig) {
   }
   if (newList.length === 0) {
     throw new Error(
-      `Refusing to prune all ${dropped} entries; that would lock everyone out. Run \`vibecarbon access add <cidr>\` first to seed at least one fresh entry, then re-run prune.`,
+      `Refusing to prune all ${dropped} entries; that would lock everyone out. Run \`carbon8 access add <cidr>\` first to seed at least one fresh entry, then re-run prune.`,
     );
   }
   const written = updateOperatorCidrs(projectConfig, (fresh) => pruneCidrs(fresh, now, 90));
@@ -406,7 +406,7 @@ async function pruneAction(projectConfig) {
     throw pushFailed(
       failed,
       `Pruned ${pruned.join(', ')} from the list, but these firewalls still allow them`,
-      `run \`vibecarbon access remove <cidr>\` for each of them`,
+      `run \`carbon8 access remove <cidr>\` for each of them`,
     );
   }
 }
@@ -435,7 +435,7 @@ export async function run(args = []) {
     }
   }
 
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // access` from a parent directory emits the canonical message.
   const projectConfig = assertInProjectDir();
 

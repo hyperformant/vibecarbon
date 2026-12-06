@@ -1,7 +1,7 @@
 /**
  * Who holds a stack's Pulumi lock, and whether that run is gone.
  *
- * The lock is the only guard between two `vibecarbon` processes on one stack:
+ * The lock is the only guard between two `carbon8` processes on one stack:
  * state-lock.js serializes the calls inside one process and nothing else
  * crosses processes. `pulumi cancel` deletes a lock without looking at who
  * holds it, so it runs only on evidence the holder is gone. Cleared without

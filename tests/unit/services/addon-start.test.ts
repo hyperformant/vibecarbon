@@ -156,8 +156,8 @@ describe('addon-services.sh', () => {
     const dir = tempDir();
     writeFileSync(join(dir, ADDON_SERVICES_SCRIPT), renderAddonServicesScript(['grafana', 'n8n']));
     if (role !== null) {
-      mkdirSync(join(dir, '.vibecarbon-role'));
-      writeFileSync(join(dir, '.vibecarbon-role', 'walg-role'), role);
+      mkdirSync(join(dir, '.carbon8-role'));
+      writeFileSync(join(dir, '.carbon8-role', 'walg-role'), role);
     }
     if (env !== null) writeFileSync(join(dir, '.env'), env);
     return execFileSync('sh', [ADDON_SERVICES_SCRIPT], { cwd: dir, encoding: 'utf-8' });

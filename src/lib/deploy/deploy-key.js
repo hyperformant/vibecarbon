@@ -2,7 +2,7 @@
  * The deploy key an environment's servers trust, required before a deploy
  * would make a new one.
  *
- * Every mode keeps one key per environment at `.vibecarbon/deploy_key_<env>`
+ * Every mode keeps one key per environment at `.carbon8/deploy_key_<env>`
  * (sshKeyPathFor in lib/ssh.js), made by the first deploy. A deploy from a
  * machine without it used to make a new key and run the up with that one: the
  * new key can't log in to the servers already running, and on DigitalOcean
@@ -50,19 +50,19 @@ export class DeployKeyMissingError extends Error {
       [
         `Your ${environment} environment already has servers, but this machine ` +
           `doesn't have the deploy key they trust: ${files} ` +
-          `${missing.length > 1 ? 'are' : 'is'} missing. vibecarbon stops here instead ` +
+          `${missing.length > 1 ? 'are' : 'is'} missing. carbon8 stops here instead ` +
           "of making a new key, because a new key can't log in to those servers, and on " +
           'some providers putting it in place would replace them and lose the data on them.',
-        `The key lives in the .vibecarbon folder of the project on the machine that ` +
+        `The key lives in the .carbon8 folder of the project on the machine that ` +
           `deployed ${environment}. Copy ${keyName} and ${keyName}.pub from there into ` +
-          "this project's .vibecarbon folder, then deploy again:",
-        `  vibecarbon deploy ${environment}`,
+          "this project's .carbon8 folder, then deploy again:",
+        `  carbon8 deploy ${environment}`,
         'If that key is gone for good, or those servers no longer exist, destroy the ' +
           `environment instead. Destroy works without the key and deletes every server of ` +
           `${environment} that is still running, and the data on it. It can't back up the ` +
           'database first without the key, so it needs -force, and the backups already in ' +
           'your bucket stay. The next deploy then starts fresh, with a new key:',
-        `  vibecarbon destroy ${environment} -force`,
+        `  carbon8 destroy ${environment} -force`,
       ].join('\n'),
     );
     this.name = 'DeployKeyMissingError';

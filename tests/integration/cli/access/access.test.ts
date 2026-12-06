@@ -1,5 +1,5 @@
 /**
- * vibecarbon access — minimal matrix. The list/add/remove/prune actions
+ * carbon8 access — minimal matrix. The list/add/remove/prune actions
  * need a Hetzner token + real firewall, so we cover the parse path: help
  * and flag rejection. The project guard is covered by the _global
  * not-in-project matrix.
@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, it } from 'vitest';
 import { assertExitWith, destroyRealProject, realProject, runCli } from '../../_harness/index.js';
 
-describe('vibecarbon access', () => {
+describe('carbon8 access', () => {
   let project: string;
   beforeEach(() => {
     project = realProject();

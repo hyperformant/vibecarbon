@@ -14,7 +14,7 @@
  *     Deploys ship docker-compose.yml + docker-compose.prod.yml only
  *     (src/lib/deploy/bundle.js), so the base file must carry it.
  *   - k8s (+ k8s-ha): the Deployment names DB_HOST/DB_PORT/DB_NAME from the
- *     vibecarbon-config ConfigMap and DB_PASSWORD from vibecarbon-app-secrets'
+ *     carbon8-config ConfigMap and DB_PASSWORD from carbon8-app-secrets'
  *     APP_DB_PASSWORD,
  *     and the app NetworkPolicy admits egress to the db StatefulSet's pod on 5432.
  */
@@ -84,10 +84,10 @@ describe('k8s: app → db', () => {
   const container = deployment.spec.template.spec.containers.find((c: Doc) => c.name === 'app');
   const env = Object.fromEntries(container.env.map((e: Doc) => [e.name, e]));
 
-  it('names DB_HOST/DB_PORT/DB_NAME from vibecarbon-config', () => {
+  it('names DB_HOST/DB_PORT/DB_NAME from carbon8-config', () => {
     for (const key of ['DB_HOST', 'DB_PORT', 'DB_NAME']) {
       expect(env[key]?.valueFrom?.configMapKeyRef, key).toEqual({
-        name: 'vibecarbon-config',
+        name: 'carbon8-config',
         key,
       });
     }
@@ -109,7 +109,7 @@ describe('k8s: app → db', () => {
     // The db pod's own labels, as the StatefulSet stamps them.
     const sts = docs('k8s/base/db/statefulset.yaml').find((d) => d.kind === 'StatefulSet');
     const dbLabels = { app: sts.spec.template.metadata.labels.app };
-    expect(dbLabels).toEqual({ app: 'vibecarbon-db' });
+    expect(dbLabels).toEqual({ app: 'carbon8-db' });
     const toDb = policy.spec.egress.filter((rule: Doc) =>
       (rule.to ?? []).some(
         (peer: Doc) => JSON.stringify(peer.podSelector?.matchLabels) === JSON.stringify(dbLabels),

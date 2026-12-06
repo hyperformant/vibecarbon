@@ -1,7 +1,7 @@
 /**
  * Docker Compose Production Deployment Module
  *
- * Deploys Vibecarbon projects to a single VPS using Docker Compose.
+ * Deploys Carbon8 projects to a single VPS using Docker Compose.
  *
  * Provisioning is Hetzner (automated): the HetznerProvider API creates the VPS.
  */
@@ -100,7 +100,7 @@ function composeSshOpts(sshKeyPath) {
  */
 function composeSshOptsString(sshKeyPath) {
   // Every non-`-o` token is shEscaped, not just UserKnownHostsFile: the
-  // shared opts now carry ControlPath=<home>/.vibecarbon/ssh-mux/%C, and any
+  // shared opts now carry ControlPath=<home>/.carbon8/ssh-mux/%C, and any
   // path-valued option splits the same way under a home dir with spaces.
   // Quoting a plain token (BatchMode=yes) is harmless in bash.
   return composeSshOpts(sshKeyPath)
@@ -323,7 +323,7 @@ export async function waitForSSH(host, sshKeyPath, maxAttempts = 30) {
 }
 
 /**
- * Wait for the boot-time cloud-init script to touch `/var/lib/vibecarbon/ready`
+ * Wait for the boot-time cloud-init script to touch `/var/lib/carbon8/ready`
  * (SSH being up does not mean runcmd finished). On a timeout the tail of
  * /var/log/cloud-init-output.log goes into the error.
  */
@@ -360,7 +360,7 @@ export function buildSetupServerError(ip, everConnected, tail, timeoutMs) {
 }
 
 /** Where the compose cloud-init's boot image pull records its outcome. */
-export const BOOT_PULL_STATUS_PATH = '/var/lib/vibecarbon/boot-pull/status';
+export const BOOT_PULL_STATUS_PATH = '/var/lib/carbon8/boot-pull/status';
 
 /**
  * The deploy-log line for what the boot image pull (carbon/cloud-init/
@@ -437,7 +437,7 @@ export async function setupServer(ip, sshKeyPath, timeoutMs) {
           retries: 1,
           onStdoutLine: onLine,
         }),
-      markerPath: '/var/lib/vibecarbon/ready',
+      markerPath: '/var/lib/carbon8/ready',
       logPath: BOOT_MARK_LOG,
       deadlineMs: deadline,
       onConnected: () => {
@@ -1142,7 +1142,7 @@ export async function runDatabaseAudits(ip, sshKeyPath, projectName) {
   // Ground-truth RLS audit: refuse to finish the deploy if any public table
   // reached the live schema without row-level security (see rls-audit.js).
   // Runs against the actual catalog, so it catches tables added by any path —
-  // a migration that forgot RLS, a hand edit over `vibecarbon shell`, a dependency. sshRun
+  // a migration that forgot RLS, a hand edit over `carbon8 shell`, a dependency. sshRun
   // throws on the non-zero exit, aborting the deploy.
   await sshRunAsync(ip, sshKeyPath, `cd ${remoteDir} && ${composeRlsAuditShell()}`, {
     timeout: 60_000,
@@ -1605,7 +1605,7 @@ export async function restoreCompose(ip, sshKeyPath, projectName, restore, optio
   const remoteDir = `/opt/${projectName}`;
   const { backup, lineage, recoveryConf, requiredBytes, assertWritable } = restore ?? {};
   // The command that finishes or redoes this restore, for the failure messages.
-  const rerun = restore?.rerun ?? 'vibecarbon restore';
+  const rerun = restore?.rerun ?? 'carbon8 restore';
   if (typeof assertWritable !== 'function') {
     throw new Error('restoreCompose: assertWritable is required (the proof before .vc-prev goes)');
   }
@@ -1869,7 +1869,7 @@ export async function restoreCompose(ip, sshKeyPath, projectName, restore, optio
   // 7. Rebuild planner statistics. A base backup carries none: until
   //    autovacuum runs, `pg_stat_user_tables.n_live_tup` reads 0 for every
   //    table and the first queries plan blind — which looks exactly like data
-  //    loss to whoever is verifying the restore (vibecarbon-web prod move,
+  //    loss to whoever is verifying the restore (carbon8-web prod move,
   //    2026-09-15: every n_live_tup was 0; every COUNT(*) was intact).
   //    Best-effort: a failure here must not fail a restore that has already
   //    promoted, so it is logged and the app still comes back.

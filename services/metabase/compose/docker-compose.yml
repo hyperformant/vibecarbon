@@ -1,13 +1,13 @@
 # Metabase - Business intelligence dashboard
-# Added via: vibecarbon add metabase
+# Added via: carbon8 add metabase
 
 services:
   # Extend the db service: the metabase role-init script, and the role's own
   # password for it (never the superuser's). Postgres runs the script at first
-  # boot; `vibecarbon up` reruns it on every dev start.
+  # boot; `carbon8 up` reruns it on every dev start.
   db:
     environment:
-      METABASE_DB_PASSWORD: ${METABASE_DB_PASSWORD:?METABASE_DB_PASSWORD missing, run vibecarbon upgrade}
+      METABASE_DB_PASSWORD: ${METABASE_DB_PASSWORD:?METABASE_DB_PASSWORD missing, run carbon8 upgrade}
     volumes:
       - ./volumes/db/metabase-init.sh:/docker-entrypoint-initdb.d/zz-metabase-init.sh:Z
 
@@ -23,14 +23,14 @@ services:
       MB_DB_DBNAME: metabase
       MB_DB_PORT: 5432
       MB_DB_USER: metabase
-      MB_DB_PASS: ${METABASE_DB_PASSWORD:?METABASE_DB_PASSWORD missing, run vibecarbon upgrade}
+      MB_DB_PASS: ${METABASE_DB_PASSWORD:?METABASE_DB_PASSWORD missing, run carbon8 upgrade}
       MB_DB_HOST: db
       # Performance settings
       JAVA_OPTS: "-Xmx1g"
     volumes:
       - metabase_plugins:/plugins
     networks:
-      - vibecarbon-network
+      - carbon8-network
     depends_on:
       db:
         condition: service_healthy
@@ -70,13 +70,13 @@ services:
       # metabase-init.sh makes it NOSUPERUSER BYPASSRLS, read-only, with the
       # server-only tables revoked.
       APP_DB_USER: metabase
-      APP_DB_PASSWORD: ${METABASE_DB_PASSWORD:?METABASE_DB_PASSWORD missing, run vibecarbon upgrade}
+      APP_DB_PASSWORD: ${METABASE_DB_PASSWORD:?METABASE_DB_PASSWORD missing, run carbon8 upgrade}
     entrypoint: ["/bin/sh", "-c", "apk add --no-cache curl jq && sh /scripts/setup.sh"]
     depends_on:
       metabase:
         condition: service_healthy
     networks:
-      - vibecarbon-network
+      - carbon8-network
     restart: "no"
 
 volumes:

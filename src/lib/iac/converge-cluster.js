@@ -1,9 +1,9 @@
 /**
- * Converge seam shared by `vibecarbon scale` and pilot-light failover: drives ONE
+ * Converge seam shared by `carbon8 scale` and pilot-light failover: drives ONE
  * Pulumi cluster stack to a desired shape while defending etcd (any change to a
  * Server's sshKeys, firewallIds, labels or userData can replace it; a master
  * replace wipes etcd). Steps, in order:
- *   1. SSH key: HA re-resolves the shared key by name; else `.vibecarbon/ssh-<clusterEnv>.pub`.
+ *   1. SSH key: HA re-resolves the shared key by name; else `.carbon8/ssh-<clusterEnv>.pub`.
  *   2. s3Config: the deploy's state backend (`s3Creds` skips the prompt).
  *   3. `buildProgramConfig` with `overrides` as `newValues`.
  *   4. k3sToken: replay the recorded token, else derive it (k3s-token.js).
@@ -41,7 +41,7 @@ function abort(lines) {
 
 /**
  * The cluster's program refused to build from the project's config (an
- * operatorCidrs list emptied by hand in .vibecarbon.json, a name too long for a
+ * operatorCidrs list emptied by hand in .carbon8.json, a name too long for a
  * node name), so the converge stopped before it opened the stack, previewed or
  * changed any server. An abort like the others here, `logLines` included.
  * Failover checks it by name and skips its revert: a revert would build the
@@ -58,7 +58,7 @@ export class ConvergeBuildError extends Error {
     ).replace(/\.$/, '');
     super(
       `Couldn't build the Pulumi program for ${stackName} from your project's config: ${reason}. ` +
-        `vibecarbon stopped before it previewed or changed any of the cluster's servers, so you can fix what it names and run this again.`,
+        `carbon8 stopped before it previewed or changed any of the cluster's servers, so you can fix what it names and run this again.`,
       { cause },
     );
     this.name = 'ConvergeBuildError';
@@ -124,7 +124,7 @@ function priorMasterFrom(outputs) {
  * Converge a single k8s cluster stack via the hardened Pulumi path.
  *
  * @param {object} args
- * @param {object} args.projectConfig            .vibecarbon.json project config.
+ * @param {object} args.projectConfig            .carbon8.json project config.
  * @param {object} args.envConfig                Environment config (s3, worker bounds, server types).
  * @param {any} args.Provider                    Provider CLASS (providerFor result).
  * @param {string} args.apiToken                 Compute-provider API token.
@@ -202,7 +202,7 @@ export async function convergeClusterInfra({
   // The overrides are guarded too: a k8s-ha scale seeds each cluster's
   // overrides from its own ha record, and failover passes the persisted
   // standby types, so a hand-edited ARM type there arrives as an override.
-  // vibecarbon is x86-64 only (src/lib/deploy/platform.js).
+  // carbon8 is x86-64 only (src/lib/deploy/platform.js).
   for (const [role, type] of [
     ['master', normalizedOverrides.masterType],
     ['database', normalizedOverrides.dbType],
@@ -245,9 +245,9 @@ export async function convergeClusterInfra({
 
   // SSH key location depends on deploy topology:
   // - Single-cluster k8s: deployK3s' ensureSshKey writes
-  //   `.vibecarbon/deploy_key_<env>` and lets Pulumi manage the SshKey resource.
+  //   `.carbon8/deploy_key_<env>` and lets Pulumi manage the SshKey resource.
   // - HA k8s: deployK8sHA generates a SHARED key at
-  //   `.vibecarbon/deploy_key_<environment>` (one file, used by both
+  //   `.carbon8/deploy_key_<environment>` (one file, used by both
   //   primary and standby), uploads it ONCE via provider.createSSHKey,
   //   and passes the resulting `existingSshKeyId`
   //   into buildHetznerK8sProgram so neither stack manages the SshKey
@@ -354,7 +354,7 @@ export async function convergeClusterInfra({
     persistedMinWorkers: envConfig.minWorkers,
     persistedMaxWorkers: envConfig.maxWorkers,
     k3sVersion: k3sVersion(),
-    labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+    labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     replicationPeerIp,
   });
 
@@ -421,7 +421,7 @@ export async function convergeClusterInfra({
       // the preview's stack open below (requireExisting) refuses, and the run
       // stops there.
       p.log.warn(
-        `${label}: ${probe.reason}. \`vibecarbon ${action}\` only changes a cluster you've already deployed and never creates one, so this run stops at the preview below without creating any servers.`,
+        `${label}: ${probe.reason}. \`carbon8 ${action}\` only changes a cluster you've already deployed and never creates one, so this run stops at the preview below without creating any servers.`,
       );
       break;
     default:

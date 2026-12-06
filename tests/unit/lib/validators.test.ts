@@ -130,7 +130,7 @@ describe('validateDomain', () => {
 });
 
 describe('validateDisplayName', () => {
-  it.each([['My App'], ['Vibecarbon'], ['App 2.0'], ['my-app'], ['Foo_Bar'], ['A'], ['Web3 App']])(
+  it.each([['My App'], ['Carbon8'], ['App 2.0'], ['my-app'], ['Foo_Bar'], ['A'], ['Web3 App']])(
     'accepts %s',
     (good) => {
       expect(validateDisplayName(good)).toBeUndefined();

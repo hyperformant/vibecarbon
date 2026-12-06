@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: loki
   labels:
-    app: vibecarbon-loki
+    app: carbon8-loki
     component: observability
 spec:
   replicas: 1
@@ -11,11 +11,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: vibecarbon-loki
+      app: carbon8-loki
   template:
     metadata:
       labels:
-        app: vibecarbon-loki
+        app: carbon8-loki
         component: observability
     spec:
       securityContext:

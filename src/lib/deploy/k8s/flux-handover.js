@@ -143,7 +143,7 @@ async function settleCountsAfterHandover({ env, projectDir, role, kubectl }) {
   // A pilot standby runs nothing of the app tier (zeroWorkloadsOnStandby,
   // the deploy's own list); one that is not on this cluster is skipped.
   const workloads = [
-    { kind: 'Deployment', name: 'app', namespace: 'vibecarbon' },
+    { kind: 'Deployment', name: 'app', namespace: 'carbon8' },
     ...k8sStandbyZeroedWorkloads(addons),
   ];
   for (const { kind, name, namespace } of workloads) {

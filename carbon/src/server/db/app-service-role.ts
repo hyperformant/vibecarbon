@@ -65,7 +65,7 @@ export async function ensureAppServiceRole(client: pg.ClientBase, password: stri
   if (!password) {
     throw new Error(
       'APP_DB_PASSWORD is empty, so the app database role cannot be set up. ' +
-        'Run `vibecarbon upgrade` to generate it'
+        'Run `carbon8 upgrade` to generate it'
     );
   }
   const role = APP_SERVICE_ROLE;

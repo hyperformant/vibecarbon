@@ -28,7 +28,7 @@ function baseGroup(overrides: Record<string, unknown> = {}) {
     cloudInit: '#cloud-config\nruncmd: []\n',
     serverLabels: {
       'cluster-autoscaler/node': 'worker-pool',
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       environment: 'prod',
       cluster: 'acme-prod',
     },
@@ -62,7 +62,7 @@ function twoGroupConfig() {
         maxSize: 2,
         serverLabels: {
           'cluster-autoscaler/node': 'gpu-pool',
-          'managed-by': 'vibecarbon',
+          'managed-by': 'carbon8',
           environment: 'prod',
           cluster: 'acme-prod',
         },

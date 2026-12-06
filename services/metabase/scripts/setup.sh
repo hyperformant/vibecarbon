@@ -1,7 +1,7 @@
 #!/bin/bash
 # Metabase Auto-Setup Script
 # Automatically configures Metabase with admin user and app database connection
-# Added via: vibecarbon add metabase
+# Added via: carbon8 add metabase
 
 set -e
 

@@ -11,7 +11,7 @@ name: publish-db-image-dev
 # the image at any HEAD of the branch. A tag that already exists is never
 # rebuilt or moved: every dev tag is immutable.
 #
-# Selected only by VIBECARBON_DB_IMAGE (src/lib/images.js resolveDbImage);
+# Selected only by CARBON8_DB_IMAGE (src/lib/images.js resolveDbImage);
 # nothing picks it by default. Versions older than 14 days are deleted by
 # cleanup-db-image-dev.yml.
 #

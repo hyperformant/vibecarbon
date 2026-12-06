@@ -5,7 +5,7 @@ path builds passes `--platform linux/amd64` (`PLATFORM_BUILD_FLAG` in
 `src/lib/deploy/platform.js`), and ARM server types are refused
 (`BaseProvider.isArmServerType`, `assertAmd64ServerType`). The one arm64 image
 is the db image (`docker/postgres-walg`), built natively on GitHub's arm64
-runner only so that local `vibecarbon up` on Apple Silicon runs Postgres
+runner only so that local `carbon8 up` on Apple Silicon runs Postgres
 natively; no server pulls its arm64 child. The arm64 child was first published
 with the release after that change, so no earlier tag carries one.
 

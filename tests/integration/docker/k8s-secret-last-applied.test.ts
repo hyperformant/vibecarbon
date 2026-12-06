@@ -23,9 +23,9 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { carbonAutoscalerSecretYaml } from '../../../src/lib/deploy/k8s/autoscaler-secret.js';
 import {
+  applyCarbon8Secrets,
   applyObservabilitySecrets,
   applySecrets,
-  applyVibecarbonSecrets,
   readAppSecretVersions,
 } from '../../../src/lib/deploy/k8s/k3s.js';
 import { SECRET_APPLY_ARGV, secretManifest } from '../../../src/lib/deploy/k8s/secret-apply.js';
@@ -56,8 +56,8 @@ const ENV_LOCAL: Record<string, string> = {
   REPL_PASSWORD: NEW,
 };
 
-const APP = ['vibecarbon', 'vibecarbon-app-secrets'] as const;
-const INFRA = ['vibecarbon', 'vibecarbon-infra-secrets'] as const;
+const APP = ['carbon8', 'carbon8-app-secrets'] as const;
+const INFRA = ['carbon8', 'carbon8-infra-secrets'] as const;
 const AUTOSCALER = ['kube-system', 'carbon-autoscaler-config'] as const;
 
 const REDIS = 'vctest-redis-password-3c9d';
@@ -72,9 +72,9 @@ const RESTORE = {
 
 /** Every Secret the deploy writes, where it lives. */
 const SECRETS = [
-  ['vibecarbon', 'vibecarbon-app-secrets'],
-  ['vibecarbon', 'vibecarbon-infra-secrets'],
-  ['vibecarbon-observability', 'grafana-secrets'],
+  ['carbon8', 'carbon8-app-secrets'],
+  ['carbon8', 'carbon8-infra-secrets'],
+  ['carbon8-observability', 'grafana-secrets'],
   ['kube-system', 'carbon-autoscaler-config'],
 ] as const;
 
@@ -130,7 +130,7 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
     restore?: typeof RESTORE | null;
   } = {}) => {
     const env = { ...process.env, KUBECONFIG: kubeconfig };
-    await applyVibecarbonSecrets({
+    await applyCarbon8Secrets({
       kubeconfig,
       envLocal,
       walgRole: 'primary',
@@ -162,10 +162,10 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
   const patchMarker = (stringData: Record<string, string>) =>
     kube([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'patch',
       'secret',
-      'vibecarbon-infra-secrets',
+      'carbon8-infra-secrets',
       '--type=merge',
       '-p',
       JSON.stringify({ stringData }),
@@ -230,7 +230,7 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
   it(
     "a first deploy's Secrets carry no last-applied annotation and hold no value as text",
     async () => {
-      for (const ns of ['vibecarbon', 'vibecarbon-observability']) {
+      for (const ns of ['carbon8', 'carbon8-observability']) {
         kube(['create', 'namespace', ns]);
       }
 
@@ -240,11 +240,11 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
         const secret = read(namespace, name);
         expect(secret.annotations, `${namespace}/${name}`).not.toHaveProperty(LAST_APPLIED);
         expect(secret.text, `${namespace}/${name}`).not.toContain(NEW);
-        expect(secret.managers, `${namespace}/${name}`).toEqual(['vibecarbon-cli:Apply']);
+        expect(secret.managers, `${namespace}/${name}`).toEqual(['carbon8-cli:Apply']);
       }
-      expect(read('vibecarbon', 'vibecarbon-app-secrets').data.BETTER_AUTH_SECRET).toBe(NEW);
-      expect(read('vibecarbon', 'vibecarbon-infra-secrets').data.DB_PASSWORD).toBe(NEW);
-      expect(read('vibecarbon-observability', 'grafana-secrets').data.ADMIN_PASSWORD).toBe(NEW);
+      expect(read('carbon8', 'carbon8-app-secrets').data.BETTER_AUTH_SECRET).toBe(NEW);
+      expect(read('carbon8', 'carbon8-infra-secrets').data.DB_PASSWORD).toBe(NEW);
+      expect(read('carbon8-observability', 'grafana-secrets').data.ADMIN_PASSWORD).toBe(NEW);
       expect(read('kube-system', 'carbon-autoscaler-config').data.token).toBe(NEW);
     },
     LONG,
@@ -269,9 +269,9 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
     'the apiserver removes a data key the CLI stops applying, and never a stringData one',
     () => {
       applyAsCli(secretManifest('vctest-as-data', { A: 'a', B: 'b' }));
-      expect(read('vibecarbon', 'vctest-as-data').data).toEqual({ A: 'a', B: 'b' });
+      expect(read('carbon8', 'vctest-as-data').data).toEqual({ A: 'a', B: 'b' });
       applyAsCli(secretManifest('vctest-as-data', { A: 'a' }));
-      expect(read('vibecarbon', 'vctest-as-data').data).toEqual({ A: 'a' });
+      expect(read('carbon8', 'vctest-as-data').data).toEqual({ A: 'a' });
 
       // The same two applies with the values under stringData, as the CLI
       // wrote them before: the apiserver folds them into data and keeps no
@@ -280,12 +280,12 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
         [
           'apiVersion: v1',
           'kind: Secret',
-          'metadata: {name: vctest-as-string-data, namespace: vibecarbon}',
+          'metadata: {name: vctest-as-string-data, namespace: carbon8}',
           `stringData: ${JSON.stringify(values)}`,
         ].join('\n');
       applyAsCli(asStringData({ A: 'a', B: 'b' }));
       applyAsCli(asStringData({ A: 'a' }));
-      expect(read('vibecarbon', 'vctest-as-string-data').data).toEqual({ A: 'a', B: 'b' });
+      expect(read('carbon8', 'vctest-as-string-data').data).toEqual({ A: 'a', B: 'b' });
     },
     LONG,
   );
@@ -302,7 +302,7 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
         NUMBER_LOOKING: '\u04cd4',
       };
       applyAsCli(secretManifest('vctest-values', values));
-      expect(read('vibecarbon', 'vctest-values').data).toEqual(values);
+      expect(read('carbon8', 'vctest-values').data).toEqual(values);
     },
     LONG,
   );
@@ -323,7 +323,7 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
       expect(read(...AUTOSCALER).data.VCTEST_PROJECT_ID).toBe('p-1');
       const withIt = await versions();
 
-      // What `vibecarbon remove redis` leaves in .env: the flag false, the
+      // What `carbon8 remove redis` leaves in .env: the flag false, the
       // password still there. And a provider that reads no extra env. The
       // app loses REDIS_URL; the infra Secret keeps REDIS_PASSWORD, which the
       // redis Deployment this deploy does not delete still requires.
@@ -353,7 +353,7 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
       await deploy({ envLocal: cleared });
       expect(await versions()).toBe(`${appAfter},${infraAfter}`);
       for (const secret of [APP, INFRA, AUTOSCALER]) {
-        expect(read(...secret).managers, secret[1]).toEqual(['vibecarbon-cli:Apply']);
+        expect(read(...secret).managers, secret[1]).toEqual(['carbon8-cli:Apply']);
       }
     },
     LONG,
@@ -362,14 +362,14 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
   it(
     "a key another writer patched in survives the deploy's apply, set and cleared",
     async () => {
-      // `vibecarbon restore` sets the marker with a patch of its own.
+      // `carbon8 restore` sets the marker with a patch of its own.
       const marker = restoreMarkerStringData({ ...RESTORE, origin: 'restore' });
       patchMarker(marker);
       await deploy();
       const set = read(...INFRA);
       expect(set.data).toMatchObject(marker);
       expect(set.data.DB_PASSWORD).toBe(NEW);
-      expect(set.managers).toEqual(['kubectl-patch:Update', 'vibecarbon-cli:Apply']);
+      expect(set.managers).toEqual(['kubectl-patch:Update', 'carbon8-cli:Apply']);
 
       // Its clear writes every key empty; a deploy after that changes nothing.
       const empty = restoreMarkerStringData(null);

@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { releaseMovedStack } from '../../../src/lib/compose-project-name.js';
-import { findOrphanStacks, listVibecarbonStacks } from '../../../src/lib/local-stacks.js';
+import { findOrphanStacks, listCarbon8Stacks } from '../../../src/lib/local-stacks.js';
 
-// Proves the assumptions behind `vibecarbon up` pinning COMPOSE_PROJECT_NAME:
+// Proves the assumptions behind `carbon8 up` pinning COMPOSE_PROJECT_NAME:
 // with the name pinned in .env, renaming the folder and running compose again
 // reuses the same volume, keeps the data, and the stack follows the new folder.
 const shouldRunDocker = process.env.DOCKER_INTEGRATION === 'true';
@@ -17,11 +17,11 @@ const COMPOSE = `services:
     image: alpine
     container_name: rkv-db
     command: sleep 3600
-    networks: [vibecarbon-network]
+    networks: [carbon8-network]
     volumes:
       - data:/data
 networks:
-  vibecarbon-network:
+  carbon8-network:
 volumes:
   data:
 `;
@@ -58,7 +58,7 @@ describeDocker('renaming a project folder keeps its local volume', () => {
 
     renameSync(a, b);
 
-    const orphans = findOrphanStacks(listVibecarbonStacks());
+    const orphans = findOrphanStacks(listCarbon8Stacks());
     expect(orphans).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ project: 'rkv', reason: 'folder-missing' }),
@@ -87,6 +87,6 @@ describeDocker('renaming a project folder keeps its local volume', () => {
       'rkv-db',
     ]).trim();
     expect(workingDir).toBe(b);
-    expect(findOrphanStacks(listVibecarbonStacks()).map((o) => o.project)).not.toContain('rkv');
+    expect(findOrphanStacks(listCarbon8Stacks()).map((o) => o.project)).not.toContain('rkv');
   });
 });

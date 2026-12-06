@@ -3,7 +3,7 @@
  * lists (what a push would upload) and refuses the command on any finding,
  * which catches a `git commit --no-verify` past the project's pre-commit hook.
  *
- * No bypass flag, by design: a false positive goes in .vibecarbonignore (a
+ * No bypass flag, by design: a false positive goes in .carbon8ignore (a
  * substring or `regex:<pat>`); a real one is rotated and removed from history.
  *
  * The rules live in ./secret-scan-rules.js, which the generated project's
@@ -26,14 +26,14 @@ import {
 export { SECRET_RULES, scanContent };
 
 /**
- * Load the allowlist from `.vibecarbonignore` at the given repo root.
+ * Load the allowlist from `.carbon8ignore` at the given repo root.
  * Returns an empty array if the file is missing.
  *
  * @param {string} cwd
  * @returns {string[]}
  */
 function loadAllowlist(cwd = process.cwd()) {
-  const path = join(cwd, '.vibecarbonignore');
+  const path = join(cwd, '.carbon8ignore');
   try {
     return parseAllowlist(readFileSync(path, 'utf-8'));
   } catch (err) {
@@ -63,14 +63,14 @@ const SKIP_DIRS = new Set([
   '.nyc_output',
   '.pulumi',
   '.terraform',
-  '.vibecarbon', // local CLI state — generated, not source
+  '.carbon8', // local CLI state: generated, not source
   '.venv',
   'venv',
   '__pycache__',
 ]);
 
 /**
- * Basenames that are universally gitignored across vibecarbon-generated
+ * Basenames that are universally gitignored across carbon8-generated
  * projects (and ~all node/12-factor apps): runtime secret holders that
  * are NEVER intended to be pushed. Only honored in the no-git fallback
  * walk — when we have a real git tree, we trust `git ls-files
@@ -78,7 +78,7 @@ const SKIP_DIRS = new Set([
  * .gitignore (and would correctly fire if the user ever made the mistake
  * of `git add .env`).
  *
- * Mirrors the .env stanza scaffolded by `vibecarbon create` into
+ * Mirrors the .env stanza scaffolded by `carbon8 create` into
  * carbon/_gitignore (shipped as .gitignore; npm drops the dotted name from
  * tarballs, see src/lib/template-paths.js): `.env`, `.env.local`,
  * `.env.*.local`, `!.env.example`.
@@ -182,7 +182,7 @@ export function scanTree(cwd, options = {}) {
       // Universal local-only env files: the project may have no
       // .gitignore (e.g. created with -no-git), but these files would
       // never reach a remote. Scanning them only produces guaranteed
-      // false positives that block legitimate `vibecarbon add`/`deploy`
+      // false positives that block legitimate `carbon8 add`/`deploy`
       // operations. The git-tracked path above (which we prefer when
       // available) still surfaces the genuine "user accidentally
       // committed .env" mistake.
@@ -240,7 +240,7 @@ function formatFindings(findings) {
     lines.push(`    → ${f.match}`);
   }
   lines.push('');
-  lines.push('If a finding is a false positive, add it to .vibecarbonignore at the repo root:');
+  lines.push('If a finding is a false positive, add it to .carbon8ignore at the repo root:');
   lines.push('  - one entry per line');
   lines.push('  - literal substring match, OR `regex:<pattern>` for a regex');
   lines.push('  - `#` comments are ignored');

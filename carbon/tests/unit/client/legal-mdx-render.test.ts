@@ -13,7 +13,7 @@ const LEGAL_DIR = join(__dirname, '../../../content/docs/legal');
 // Raw {{PLACEHOLDER}} tokens are live JSX expressions in MDX ({{X}} parses as
 // an object-shorthand expression referencing an undefined variable), so they
 // compile fine and then throw ReferenceError at render — the Legal route shows
-// the ErrorBoundary until `vibecarbon create` substitutes them. Template
+// the ErrorBoundary until `carbon8 create` substitutes them. Template
 // values must instead flow in as props from Legal.tsx ({props.projectName}).
 describe('legal MDX pages', () => {
   const files = readdirSync(LEGAL_DIR).filter((f) => f.endsWith('.mdx'));

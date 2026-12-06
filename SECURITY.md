@@ -1,6 +1,6 @@
 # Security Policy
 
-Vibecarbon provisions internet-facing infrastructure and a full authentication
+Carbon8 provisions internet-facing infrastructure and a full authentication
 stack, so we take security reports seriously and want to make them easy to file.
 
 ## Reporting a vulnerability
@@ -12,20 +12,20 @@ Use one of these private channels:
 - **GitHub private vulnerability reporting** (preferred): open the repository's
   **Security → Report a vulnerability** tab. This keeps the report private and
   threaded with the maintainers.
-- **Email:** `security@vibecarbon.com`
+- **Email:** `security@carbon8.dev`
 
 Please include:
 
-- The affected component: the `vibecarbon` CLI, or the generated `carbon`
+- The affected component: the `carbon8` CLI, or the generated `carbon`
   application template.
 - The deploy mode (`compose`, `k8s`, `k8s-ha`) and provider
   (Hetzner, DigitalOcean) if relevant.
-- The `vibecarbon` version (`vibecarbon -v`).
+- The `carbon8` version (`carbon8 -v`).
 - Steps to reproduce, and the impact you believe it has.
 
 ## What is in scope
 
-- The `vibecarbon` CLI (`src/`).
+- The `carbon8` CLI (`src/`).
 - The generated application template (`carbon/`) as it ships: default
   configuration, migrations, RLS policies, Docker Compose and Kubernetes
   manifests, and the cloud-init/firewall configuration the CLI applies.
@@ -43,5 +43,5 @@ Please include:
   updated on remediation.
 - We will credit reporters who want it once a fix ships.
 - Because deployments are self-hosted, remediation is delivered as a released
-  version plus, where needed, an upgrade path (`vibecarbon upgrade`); we will
+  version plus, where needed, an upgrade path (`carbon8 upgrade`); we will
   describe the operator action required in the advisory.

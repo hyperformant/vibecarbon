@@ -146,15 +146,13 @@ describe('runUp arms the stall watch on the provider alone', () => {
       resizeStall: {
         ...FAST,
         command: 'restore',
-        rerunCommand: 'vibecarbon deploy prod -mode k8s -restore latest -y',
+        rerunCommand: 'carbon8 deploy prod -mode k8s -restore latest -y',
       },
     }).catch((e: unknown) => e);
     const stall = err as InstanceType<typeof ResizeStallError>;
     expect(stall.message).toContain('so the deploy stopped here');
     expect(stall.hint).toContain('goes on with the restore.');
-    expect(stall.hint.endsWith('\n  vibecarbon deploy prod -mode k8s -restore latest -y')).toBe(
-      true,
-    );
+    expect(stall.hint.endsWith('\n  carbon8 deploy prod -mode k8s -restore latest -y')).toBe(true);
   });
 
   it('an up with no resize never builds the provider: its token is never touched', async () => {

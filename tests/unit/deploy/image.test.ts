@@ -43,7 +43,7 @@ describe('generateLocalImageTag', () => {
         isDirty: false,
         timestamp: '20260425143000',
       });
-      expect(tag).toBe(`vibecarbon-local/myproj:${gitSha}-20260425143000`);
+      expect(tag).toBe(`carbon8-local/myproj:${gitSha}-20260425143000`);
     },
   );
 
@@ -54,7 +54,7 @@ describe('generateLocalImageTag', () => {
       isDirty: true,
       timestamp: '20260425143000',
     });
-    expect(tag).toBe('vibecarbon-local/myproj:abc1234-dirty-20260425143000');
+    expect(tag).toBe('carbon8-local/myproj:abc1234-dirty-20260425143000');
   });
 
   it('preserves projectName with hyphens', () => {
@@ -64,7 +64,7 @@ describe('generateLocalImageTag', () => {
       isDirty: false,
       timestamp: '20260425143000',
     });
-    expect(tag).toBe('vibecarbon-local/my-project:abc1234-20260425143000');
+    expect(tag).toBe('carbon8-local/my-project:abc1234-20260425143000');
   });
 });
 
@@ -120,7 +120,7 @@ describe('buildLocalImage', () => {
     });
 
     expect(result).toEqual({
-      tag: 'vibecarbon-local/myproj:abc1234-20260425143000',
+      tag: 'carbon8-local/myproj:abc1234-20260425143000',
       gitSha: 'abc1234',
       isDirty: false,
     });
@@ -130,7 +130,7 @@ describe('buildLocalImage', () => {
       'build',
       '--platform=linux/amd64',
       '-t',
-      'vibecarbon-local/myproj:abc1234-20260425143000',
+      'carbon8-local/myproj:abc1234-20260425143000',
       '/p',
     ]);
   });
@@ -173,7 +173,7 @@ describe('buildLocalImage', () => {
     vi.mocked(execFileSync).mockReturnValueOnce('abc1234\n').mockReturnValueOnce('');
 
     const result = await buildLocalImage('/p', { projectName: 'myproj' });
-    expect(result.tag).toMatch(/^vibecarbon-local\/myproj:abc1234-\d{14}$/);
+    expect(result.tag).toMatch(/^carbon8-local\/myproj:abc1234-\d{14}$/);
   });
 
   it('throws when projectName is missing', async () => {
@@ -182,7 +182,7 @@ describe('buildLocalImage', () => {
     );
   });
 
-  // vibecarbon is x86-64 only (src/lib/deploy/platform.js). This build runs on
+  // carbon8 is x86-64 only (src/lib/deploy/platform.js). This build runs on
   // the OPERATOR's machine, so without the pin the image inherits the
   // operator's architecture — an Apple Silicon operator silently shipped arm64
   // to an amd64 server. Pin it here on every path, including --no-cache and
@@ -226,7 +226,7 @@ describe('buildLocalImage', () => {
     }).catch((e) => e);
     expect(vi.mocked(runCommandAsync).mock.calls[0][1]).toEqual({ silent: true });
     expect(err.message).toMatch(
-      /docker build failed for vibecarbon-local\/myproj:abc1234-20260425143000/,
+      /docker build failed for carbon8-local\/myproj:abc1234-20260425143000/,
     );
     expect(err.message).toMatch(/linux\/amd64/);
     expect(err.message).toContain('failed to solve');
@@ -240,7 +240,7 @@ describe('buildLocalImage', () => {
       timestamp: '20260425143000',
       quiet: true,
     });
-    expect(result.tag).toBe('vibecarbon-local/myproj:abc1234-20260425143000');
+    expect(result.tag).toBe('carbon8-local/myproj:abc1234-20260425143000');
   });
 
   it('failure message explains the amd64 pin (arm64 hosts need emulation)', async () => {

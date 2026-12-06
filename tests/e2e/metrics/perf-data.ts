@@ -327,7 +327,7 @@ export function patchInlinePerfMarkers(readmePath: string, data: PerfData): stri
 
 // ---------------------------------------------------------------------------
 // Marketing component data sync — carbon/ is a separate project with no
-// workspace link to the root repo, so the vibecarbon.com component consumes
+// workspace link to the root repo, so the carbon8.dev component consumes
 // a byte-identical generated copy of the data file instead of importing it.
 // ---------------------------------------------------------------------------
 

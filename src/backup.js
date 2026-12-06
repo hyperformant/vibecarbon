@@ -1,12 +1,12 @@
 /**
- * Vibecarbon Backup Command
+ * Carbon8 Backup Command
  *
- * Interactive-by-default. Bare `vibecarbon backup` walks the operator
+ * Interactive-by-default. Bare `carbon8 backup` walks the operator
  * through env → action prompts; positional and flag seeds skip the
  * corresponding prompt. Off-TTY usage requires explicit flags up front
  * (the TTY guard names exactly which ones).
  *
- * Form rule: vibecarbon uses single-dash flags only — see
+ * Form rule: carbon8 uses single-dash flags only. See
  * memory:feedback_cli_single_dash_flags.
  */
 
@@ -71,11 +71,11 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon backup', description: 'prompts for env and action' },
-    { command: 'vibecarbon backup prod -l', description: 'list backups for prod' },
-    { command: 'vibecarbon backup prod', description: 'env seeded; prompts for action' },
+    { command: 'carbon8 backup', description: 'prompts for env and action' },
+    { command: 'carbon8 backup prod -l', description: 'list backups for prod' },
+    { command: 'carbon8 backup prod', description: 'env seeded; prompts for action' },
     {
-      command: 'vibecarbon backup prod -action create -y',
+      command: 'carbon8 backup prod -action create -y',
       description: 'scripted base backup (wal-g → object storage)',
     },
   ],
@@ -121,20 +121,20 @@ const JOB_DEADLINE_GRACE_S = 60;
  * @returns {string}
  */
 function jobPodDiagnostics(jobName, { describeTail, logTail, gone, exitCodes }) {
-  return `PODS=$(kubectl get pods -n vibecarbon -o name 2>/dev/null | grep "${jobName}" || true)
+  return `PODS=$(kubectl get pods -n carbon8 -o name 2>/dev/null | grep "${jobName}" || true)
 if [ -z "\${PODS}" ]; then
   echo "=== No pod matching ${jobName} found (${gone}) ==="
 else
   for pod in \${PODS}; do
     echo "=== \${pod}: container statuses (${exitCodes}) ==="
-    kubectl get \${pod} -n vibecarbon -o jsonpath='restartCount={.status.containerStatuses[*].restartCount}{"\\n"}lastTerminated={.status.containerStatuses[*].lastState.terminated}{"\\n"}currentState={.status.containerStatuses[*].state}{"\\n"}' 2>&1
+    kubectl get \${pod} -n carbon8 -o jsonpath='restartCount={.status.containerStatuses[*].restartCount}{"\\n"}lastTerminated={.status.containerStatuses[*].lastState.terminated}{"\\n"}currentState={.status.containerStatuses[*].state}{"\\n"}' 2>&1
     echo ""
     echo "=== \${pod}: kubectl describe ==="
-    kubectl describe \${pod} -n vibecarbon 2>&1 | tail -${describeTail}
+    kubectl describe \${pod} -n carbon8 2>&1 | tail -${describeTail}
     echo "=== \${pod}: current container logs ==="
-    kubectl logs \${pod} -n vibecarbon --tail=${logTail} 2>&1 || true
+    kubectl logs \${pod} -n carbon8 --tail=${logTail} 2>&1 || true
     echo "=== \${pod}: --previous logs (the crashed-container output) ==="
-    kubectl logs \${pod} -n vibecarbon --previous --tail=${logTail} 2>&1 || true
+    kubectl logs \${pod} -n carbon8 --previous --tail=${logTail} 2>&1 || true
   done
 fi`;
 }
@@ -145,7 +145,7 @@ DEADLINE=$(($(date +%s) + ${BACKUP_JOB_ACTIVE_DEADLINE_S + JOB_DEADLINE_GRACE_S}
 RESULT="timeout"
 INTERVAL=2
 while [ $(date +%s) -lt $DEADLINE ]; do
-  CONDS=$(kubectl get job ${jobName} -n vibecarbon -o jsonpath='{range .status.conditions[*]}{.type}={.status};{end}' 2>/dev/null || echo "")
+  CONDS=$(kubectl get job ${jobName} -n carbon8 -o jsonpath='{range .status.conditions[*]}{.type}={.status};{end}' 2>/dev/null || echo "")
   case "$CONDS" in
     *"Complete=True"*) RESULT="complete"; break ;;
     *"Failed=True"*) RESULT="failed"; break ;;
@@ -162,13 +162,13 @@ fi
 echo ""
 echo "=== INLINE FAILURE DIAGNOSTICS (captured before pod GC) ==="
 echo "=== Job status ==="
-kubectl get job ${jobName} -n vibecarbon -o yaml 2>&1 | grep -E "^  (active|conditions|failed|ready|succeeded|terminating)|^    " | head -30
+kubectl get job ${jobName} -n carbon8 -o yaml 2>&1 | grep -E "^  (active|conditions|failed|ready|succeeded|terminating)|^    " | head -30
 echo ""
 echo "=== All pods in namespace ==="
-kubectl get pods -n vibecarbon -o wide 2>&1
+kubectl get pods -n carbon8 -o wide 2>&1
 echo ""
 echo "=== Pod events (matching ${jobName} or backup-manual) ==="
-kubectl get events -n vibecarbon --field-selector involvedObject.kind=Pod --sort-by=.lastTimestamp 2>&1 | grep -E "${jobName}|backup-manual" | tail -30
+kubectl get events -n carbon8 --field-selector involvedObject.kind=Pod --sort-by=.lastTimestamp 2>&1 | grep -E "${jobName}|backup-manual" | tail -30
 echo ""
 ${jobPodDiagnostics(jobName, {
   describeTail: 60,
@@ -235,7 +235,7 @@ export async function triggerBackupJob(ip, sshKeyPath, opts = {}) {
   const jobName = `backup-manual-${timestamp}`;
 
   // Create a one-off Job from the CronJob template.
-  const createArgv = ['create', 'job', `--from=cronjob/backup`, jobName, '-n', 'vibecarbon'];
+  const createArgv = ['create', 'job', `--from=cronjob/backup`, jobName, '-n', 'carbon8'];
   if (lockWaitS === undefined) {
     await kubectlImpl(ip, sshKeyPath, createArgv);
   } else {
@@ -297,14 +297,14 @@ VC_BACKUP_JOB`,
         sshKeyPath,
         `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 echo "=== CronJob image ==="
-kubectl get cronjob backup -n vibecarbon -o jsonpath="{.spec.jobTemplate.spec.template.spec.containers[0].image}" 2>&1
+kubectl get cronjob backup -n carbon8 -o jsonpath="{.spec.jobTemplate.spec.template.spec.containers[0].image}" 2>&1
 echo ""
 echo "=== Job status ==="
-kubectl get job ${jobName} -n vibecarbon -o yaml 2>&1 | grep -E "^  (active|conditions|failed|ready|succeeded|terminating)|^    " | head -30
+kubectl get job ${jobName} -n carbon8 -o yaml 2>&1 | grep -E "^  (active|conditions|failed|ready|succeeded|terminating)|^    " | head -30
 echo "=== All pods in namespace (no label filter) ==="
-kubectl get pods -n vibecarbon -o wide 2>&1
+kubectl get pods -n carbon8 -o wide 2>&1
 echo "=== Pod events (last 30) ==="
-kubectl get events -n vibecarbon --field-selector involvedObject.kind=Pod --sort-by=.lastTimestamp 2>&1 | grep -E "${jobName}|backup-manual" | tail -30
+kubectl get events -n carbon8 --field-selector involvedObject.kind=Pod --sort-by=.lastTimestamp 2>&1 | grep -E "${jobName}|backup-manual" | tail -30
 # Find pods by NAME pattern (not label) — labels on freshly-failed Job pods
 # can return empty even when the pod exists; name pattern matches because
 # Job pods are deterministically named <jobName>-<5char>.
@@ -342,7 +342,7 @@ ${jobPodDiagnostics(jobName, {
   const logs = await kubectlImpl(
     ip,
     sshKeyPath,
-    ['logs', '-n', 'vibecarbon', '-l', `job-name=${jobName}`, '--tail=-1'],
+    ['logs', '-n', 'carbon8', '-l', `job-name=${jobName}`, '--tail=-1'],
     { silent: true, timeout: POD_EXEC_WRITE_MS },
   );
   return { ...parseBackupResult(logs), job: jobName };
@@ -356,7 +356,7 @@ export async function run(args) {
   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // backup` from a parent directory emits the canonical message.
   const projectConfig = assertInProjectDir();
 
@@ -446,9 +446,7 @@ export async function run(args) {
       p.log.info(`S3 storage: ${c.dim(s3Config.bucket)} (${s3Config.region})`);
     } else {
       p.log.warn('No S3 storage configured; backups cannot be persisted.');
-      p.log.info(
-        `Configure S3 during deployment or with: ${c.info(`vibecarbon deploy ${envName}`)}`,
-      );
+      p.log.info(`Configure S3 during deployment or with: ${c.info(`carbon8 deploy ${envName}`)}`);
       p.log.info('Without S3, backup data is lost when the Job pod terminates.');
     }
   }
@@ -493,7 +491,7 @@ async function runList({ envName, envConfig, projectName, yes }) {
     });
   } catch (err) {
     // More than one database lineage holds backups: the lineages are the
-    // listing (vibecarbon restore -lineage <id> -l shows one's backups).
+    // listing (carbon8 restore -lineage <id> -l shows one's backups).
     if (err instanceof AmbiguousLineageError) {
       p.log.info(err.message);
       // backup has no -lineage: name the restore listing of each one.
@@ -587,7 +585,7 @@ export async function runCreate({
     );
     process.exit(1);
   }
-  p.log.info(`List backups: ${c.info(`vibecarbon backup ${envName} -l`)}`);
+  p.log.info(`List backups: ${c.info(`carbon8 backup ${envName} -l`)}`);
 }
 
 // SPEC is exported for the arg-parser unit tests.

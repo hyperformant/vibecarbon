@@ -3,7 +3,7 @@
  *
  * - The db rollout waits long enough for the staged fetch of THIS backup:
  *   max(DB_STS_BOOT_TIMEOUT_S, ceil(sizeBytes / 20 MiB/s)) seconds.
- * - The marker keys on vibecarbon-infra-secrets are cleared only after the
+ * - The marker keys on carbon8-infra-secrets are cleared only after the
  *   pod is Ready, promoted and proven writable. Never in a `finally`: a
  *   cleared marker after a failed fetch made the next pod start boot whatever
  *   the failed restore left behind.
@@ -109,7 +109,7 @@ describe('runK8sRestore: the restore marker', () => {
     expect(Object.keys(data).sort()).toEqual([...RESTORE_MARKER_KEYS].sort());
     expect(data.RESTORE_BACKUP).toBe(BASE.name);
     expect(data.RESTORE_TARGET).toBe('latest');
-    // Each restore is its own attempt, and says it came from vibecarbon restore.
+    // Each restore is its own attempt, and says it came from carbon8 restore.
     expect(data.RESTORE_ATTEMPT).toMatch(/^[0-9a-f-]{36}$/);
     expect(data.RESTORE_ORIGIN).toBe('restore');
     expect(data.RESTORE_RECOVERY_CONF).toContain("recovery_target_timeline = 'current'");
@@ -149,7 +149,7 @@ describe('runK8sRestore: the restore marker', () => {
 
   it('a failed base push fails the restore once the app is back', async () => {
     const fail = new Error(
-      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now',
+      'promoted, but the first base backup on the new timeline failed: boom; run carbon8 backup prod now',
     );
     await expect(
       runK8sRestore(
@@ -211,9 +211,9 @@ describe('runK8sRestore: an unproven restore keeps the marker and .vc-prev (I4)'
     // One command per line, never chained with &&.
     expect(msg).not.toContain('&& kubectl');
     const lines = msg.split('\n').map((l) => l.trim());
-    expect(
-      lines.filter((l) => l.startsWith('kubectl -n vibecarbon')).length,
-    ).toBeGreaterThanOrEqual(4);
+    expect(lines.filter((l) => l.startsWith('kubectl -n carbon8')).length).toBeGreaterThanOrEqual(
+      4,
+    );
     expect(events).not.toContain('marker:clear');
     expect(events).not.toContain('retirePrev');
     expect(events).not.toContain('scaleUp');

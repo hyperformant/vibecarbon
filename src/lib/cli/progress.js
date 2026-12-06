@@ -31,14 +31,14 @@ let _active = null;
  *  - a CI signal is present (`CI`, `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`):
  *    clack itself prints per-frame under CI, and CI logs want plain lines.
  *  - `TERM=dumb` or `NO_COLOR`: the terminal has opted out of control codes.
- *  - `VIBECARBON_PLAIN` is set: explicit operator escape hatch for any terminal
+ *  - `CARBON8_PLAIN` is set: explicit operator escape hatch for any terminal
  *    (or output capture) that doesn't honor `\e[1G\e[J` cursor-erase.
  * @param {NodeJS.WriteStream} [out]
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function shouldAnimateSpinner(out = process.stdout, env = process.env) {
   if (out?.isTTY !== true) return false;
-  if (env.VIBECARBON_PLAIN) return false;
+  if (env.CARBON8_PLAIN) return false;
   if (env.NO_COLOR) return false;
   if (env.TERM === 'dumb') return false;
   if (env.CI || env.CONTINUOUS_INTEGRATION || env.GITHUB_ACTIONS) return false;

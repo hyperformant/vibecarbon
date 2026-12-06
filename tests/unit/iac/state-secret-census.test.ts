@@ -247,7 +247,7 @@ describe('secrets in Pulumi state (census)', () => {
           Buffer.from(b64, 'base64').toString('utf8'),
         );
         // Positive control: this is the shared compose cloud-init.
-        expect(userData, `${file}: ${server.name}`).toContain('/var/lib/vibecarbon/ready');
+        expect(userData, `${file}: ${server.name}`).toContain('/var/lib/carbon8/ready');
         expect(userData, `${file}: the provider token`).not.toContain(API_TOKEN);
       }
     },

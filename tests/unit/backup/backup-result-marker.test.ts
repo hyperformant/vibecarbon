@@ -153,8 +153,8 @@ function stubs(name: string, opts: Stub) {
     join(bin, 'wal-g'),
     `#!/bin/bash
 if [ "$1" = st ] && [ "$2" = cat ]; then
-  ${fence !== null ? `[ -e ${join(bin, 'fence-present')} ] || { echo "ERROR: object 'p/vibecarbon-fence.json' not found in storage" >&2; exit 1; }` : ''}
-  ${fence === null ? `echo "ERROR: object 'p/vibecarbon-fence.json' not found in storage" >&2; exit 1` : `printf '%s\\n' '${fence}'`}
+  ${fence !== null ? `[ -e ${join(bin, 'fence-present')} ] || { echo "ERROR: object 'p/carbon8-fence.json' not found in storage" >&2; exit 1; }` : ''}
+  ${fence === null ? `echo "ERROR: object 'p/carbon8-fence.json' not found in storage" >&2; exit 1` : `printf '%s\\n' '${fence}'`}
   exit 0
 fi
 echo "$*" >> ${log}
@@ -253,7 +253,7 @@ function runCompose(
   mkdirSync(join(dir, 'backup'), { recursive: true });
   writeFileSync(join(dir, 'backup/compose-backup.sh'), readFileSync(COMPOSE_BACKUP));
   writeVcCompose(dir);
-  if (retired) writeFileSync(join(dir, '.vibecarbon-retired'), '');
+  if (retired) writeFileSync(join(dir, '.carbon8-retired'), '');
   const r = spawnSync('bash', ['backup/compose-backup.sh'], {
     cwd: dir,
     encoding: 'utf-8',
@@ -498,7 +498,7 @@ describe('the backup CronJob prints the same markers', () => {
   });
 
   it('the retired refusal and a nameless push exit 1 with no marker', () => {
-    const r = runCron('retired', {}, { VIBECARBON_ROLE: 'retired' });
+    const r = runCron('retired', {}, { CARBON8_ROLE: 'retired' });
     expect(r.status).toBe(1);
     expect(markers(r.stdout)).toEqual([]);
     const n = runCron('no-name', { pushOutput: 'INFO: done' });
@@ -514,7 +514,7 @@ describe('the backup CronJob prints the same markers', () => {
 
 /**
  * wal-archive.sh drops a segment only under disk pressure, and appends it to
- * $PGDATA/vibecarbon-wal-gap. A pushed base covers every drop recorded before
+ * $PGDATA/carbon8-wal-gap. A pushed base covers every drop recorded before
  * it started, so those entries go; one recorded during the push stays.
  */
 describe('a pushed base clears the WAL gap record entries older than itself', () => {
@@ -523,10 +523,10 @@ describe('a pushed base clears the WAL gap record entries older than itself', ()
   const withGap = (name: string, lines: string[] | null) => {
     const pgdata = join(work, `gap-${name}`);
     mkdirSync(pgdata, { recursive: true });
-    if (lines) writeFileSync(join(pgdata, 'vibecarbon-wal-gap'), `${lines.join('\n')}\n`);
+    if (lines) writeFileSync(join(pgdata, 'carbon8-wal-gap'), `${lines.join('\n')}\n`);
     const read = () => {
       try {
-        return readFileSync(join(pgdata, 'vibecarbon-wal-gap'), 'utf-8');
+        return readFileSync(join(pgdata, 'carbon8-wal-gap'), 'utf-8');
       } catch {
         return null;
       }
@@ -566,20 +566,20 @@ describe('a pushed base clears the WAL gap record entries older than itself', ()
     mkdirSync(pgdata, { recursive: true });
     const victim = join(work, `victim-${t.replace(/\W/g, '')}`);
     writeFileSync(victim, 'precious\n');
-    symlinkSync(victim, join(pgdata, 'vibecarbon-wal-gap'));
+    symlinkSync(victim, join(pgdata, 'carbon8-wal-gap'));
     const r = run(`gap-link-${t}`, {}, { PGDATA: pgdata });
     expect(r.status, r.stderr).toBe(0);
     expect(markers(r.stdout)).toEqual([`BACKUP_RESULT=pushed:${NAME}`]);
     expect(r.stderr).toMatch(/refusing the WAL gap record [^\n]*: it is a symlink/);
     expect(readFileSync(victim, 'utf-8')).toBe('precious\n');
-    expect(lstatSync(join(pgdata, 'vibecarbon-wal-gap')).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(pgdata, 'carbon8-wal-gap')).isSymbolicLink()).toBe(true);
   });
 
   it('both copies run the maintenance as postgres, with no root chown', () => {
     for (const f of [COMPOSE_BACKUP, CRONJOB]) {
       const text = readFileSync(f, 'utf-8');
       expect(text, f).toMatch(/gosu postgres sh -c "/);
-      expect(text, f).not.toMatch(/chown[^\n]*vibecarbon-wal-gap|chown postgres:postgres "\$gap"/);
+      expect(text, f).not.toMatch(/chown[^\n]*carbon8-wal-gap|chown postgres:postgres "\$gap"/);
     }
   });
 
@@ -719,9 +719,9 @@ describe('retention deletes by time, inside the current lineage', () => {
       );
       expect(b.status).toBe(1);
       expect(b.stderr).toMatch(
-        /BACKUP_RETENTION_DAYS from ConfigMap vibecarbon-backup-settings is missing or not a positive whole number/,
+        /BACKUP_RETENTION_DAYS from ConfigMap carbon8-backup-settings is missing or not a positive whole number/,
       );
-      expect(b.stderr).toContain('vibecarbon deploy');
+      expect(b.stderr).toContain('carbon8 deploy');
       expect(b.walg).toBe('');
     },
   );
@@ -739,7 +739,7 @@ describe('retention deletes by time, inside the current lineage', () => {
       expect(r.status).toBe(3);
       expect(markers(r.stdout)).toEqual([`BACKUP_RESULT=pushed:${NAME}`]);
       expect(r.stderr).toContain('retention failed before pushing');
-      expect(r.stderr).toContain('fence (vibecarbon-fence.json) changed or vanished');
+      expect(r.stderr).toContain('fence (carbon8-fence.json) changed or vanished');
     }
   });
 

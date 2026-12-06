@@ -1,5 +1,5 @@
 /**
- * `vibecarbon status`'s held-IP rows (formatAddressLines). A Hetzner, Linode
+ * `carbon8 status`'s held-IP rows (formatAddressLines). A Hetzner, Linode
  * or Scaleway k8s cluster takes traffic at a floating IP, which the record
  * names; a DigitalOcean or Vultr cluster takes it at its master's own address
  * and records none.

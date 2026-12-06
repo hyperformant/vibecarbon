@@ -19,7 +19,7 @@ describe('assertDockerRunning', () => {
   });
 });
 
-describe('assertComposeFloor: vibecarbon up checks the local Compose first', () => {
+describe('assertComposeFloor: carbon8 up checks the local Compose first', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const silence = () => ({
@@ -35,7 +35,7 @@ describe('assertComposeFloor: vibecarbon up checks the local Compose first', () 
     const text = String(error.mock.calls[0][0]);
     expect(text).toContain('Docker Compose 2.24.3 is too old');
     expect(text).toContain('2.24.4 or newer');
-    expect(text).toContain('vibecarbon up');
+    expect(text).toContain('carbon8 up');
   });
 
   it.each(['2.24.4', '5.6.1', 'v2.29.1-desktop.1'])('%s passes', (version) => {

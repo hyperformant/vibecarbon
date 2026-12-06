@@ -2,7 +2,7 @@
  * verify-failover DNS-propagation gate.
  *
  * Live RCA (overnight matrix run 2, 2026-07-09): after the failover
- * readiness-gate apikey fix, `vibecarbon failover` completed in 71.6s —
+ * readiness-gate apikey fix, `carbon8 failover` completed in 71.6s —
  * fast enough that verify-failover's checks resolved the domain BEFORE the
  * A-record flip propagated to the pinned resolvers (1.1.1.1/8.8.8.8). The
  * checks hit the OLD scaled-down primary (gateway 502 upstream, "missing"

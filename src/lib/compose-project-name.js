@@ -1,5 +1,5 @@
 /**
- * Decide the local docker compose project name for `vibecarbon up`.
+ * Decide the local docker compose project name for `carbon8 up`.
  *
  * Compose derives the project name (and so the db volume name) from the folder
  * basename, so renaming a folder strands its stack and boots an empty

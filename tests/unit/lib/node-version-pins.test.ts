@@ -47,7 +47,7 @@ const WORKFLOWS = [
   join('.github', 'workflows', 'scorecard.yml'),
   join('.github', 'workflows', 'test.yml'),
   join('.github', 'workflows', 'version-channel.yml'),
-  join('carbon', '.github', 'workflows', 'vibecarbon-build.yml'),
+  join('carbon', '.github', 'workflows', 'carbon8-build.yml'),
 ];
 
 /**
@@ -196,7 +196,7 @@ describe('.nvmrc is the single source of truth', () => {
 
   it('the template ships the same line to generated projects', () => {
     // carbon/.nvmrc lands at the generated project's root, where its
-    // vibecarbon-build.yml resolves `node-version-file: .nvmrc`.
+    // carbon8-build.yml resolves `node-version-file: .nvmrc`.
     expect(read('carbon', '.nvmrc')).toBe(read('.nvmrc'));
   });
 });
@@ -278,7 +278,7 @@ describe('workflows read .nvmrc instead of repeating a literal', () => {
     // the path is bare `.nvmrc` (NOT `carbon/.nvmrc`). Shipping and committing
     // the file is tested by ci-setup-nvmrc.test.ts and
     // ci-setup-workflow-push.test.ts.
-    const workflow = read('carbon', '.github', 'workflows', 'vibecarbon-build.yml');
+    const workflow = read('carbon', '.github', 'workflows', 'carbon8-build.yml');
     expect(workflow).toMatch(/node-version-file:\s*\.nvmrc/);
     expect(workflow).not.toMatch(/node-version-file:\s*carbon\//);
     // create.js ships the file the workflow reads; no other unit test covers it.

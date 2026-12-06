@@ -18,7 +18,7 @@ primary). That resize reboots the other end of the stream, and nothing read
 it afterwards. A standby that does not stream then gets the verdict a deploy
 gives under `-allow-degraded`: `markStandbyUnproven` records replication
 degraded and drops `ha.systemIdentifier` (failover refuses the standby), a
-warning and the outro say to resync with `vibecarbon deploy`, and the scale
+warning and the outro say to resync with `carbon8 deploy`, and the scale
 exits 0. compose-ha already proved it: its standby is reseeded from the new
 primary only after the primary's last restart (`rejoinComposeStandby`, after
 the cutover's recreate), with the same degraded verdict, so it is unchanged.
@@ -49,7 +49,7 @@ refuses, and every scale path checks it first (`assertTypesInCatalog`: in
 `scaleCompose` for every compose target, in plain k8s, and in
 `settleStandbyScaleTypes` for both HA tiers, after the token read of the
 catalog). The refusal is `<type> is not in <provider>'s server catalog, so
-nothing was changed`, and the hint is `vibecarbon scale <env>` without
+nothing was changed`, and the hint is `carbon8 scale <env>` without
 `-type`, whose picker lists the types. A deploy `-server-type` gets the same
 refusal, naming the provider's pricing page. No live catalog checks nothing,
 as before.

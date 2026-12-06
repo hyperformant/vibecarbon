@@ -35,7 +35,7 @@ const packageName = (imageRef: string) => imageRef.split('/').pop() as string;
  *
  * DELIBERATELY ABSENT: carbon/Dockerfile. It builds the GENERATED project's
  * app image, which is published to the customer's own
- * ghcr namespace by carbon/.github/workflows/vibecarbon-build.yml. Stamping our
+ * ghcr namespace by carbon/.github/workflows/carbon8-build.yml. Stamping our
  * repo URL and our license onto a customer's image would be wrong on both
  * counts, and their package page is theirs to describe.
  */

@@ -100,7 +100,7 @@ export const testConfig = {
     // such a scenario's numbers never reach docs/perf-data.json or the deploy
     // budgets (tests/e2e/utils/feature-set.js).
     features: [] as readonly string[],
-    adminEmail: 'test@vibecarbon.dev',
+    adminEmail: 'test@carbon8.dev',
     adminPassword: 'TestPassword123!',
     // The region is resolved at preflight from `capacityPreferences`
     // (tests/e2e/utils/region-resolver.ts): the first listed region where the

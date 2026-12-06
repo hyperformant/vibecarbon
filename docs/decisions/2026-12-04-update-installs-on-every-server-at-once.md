@@ -1,6 +1,6 @@
 # 2026-12-04: `update` installs on every server at once (#748)
 
-**What:** `vibecarbon update` runs in two parts (`executeUpdatePlan` in
+**What:** `carbon8 update` runs in two parts (`executeUpdatePlan` in
 `src/lib/update/execute.js`). The host reporter and Ubuntu's security updates
 install on every server of the environment at the same time. Then, one server
 at a time in the plan's order, come the parts that take a server out of

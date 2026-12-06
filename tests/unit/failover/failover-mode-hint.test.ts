@@ -1,5 +1,5 @@
 /**
- * The hint a single-server environment gets from `vibecarbon failover`: how to
+ * The hint a single-server environment gets from `carbon8 failover`: how to
  * get one-command failover. It names only offered tiers (compose-ha is not
  * offered, OFFERED_TIERS), and it says "a new environment" because the saved
  * mode wins over `-mode` on a redeploy (resolveDeployMode).
@@ -30,7 +30,7 @@ describe('logFailoverModeHint', () => {
     (provider) => {
       const lines = hintFor(provider);
       expect(lines.join('\n')).toContain('deploy a new environment in k8s-ha mode');
-      expect(lines).toContain('  vibecarbon deploy <new-env> -mode k8s-ha');
+      expect(lines).toContain('  carbon8 deploy <new-env> -mode k8s-ha');
     },
   );
 

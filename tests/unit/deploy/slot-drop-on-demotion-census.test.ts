@@ -408,7 +408,7 @@ const STANDBY_WRITES: Record<string, StandbyWrite> = {
     calls: 1,
     why: `compose deploy role write, each server's role (compose-ha's standby): ${DEPLOY_GUARANTEE}`,
   },
-  'src/lib/deploy/k8s/k3s.js:applyVibecarbonSecrets': {
+  'src/lib/deploy/k8s/k3s.js:applyCarbon8Secrets': {
     calls: 1,
     why: `k8s deploy intent, applied before the db pod exists: ${DEPLOY_GUARANTEE}`,
   },

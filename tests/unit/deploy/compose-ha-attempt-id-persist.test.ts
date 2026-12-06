@@ -3,7 +3,7 @@
  * add-on job runs with, and the image set it runs.
  *
  * The add-on job stamps its status file with the attempt id it was started
- * with (VC_ATTEMPT_ID), and readers (`vibecarbon status`, the e2e add-on
+ * with (VC_ATTEMPT_ID), and readers (`carbon8 status`, the e2e add-on
  * check) trust the file only when it names the env's lastAttemptId. The
  * orchestrator's skeleton save writes this attempt's id; compose-ha's own
  * saves then rebuilt the env from the record as it stood BEFORE the deploy and

@@ -1,7 +1,7 @@
 /**
  * Every workload that talks to the Kubernetes API needs egress to it.
  *
- * Bug: Prometheus (vibecarbon-observability) runs kubernetes_sd_configs and
+ * Bug: Prometheus (carbon8-observability) runs kubernetes_sd_configs and
  * holds a ClusterRoleBinding, but its NetworkPolicy granted no egress to the
  * API server. Service discovery failed silently and the k8s dashboards stayed
  * empty. A pod whose ServiceAccount is the subject of a RoleBinding or
@@ -29,7 +29,7 @@ const UNRESTRICTED_API_CLIENTS: Record<string, string> = {
   // the cloud provider's API (whose address the provider owns).
   'kube-system/cluster-autoscaler': 'kube-system has no NetworkPolicy; it calls the cloud API',
 };
-const DEFAULT_NAMESPACE = 'vibecarbon';
+const DEFAULT_NAMESPACE = 'carbon8';
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
 type Doc = any;

@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * `vibecarbon ?` / `vibecarbon next`, the interactive loop.
+ * `carbon8 ?` / `carbon8 next`, the interactive loop.
  *
  * src/next.js is the only file in the feature that prints, prompts and maps
  * a child's exit code; everything it decides with lives in the pure
@@ -153,7 +153,7 @@ describe('up step', () => {
     await expect(run([])).resolves.toBeUndefined();
     expect(launchCli).not.toHaveBeenCalled();
     expect(process.exit).not.toHaveBeenCalled();
-    expect(clack.outro).toHaveBeenCalledWith("When you're ready: vibecarbon up");
+    expect(clack.outro).toHaveBeenCalledWith("When you're ready: carbon8 up");
   });
 
   it('cancelling the confirm exits 130', async () => {
@@ -190,9 +190,9 @@ describe('without a terminal', () => {
     expect(clack.confirm).not.toHaveBeenCalled();
     expect(clack.select).not.toHaveBeenCalled();
     expect(launchCli).not.toHaveBeenCalled();
-    expect(noteText(clack.note.mock.calls[0])).toContain('vibecarbon up');
+    expect(noteText(clack.note.mock.calls[0])).toContain('carbon8 up');
     expect(clack.outro).toHaveBeenCalledWith(
-      'Run vibecarbon ? in a terminal to do this interactively.',
+      'Run carbon8 ? in a terminal to do this interactively.',
     );
   });
 
@@ -202,7 +202,7 @@ describe('without a terminal', () => {
 
     await expect(run([])).resolves.toBeUndefined();
     expect(clack.select).not.toHaveBeenCalled();
-    expect(noteText(clack.note.mock.calls[0])).toContain('vibecarbon scale prod');
+    expect(noteText(clack.note.mock.calls[0])).toContain('carbon8 scale prod');
   });
 });
 
@@ -218,7 +218,7 @@ describe('below the project root', () => {
     expect(launchCli).not.toHaveBeenCalled();
     expect(clack.confirm).not.toHaveBeenCalled();
     const notes = clack.note.mock.calls.map((call) => noteText(call));
-    expect(notes[0]).toContain('vibecarbon up');
+    expect(notes[0]).toContain('carbon8 up');
     expect(notes[1]).toContain(`cd ${cwd}`);
   });
 
@@ -228,7 +228,7 @@ describe('below the project root', () => {
     await expect(run([])).resolves.toBeUndefined();
     expect(clack.select).not.toHaveBeenCalled();
     expect(launchCli).not.toHaveBeenCalled();
-    expect(noteText(clack.note.mock.calls[0])).toContain('vibecarbon scale prod');
+    expect(noteText(clack.note.mock.calls[0])).toContain('carbon8 scale prod');
   });
 });
 
@@ -258,7 +258,7 @@ describe('create step', () => {
 
     await expect(run([])).resolves.toBeUndefined();
     expect(launchCli).not.toHaveBeenCalled();
-    expect(clack.outro).toHaveBeenCalledWith("When you're ready: vibecarbon create <project-name>");
+    expect(clack.outro).toHaveBeenCalledWith("When you're ready: carbon8 create <project-name>");
   });
 });
 
@@ -288,7 +288,7 @@ describe('configure step', () => {
     selectAction.mockResolvedValue('nothing');
 
     await expect(run([])).resolves.toBeUndefined();
-    expect(clack.outro).toHaveBeenCalledWith("When you're ready: vibecarbon configure");
+    expect(clack.outro).toHaveBeenCalledWith("When you're ready: carbon8 configure");
   });
 });
 
@@ -345,7 +345,7 @@ describe('deployed menu', () => {
 
     await expect(run([])).resolves.toBeUndefined();
     expect(launchCli).not.toHaveBeenCalled();
-    expect(clack.outro).toHaveBeenCalledWith("When you're ready: vibecarbon status");
+    expect(clack.outro).toHaveBeenCalledWith("When you're ready: carbon8 status");
   });
 
   it('asks for a name when the action needs one', async () => {
@@ -355,7 +355,7 @@ describe('deployed menu', () => {
     clack.confirm.mockResolvedValue(false);
 
     await expect(run([])).resolves.toBeUndefined();
-    expect(clack.outro).toHaveBeenCalledWith("When you're ready: vibecarbon deploy staging");
+    expect(clack.outro).toHaveBeenCalledWith("When you're ready: carbon8 deploy staging");
   });
 
   it('choosing nothing says goodbye without launching', async () => {
@@ -380,7 +380,7 @@ describe('-h', () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       await expect(run(['-h'])).resolves.toBeUndefined();
-      expect(stripVTControlCharacters(String(write.mock.calls[0][0]))).toContain('vibecarbon next');
+      expect(stripVTControlCharacters(String(write.mock.calls[0][0]))).toContain('carbon8 next');
     } finally {
       write.mockRestore();
     }

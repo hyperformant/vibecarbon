@@ -1,12 +1,12 @@
 /**
- * Cached `vibecarbon create` output, cloned per test.
+ * Cached `carbon8 create` output, cloned per test.
  *
  * Synthetic fixtures don't match what users actually have. Every test
- * in tests/integration/cli/ runs against a real `vibecarbon create`
+ * in tests/integration/cli/ runs against a real `carbon8 create`
  * tree — same ~200 files, same template overrides, same package.json
  * scripts that real users hit.
  *
- * To keep cost reasonable: `vibecarbon create` runs ONCE per process
+ * To keep cost reasonable: `carbon8 create` runs ONCE per process
  * (~10s), the resulting project is cached, and each test gets a fresh
  * clone via `cp -a` (~50ms). Tests can then mutate the clone freely
  * without affecting other tests.
@@ -38,7 +38,7 @@ export interface RealProjectOptions {
    */
   envs?: string[];
   /**
-   * If true, pre-populates .vibecarbon/<env>.json as if a deploy
+   * If true, pre-populates .carbon8/<env>.json as if a deploy
    * already succeeded. Needed for destroy / scale / failover / backup
    * tests.
    */
@@ -51,7 +51,7 @@ export interface RealProjectOptions {
 let cachedProjectPath: string | null = null;
 
 /**
- * Run `vibecarbon create` once per process. Subsequent calls return the
+ * Run `carbon8 create` once per process. Subsequent calls return the
  * same path. Synchronous since execFileSync blocks anyway.
  */
 function ensureCached(): string {
@@ -116,7 +116,7 @@ export function realProject(opts: RealProjectOptions = {}): string {
 
   if (opts.withDeployedState) {
     const envs = opts.envs ?? ['prod'];
-    const stateDir = join(clonePath, '.vibecarbon');
+    const stateDir = join(clonePath, '.carbon8');
     execFileSync('mkdir', ['-p', stateDir]);
     for (const env of envs) {
       const state = {

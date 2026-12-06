@@ -241,7 +241,7 @@ describe('k8sDbRolloutWait: a remote db roll runs under the watch', () => {
     const { k8sDbRolloutStatusArgv } = await import('../../../src/lib/deploy/replication.js');
     expect(k8sDbRolloutStatusArgv(300)).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'rollout',
       'status',
       'statefulset/db',
@@ -341,7 +341,7 @@ describe('db-rollout-wait census: no db roll waited on outside the watch', () =>
     // Source text under test: the `$` + `{` split keeps the placeholder literal.
     const stringForm =
       'function a() { run(`kubectl rollout status statefulset/$' +
-      '{DB_STATEFULSET} -n vibecarbon`); }';
+      '{DB_STATEFULSET} -n carbon8`); }';
     const argvForm = `async function b() {
       await sshKubectl(ip, key, [
         "rollout",
@@ -577,7 +577,7 @@ describe('watchDbAttach: a refusal the provider declares permanent stops the wai
     expect(msg).toMatch(/run the command that failed again/);
     expect(msg).toContain('Nothing was retried or replaced.');
     // No invented command, no em or en dash.
-    expect(msg).not.toMatch(/`|vibecarbon |kubectl /);
+    expect(msg).not.toMatch(/`|carbon8 |kubectl /);
     expect(msg).not.toMatch(/[–—]/);
   });
 

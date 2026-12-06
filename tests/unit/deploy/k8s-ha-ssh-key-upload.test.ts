@@ -24,7 +24,7 @@ describe('haK8sUploadSshKey', () => {
     vi.restoreAllMocks();
   });
 
-  it('resolves the shared key by content across pagination, never by vibecarbon-name fallback', async () => {
+  it('resolves the shared key by content across pagination, never by carbon8-name fallback', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const u = String(url);
       const method = init?.method ?? 'GET';
@@ -33,7 +33,7 @@ describe('haK8sUploadSshKey', () => {
         if (page === '1') {
           return jsonResponse({
             ssh_keys: [
-              { id: 111, name: 'vibecarbon-old-e2e', public_key: 'ssh-ed25519 OTHERBYTES x' },
+              { id: 111, name: 'carbon8-old-e2e', public_key: 'ssh-ed25519 OTHERBYTES x' },
             ],
             meta: { pagination: { next_page: 2 } },
           });

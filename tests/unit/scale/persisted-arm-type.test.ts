@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Arch audit 2026-10-15 (F2, F4): `scale` must refuse an ARM server type
-// whether it arrives as `-type` or is reused from .vibecarbon.json with no
+// whether it arrives as `-type` or is reused from .carbon8.json with no
 // flag (k8s converge re-feed and the CA worker-pool re-patch), with the same
 // guard message either way. Everything past the guard is mocked away: the run
 // must stop at process.exit(1) before any provider or Pulumi work.
@@ -76,7 +76,7 @@ function project(env: Record<string, unknown>) {
 }
 
 describe('scale refuses ARM server types', () => {
-  it('k8s with no -type refuses an ARM type persisted in .vibecarbon.json', async () => {
+  it('k8s with no -type refuses an ARM type persisted in .carbon8.json', async () => {
     projectConfig = project({
       provider: 'hetzner',
       deployMode: 'kubernetes',
@@ -86,7 +86,7 @@ describe('scale refuses ARM server types', () => {
     });
     await expect(run(['prod', '-y'])).rejects.toThrow(ExitError);
     expect(errors.join('\n')).toContain(
-      ".vibecarbon/state.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
+      ".carbon8/state.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
     );
     expect(convergeClusterInfra).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe('scale refuses ARM server types', () => {
       serverType: 'cax11',
     });
     await expect(run(['prod', '-y'])).rejects.toThrow(ExitError);
-    expect(errors.join('\n')).toContain(".vibecarbon/state.json serverType: 'cax11' is an ARM");
+    expect(errors.join('\n')).toContain(".carbon8/state.json serverType: 'cax11' is an ARM");
   });
 
   it('the persisted refusal reads the same as the -type refusal', async () => {
@@ -152,7 +152,7 @@ describe('scale refuses ARM server types', () => {
     // subset, so every persisted role is checked up front.
     await expect(run(['prod', '-type', 'cpx32'])).rejects.toThrow(ExitError);
     expect(errors.join('\n')).toContain(
-      ".vibecarbon/state.json dbServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
+      ".carbon8/state.json dbServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
     );
     expect(prompted.calls).toEqual([]);
     expect(convergeClusterInfra).not.toHaveBeenCalled();

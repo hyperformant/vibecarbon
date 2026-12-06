@@ -9,7 +9,7 @@
  * The sync is recorded before the old server is deleted, as
  * `envConfig.pendingServerState = [{ stack, serverId, serverType, ip }]`, and
  * cleared once state names the replacement. So a sync that fails, or a scale
- * killed between the delete and the sync, leaves a record, and `vibecarbon
+ * killed between the delete and the sync, leaves a record, and `carbon8
  * deploy` repairs state from it before any Pulumi `up` (and refuses when the
  * repair fails): a deploy never refreshes a deleted server away and builds a
  * second one.
@@ -76,7 +76,7 @@ export function recordPendingServerState(environment, entry) {
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[environment];
     if (!envConfig) {
-      throw new Error(`server state: environment ${environment} is not in .vibecarbon/state.json`);
+      throw new Error(`server state: environment ${environment} is not in .carbon8/state.json`);
     }
     const prior = (envConfig.pendingServerState ?? []).find((e) => e.stack === entry.stack);
     const orphans = [
@@ -146,7 +146,7 @@ export function markPendingServerOldDeleted(environment, stack) {
 
 /** The one recovery line for a stack that still names a replaced server. */
 export function serverStateRecovery(environment) {
-  return `run \`vibecarbon deploy ${environment}\` first, which points Pulumi state at the new server before anything else`;
+  return `run \`carbon8 deploy ${environment}\` first, which points Pulumi state at the new server before anything else`;
 }
 
 /**

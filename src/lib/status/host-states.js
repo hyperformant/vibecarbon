@@ -1,5 +1,5 @@
 /**
- * Which servers need a restart to finish security updates, for `vibecarbon
+ * Which servers need a restart to finish security updates, for `carbon8
  * status`.
  *
  * k8s: the reporter publishes each node's state as an annotation, so this
@@ -126,7 +126,7 @@ export function hostStateRows(envName, hosts) {
     rows.push({
       label: 'Restart due',
       text: printable(
-        `${due.map((h) => h.name).join(', ')} ${due.length === 1 ? 'needs' : 'need'} a restart for ${pkg}${since ? ` (since ${utcDay(since)})` : ''}, run vibecarbon update ${envName} to install it`,
+        `${due.map((h) => h.name).join(', ')} ${due.length === 1 ? 'needs' : 'need'} a restart for ${pkg}${since ? ` (since ${utcDay(since)})` : ''}, run carbon8 update ${envName} to install it`,
       ),
     });
   }
@@ -135,7 +135,7 @@ export function hostStateRows(envName, hosts) {
     rows.push({
       label: 'Restart check',
       text: printable(
-        `${notInstalled.map((h) => h.name).join(', ')} not reporting yet, run vibecarbon update ${envName} once to set it up`,
+        `${notInstalled.map((h) => h.name).join(', ')} not reporting yet, run carbon8 update ${envName} once to set it up`,
       ),
     });
   }

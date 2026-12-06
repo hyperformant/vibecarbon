@@ -3,7 +3,7 @@ import { perfAsync, perfTimer } from '../../../src/lib/perf.js';
 
 describe('perf helper', () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
-  const originalEnv = process.env.VIBECARBON_PERF;
+  const originalEnv = process.env.CARBON8_PERF;
 
   beforeEach(() => {
     stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -11,13 +11,13 @@ describe('perf helper', () => {
 
   afterEach(() => {
     stderrSpy.mockRestore();
-    if (originalEnv === undefined) delete process.env.VIBECARBON_PERF;
-    else process.env.VIBECARBON_PERF = originalEnv;
+    if (originalEnv === undefined) delete process.env.CARBON8_PERF;
+    else process.env.CARBON8_PERF = originalEnv;
   });
 
-  // The module reads VIBECARBON_PERF at import time, so perfEnabled() reflects
+  // The module reads CARBON8_PERF at import time, so perfEnabled() reflects
   // the value when the test file was loaded. vitest.config.ts does NOT set
-  // VIBECARBON_PERF for unit tests, so perfEnabled() is false here — and
+  // CARBON8_PERF for unit tests, so perfEnabled() is false here — and
   // perfTimer / perfAsync correctly skip the stderr write.
 
   it('perfTimer.end returns a non-negative ms duration even when disabled', () => {
@@ -49,7 +49,7 @@ describe('perfAsync: work the caller stopped is (stopped), not (failed)', () => 
       return true;
     });
     vi.resetModules();
-    vi.stubEnv('VIBECARBON_PERF', '1');
+    vi.stubEnv('CARBON8_PERF', '1');
     try {
       const { perfAsync: timed } = await import('../../../src/lib/perf.js');
       const reap = new AbortController();
@@ -92,7 +92,7 @@ describe('perfRecord', () => {
       return true;
     });
     vi.resetModules();
-    vi.stubEnv('VIBECARBON_PERF', '1');
+    vi.stubEnv('CARBON8_PERF', '1');
     try {
       const { perfRecord } = await import('../../../src/lib/perf.js');
       perfRecord('update.master.install', 1234.6, 'node=master at=2026-12-04T05:00:00.000Z');

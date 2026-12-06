@@ -1,5 +1,5 @@
 /**
- * `vibecarbon scale -direct` builds the replacement's app image on the new
+ * `carbon8 scale -direct` builds the replacement's app image on the new
  * server, for an operator whose docker cannot build amd64 (Apple Silicon
  * without emulation), and the deploy's recorded build mode decides it when the
  * flag is absent (replacementImagePlan). The deploy records that mode

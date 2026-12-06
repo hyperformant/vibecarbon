@@ -182,8 +182,8 @@ describe('recordPulumiDestroyOutcome', () => {
 
   it("names the environment's rerun, with -purge exactly when the destroy had it", () => {
     for (const [args, command] of [
-      [{ purgeBackups: true }, '`vibecarbon destroy prod -purge`'],
-      [{}, '`vibecarbon destroy prod`'],
+      [{ purgeBackups: true }, '`carbon8 destroy prod -purge`'],
+      [{}, '`carbon8 destroy prod`'],
     ] as const) {
       const results = makeResults();
       recordPulumiDestroyOutcome({

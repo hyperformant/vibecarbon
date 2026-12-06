@@ -1,5 +1,5 @@
 /**
- * The oldest version of every tool vibecarbon runs on, in one table.
+ * The oldest version of every tool carbon8 runs on, in one table.
  *
  * Tools are not pinned (security fixes must arrive without a CLI release), so
  * an old tool meets a floor and an early, plain failure (Docker 27.5.1 and

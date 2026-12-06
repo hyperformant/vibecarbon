@@ -1,7 +1,7 @@
 # ghcr.io/hyperformant/postgres (official postgres Alpine + pg_cron + wal-g)
 
-vibecarbon's one database image. Every mode pulls it: compose and compose-ha
-servers, k8s and k8s-ha nodes, and local `vibecarbon up`. Nothing builds a db
+carbon8's one database image. Every mode pulls it: compose and compose-ha
+servers, k8s and k8s-ha nodes, and local `carbon8 up`. Nothing builds a db
 image on a server or a developer machine.
 
 What it adds to the official `postgres:<major>.<minor>-alpine<alpine>` image,
@@ -50,7 +50,7 @@ then the boundary is the container itself.
 
 Published for **linux/amd64 and linux/arm64**. Servers are amd64 only
 (`src/lib/deploy/platform.js`); the arm64 child exists solely so local
-`vibecarbon up` on an Apple Silicon machine runs Postgres natively, since local
+`carbon8 up` on an Apple Silicon machine runs Postgres natively, since local
 dev pulls this image like every other mode.
 
 Each arch is built **natively**, never under QEMU: the shared
@@ -91,7 +91,7 @@ pnpm db-image:build-local   # builds this directory, tags it DB_IMAGE:DB_IMAGE_T
 ```
 
 Compose's default `pull_policy: missing` then uses the local image without
-contacting the registry, so a generated project's `vibecarbon up` (and
+contacting the registry, so a generated project's `carbon8 up` (and
 `pnpm test:docker`) run against it. Nothing is pushed.
 
 The local image **shadows the registry image** under the same tag: once that
@@ -135,20 +135,20 @@ git log -1 --format=%H HEAD -- docker/postgres-walg docker/wal-g src/lib/images.
   ':(exclude)docker/postgres-walg/README.md' ':(exclude)docker/wal-g/README.md' | cut -c1-12
 ```
 
-Selecting it: nothing picks the dev channel by default. `VIBECARBON_DB_IMAGE`
+Selecting it: nothing picks the dev channel by default. `CARBON8_DB_IMAGE`
 (a full `repo:tag`) replaces the release pin in the one resolver every mode
 uses (`resolveDbImage` in `src/lib/images.js`): `create`, `upgrade`, every
-deploy bundle, k8s, and local `vibecarbon up` / `pnpm dev`. Each command
+deploy bundle, k8s, and local `carbon8 up` / `pnpm dev`. Each command
 warns `using dev db image <ref>; not for production` while it is set. Unset
 it and the next `upgrade` or deploy is back on the release pin.
 
 ```bash
-export VIBECARBON_DB_IMAGE=ghcr.io/hyperformant/postgres-dev:<DB_IMAGE_TAG>-<sha12>
-vibecarbon up                 # locally
-vibecarbon deploy staging     # on real infrastructure
+export CARBON8_DB_IMAGE=ghcr.io/hyperformant/postgres-dev:<DB_IMAGE_TAG>-<sha12>
+carbon8 up                 # locally
+carbon8 deploy staging     # on real infrastructure
 ```
 
-The real-infra e2e harness picks it for you: with `VIBECARBON_DB_IMAGE`
+The real-infra e2e harness picks it for you: with `CARBON8_DB_IMAGE`
 unset and the release tag not on ghcr, `pnpm test:e2e*` (and
 `scripts/iter-step.js`) look up the dev tag for HEAD and set the variable for
 the run, or stop at once if it is not published yet or the image inputs have
@@ -176,7 +176,7 @@ ghcr package here, so servers and the harness pull it without credentials.
    (it can bring a new pg_stat_statements version), existing databases keep
    the old extension version in their catalog: `CREATE EXTENSION IF NOT
    EXISTS` in the baseline never updates it. After the new image is running,
-   update each one, as `postgres` (`vibecarbon shell`, then
+   update each one, as `postgres` (`carbon8 shell`, then
    `psql -U postgres`):
    ```sql
    ALTER EXTENSION pg_cron UPDATE;

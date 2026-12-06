@@ -1,5 +1,5 @@
 /**
- * vibecarbon diagnose — section matrix with kubectl/hcloud stubs.
+ * carbon8 diagnose — section matrix with kubectl/hcloud stubs.
  */
 import { afterEach, beforeEach, describe, it } from 'vitest';
 import {
@@ -10,7 +10,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon diagnose', () => {
+describe('carbon8 diagnose', () => {
   let project: string;
   let stubs: ExecStubs;
   beforeEach(() => {

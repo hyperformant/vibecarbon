@@ -2,7 +2,7 @@
  * What the CLI shows or sends as an environment's mode is its tier
  * (`k8s-ha`), never the raw record (`kubernetes`, which k8s-ha shares with
  * k8s): telemetry's deploy_target (its endpoint takes only tier ids), scale's
- * Current Configuration, `vibecarbon next`'s Deployed line and configure's
+ * Current Configuration, `carbon8 next`'s Deployed line and configure's
  * compose line. A `deployMode` read written into a string, or handed on as
  * one, is the raw record; this census refuses it in src/, outside the tier
  * registry, where `?? envConfig.deployMode` after the tier shows a mode this

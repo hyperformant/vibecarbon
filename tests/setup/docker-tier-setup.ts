@@ -10,7 +10,7 @@ const build = (tag: string, context: string) =>
 /**
  * The Docker tier tests this checkout, so it never needs an image we have to
  * publish first. Our db image is built from docker/postgres-walg and handed to
- * every test and every `vibecarbon create` through the override a deploy already
+ * every test and every `carbon8 create` through the override a deploy already
  * honours. An operator who set the override keeps their choice.
  *
  * carbon/Dockerfile builds FROM the node runtime by name, so an unpublished

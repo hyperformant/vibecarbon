@@ -28,8 +28,8 @@ import {
  * illustrative ACME problems, not the run's cause (which was never captured).
  */
 
-const NS = 'vibecarbon';
-const ORDER = 'vibecarbon-tls-1-4255483814';
+const NS = 'carbon8';
+const ORDER = 'carbon8-tls-1-4255483814';
 const CHALLENGE = `${ORDER}-3698937788`;
 const DOMAIN = 'ci4-70da95.carbonstack.dev';
 const LE_REASON =
@@ -184,7 +184,7 @@ describe('logLinesNaming', () => {
   });
 
   it('returns nothing when no line names it, or no name is given', () => {
-    expect(logLinesNaming(LOG, ['vibecarbon-tls-9-1'])).toEqual([]);
+    expect(logLinesNaming(LOG, ['carbon8-tls-9-1'])).toEqual([]);
     expect(logLinesNaming(LOG, [])).toEqual([]);
     expect(logLinesNaming('', [ORDER])).toEqual([]);
   });

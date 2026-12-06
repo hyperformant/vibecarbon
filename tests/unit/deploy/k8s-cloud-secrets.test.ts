@@ -386,7 +386,7 @@ describe('docs/deploy-hetzner.md says where the token lives, in each mode', () =
     );
     for (const name of names) expect(flat).toContain(`\`${name}\``);
     expect(flat).toContain('On compose it stays on your machine, and the servers never hold it.');
-    expect(flat).toContain('except a master an earlier vibecarbon made');
+    expect(flat).toContain('except a master an earlier carbon8 made');
   });
 
   it('never says the servers never hold it without saying which mode', () => {
@@ -554,7 +554,7 @@ describe('applyCloudSecrets', () => {
         'apply',
         '--server-side',
         '--force-conflicts',
-        '--field-manager=vibecarbon-cli',
+        '--field-manager=carbon8-cli',
         '-f',
         '-',
       ]);
@@ -1025,7 +1025,7 @@ describe('applyCloudSecrets', () => {
               "deploy's record of the cluster names no master server, and the master node names " +
               'none either (the cloud controller sets that only once it has the token), so this ' +
               'deploy stopped before writing it into kube-system/hcloud, and left that Secret as ' +
-              'it was. Run `vibecarbon deploy prod -full`: it redoes every step, provisioning ' +
+              'it was. Run `carbon8 deploy prod -full`: it redoes every step, provisioning ' +
               'included, and provisioning records the id.',
           );
         }
@@ -1047,7 +1047,7 @@ describe('applyCloudSecrets', () => {
         expect((err as Error).message).toContain(
           'the master node names none either (the cloud controller sets that only once it has ' +
             'the token), so this deploy stopped before writing it into kube-system/hcloud, and ' +
-            'left that Secret as it was. Delete `.vibecarbon/deploy-state-prod-standby.json` in ' +
+            'left that Secret as it was. Delete `.carbon8/deploy-state-prod-standby.json` in ' +
             "your project (`-full` clears only prod's own record), then deploy prod again: it " +
             'redoes every step for prod-standby, provisioning included, and provisioning ' +
             'records the id.',

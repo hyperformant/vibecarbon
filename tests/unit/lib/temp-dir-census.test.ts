@@ -31,18 +31,18 @@ const TMPDIR_ALLOWED: Record<string, string> = {
  * other prefix is in STALE_SECRET_PREFIXES.
  */
 const NO_SECRET_PREFIXES: Record<string, string> = {
-  'vibecarbon-shell-': "the shell's rc file, which names the provider token only as <set>",
+  'carbon8-shell-': "the shell's rc file, which names the provider token only as <set>",
   'vc-bin-':
     "docker's ssh wrapper and its mux socket: no key material, and the socket closes 60 s after its last use",
-  'vibecarbon-k8s-':
+  'carbon8-k8s-':
     'rendered k8s manifests: bucket, endpoint and region; the Secrets go to kubectl on stdin',
-  'vibecarbon-cert-manager-': "cert-manager's kustomization",
+  'carbon8-cert-manager-': "cert-manager's kustomization",
   DELTA_DIR_PREFIX:
     "the app image's layers, under the private per-user root that sweepStaleDeltaDirs clears",
-  'vibecarbon-script-': 'runShellScript, which nothing in src/ calls',
+  'carbon8-script-': 'runShellScript, which nothing in src/ calls',
   'vc-node-read-':
     "the read from the inside's throwaway known_hosts (node-join-read.js): one cluster node's public host key",
-  'vibecarbon-pulumi-':
+  'carbon8-pulumi-':
     "a Pulumi workspace: Pulumi.yaml with the state backend URL (the credentials go in the engine's env) and the stack's encryption salt, which the state backend holds too",
 };
 

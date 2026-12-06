@@ -1,6 +1,6 @@
 /**
  * k8s deploy TLS reuse: before `apply -k base`, the last validated snapshot
- * goes back into Secret/vibecarbon-tls when the cluster holds no valid one,
+ * goes back into Secret/carbon8-tls when the cluster holds no valid one,
  * and once the domain is trusted the deploy saves a fresh snapshot. Neither
  * ever fails the deploy, and no key material reaches operator output or argv.
  */
@@ -109,9 +109,9 @@ describe('restoreK8sTlsSecret', () => {
     expect(get?.argv).toEqual([
       'get',
       'secret',
-      'vibecarbon-tls',
+      'carbon8-tls',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-o',
       'json',
       '--ignore-not-found',
@@ -126,7 +126,7 @@ describe('restoreK8sTlsSecret', () => {
     expect(writes(k.calls)).toHaveLength(1);
     expect(create.argv).toEqual(['create', '-f', '-']);
     expect(create.opts.input).toBe(
-      JSON.stringify(buildRestoredTlsSecret(SNAP, { namespace: 'vibecarbon', issuerName: ISSUER })),
+      JSON.stringify(buildRestoredTlsSecret(SNAP, { namespace: 'carbon8', issuerName: ISSUER })),
     );
     // The restored Secret carries this deploy's issuer (cert-manager compares
     // it with the Certificate's issuerRef).
@@ -183,7 +183,7 @@ describe('restoreK8sTlsSecret', () => {
       live: k8sSecretJson({
         dnsNames: DNS,
         selfSigned: true,
-        issuerName: 'vibecarbon-standby-selfsigned',
+        issuerName: 'carbon8-standby-selfsigned',
       }),
     });
     const r = await restoreK8sTlsSecret({ ...BASE, dnsNames: DNS, runKubectl: k.run });
@@ -419,7 +419,7 @@ describe('snapshotK8sTlsSecret', () => {
       k8sSecretJson({
         dnsNames: DNS,
         selfSigned: true,
-        issuerName: 'vibecarbon-standby-selfsigned',
+        issuerName: 'carbon8-standby-selfsigned',
       }),
       k8sSecretJson({ dnsNames: ['other.example.com'] }),
       k8sSecretJson({ dnsNames: DNS, issuerName: 'letsencrypt-staging' }),
@@ -472,7 +472,7 @@ describe('snapshotK8sTlsSecret', () => {
 });
 
 describe('liveK8sTlsSecretSerial', () => {
-  it('reads only tls.crt of Secret/vibecarbon-tls, never the whole Secret', async () => {
+  it('reads only tls.crt of Secret/carbon8-tls, never the whole Secret', async () => {
     const crt = JSON.parse(LIVE_VALID).data['tls.crt'] as string;
     const calls: string[][] = [];
     const serial = await liveK8sTlsSecretSerial(async (argv: string[]) => {
@@ -484,9 +484,9 @@ describe('liveK8sTlsSecretSerial', () => {
       [
         'get',
         'secret',
-        'vibecarbon-tls',
+        'carbon8-tls',
         '-n',
-        'vibecarbon',
+        'carbon8',
         '-o',
         'jsonpath={.data.tls\\.crt}',
         '--ignore-not-found',
@@ -530,7 +530,7 @@ describe('quietKubectl', () => {
     const { dir, env } = fakeKubectlBin(0);
     try {
       const { result } = await expectNoKeyLeak(SNAP, () =>
-        quietKubectl(env)(['get', 'secret', 'vibecarbon-tls'], { captureStdout: true }),
+        quietKubectl(env)(['get', 'secret', 'carbon8-tls'], { captureStdout: true }),
       );
       expect(result.trim()).toBe(SNAP);
     } finally {
@@ -610,7 +610,7 @@ describe('quietSshKubectl', () => {
     try {
       const { result } = await expectNoKeyLeak(SNAP, async () => {
         try {
-          await quietSshKubectl('203.0.113.9', '/k', { env })(['get', 'secret', 'vibecarbon-tls']);
+          await quietSshKubectl('203.0.113.9', '/k', { env })(['get', 'secret', 'carbon8-tls']);
           return 'no throw';
         } catch (err) {
           return `${(err as Error).message}|${(err as { reason?: string }).reason}`;
@@ -636,7 +636,7 @@ describe('quietSshKubectl timeout', () => {
     const err = await quietSshKubectl('203.0.113.9', '/k', { env, timeoutMs: 200 })([
       'get',
       'secret',
-      'vibecarbon-tls',
+      'carbon8-tls',
     ]).catch((e: unknown) => e);
     expect((err as Error).message).toBe('kubectl failed');
     expect((err as { reason?: string }).reason).toBe('failed');

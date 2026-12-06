@@ -73,7 +73,7 @@ export function getProviderClass(providerName) {
  * see that function's JSDoc for the RCA.
  *
  * @param {{provider?: string}|null|undefined} [envConfig] - Any object
- *   carrying an optional `provider` field (a `.vibecarbon.json` environment
+ *   carrying an optional `provider` field (a `.carbon8.json` environment
  *   entry, an in-flight deploy `config`/`options` object, etc).
  * @returns {typeof BaseProvider} Provider class
  * @throws {Error} If envConfig.provider names an unknown provider
@@ -90,7 +90,7 @@ export function providerFor(envConfig) {
  * instead of hand-rolling the fallback inline at each call site.
  *
  * @param {{provider?: string}|null|undefined} [envConfig] - Any object
- *   carrying an optional `provider` field (a `.vibecarbon.json` environment
+ *   carrying an optional `provider` field (a `.carbon8.json` environment
  *   entry, an in-flight deploy `config`/`options` object, etc).
  * @returns {string} Provider id (e.g. 'hetzner')
  */

@@ -54,9 +54,9 @@ describe('PULUMI_HOME in tests', () => {
       mkdirSync(backend, { recursive: true });
       const projectDir = join(root, 'proj');
       mkdirSync(projectDir, { recursive: true });
-      writeFileSync(join(projectDir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(projectDir, '.carbon8.json'), '{}\n');
       process.env.PULUMI_BACKEND_URL = `file://${backend}`;
-      process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+      process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
       __resetStatePassphraseForTests();
       __resetStateProbesForTests();
 

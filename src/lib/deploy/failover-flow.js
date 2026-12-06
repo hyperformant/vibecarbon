@@ -294,7 +294,7 @@ export async function runFailover({
         await unfence();
         throw new Error(
           `Failover aborted: ${errorFirstLine(err)}. Nothing was promoted; fix it and rerun ` +
-            `vibecarbon failover ${environment}`,
+            `carbon8 failover ${environment}`,
         );
       }
       p.log.warn(
@@ -372,7 +372,7 @@ export async function runFailover({
         }
         throw new Error(
           `Failover aborted before promotion: ${cause}. ${await backend.disarmStandby()} ` +
-            `Nothing was promoted; fix it and rerun vibecarbon failover ${environment}`,
+            `Nothing was promoted; fix it and rerun carbon8 failover ${environment}`,
         );
       }
       // R2: the journal goes down immediately before the promote; from here on
@@ -571,7 +571,7 @@ export async function runFailover({
     p.log.message(`  2. Update the A record for ${shown} to ${c.bold(standby.address)}`);
     p.log.message(`  3. Wait for DNS propagation (check: ${c.dim(`dig ${shown}`)})`);
   }
-  // The roles saved above are inverted relative to the stacks: `vibecarbon
+  // The roles saved above are inverted relative to the stacks: `carbon8
   // deploy` reconverges by role, keeping the promoted side serving and
   // rebuilding the retired one as the standby.
   p.log.info(c.bold('Recovery instructions:'));

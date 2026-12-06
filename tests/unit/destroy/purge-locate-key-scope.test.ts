@@ -231,7 +231,7 @@ describe.each(CASES)(
         expect(line.hint).toMatch(/in about 15 minutes/);
         expect(line.hint).toMatch(/the provider Object Storage console/);
         // A bucket line does not keep the entry, so a rerun finds nothing.
-        expect(line.hint).not.toMatch(/vibecarbon destroy/);
+        expect(line.hint).not.toMatch(/carbon8 destroy/);
       }
       expect(results.leaks.counts().leak).toBe(0);
       expect(results.leaks.exitCode()).toBe(2);

@@ -31,7 +31,7 @@ describe('updateOperatorCidrs', () => {
     const loaded = { projectName: 'p', operatorCidrs: [entry('1.1.1.1/32')] };
     // Another terminal added 2.2.2.2 after this command loaded its copy.
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'p',
         operatorCidrs: [entry('1.1.1.1/32'), entry('2.2.2.2/32')],
@@ -46,7 +46,7 @@ describe('updateOperatorCidrs', () => {
   it('removes and prunes only the entries named, keeping a fresh one', () => {
     const old = '2020-01-01T00:00:00.000Z';
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         operatorCidrs: [entry('1.1.1.1/32'), entry('9.9.9.9/32', old), entry('2.2.2.2/32')],
       }),
@@ -59,7 +59,7 @@ describe('updateOperatorCidrs', () => {
 
   it('refuses a change that would empty the list, and writes nothing', () => {
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ operatorCidrs: [entry('1.1.1.1/32')] }),
     );
     expect(() => updateOperatorCidrs({}, (fresh) => removeCidr(fresh, '1.1.1.1/32'), dir)).toThrow(

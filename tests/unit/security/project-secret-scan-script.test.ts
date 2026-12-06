@@ -59,12 +59,9 @@ describe('the generated project pre-commit secret scan', () => {
     expect(r.status).toBe(0);
   });
 
-  it('honours .vibecarbonignore', () => {
+  it('honours .carbon8ignore', () => {
     writeFileSync(join(dir, 'config.txt'), `${PROVIDER_FIXTURES[3].line}\n`);
-    writeFileSync(
-      join(dir, '.vibecarbonignore'),
-      '# fixture\nABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\n',
-    );
+    writeFileSync(join(dir, '.carbon8ignore'), '# fixture\nABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\n');
     const r = scan(['config.txt']);
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);

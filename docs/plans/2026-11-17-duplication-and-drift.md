@@ -1,6 +1,6 @@
 # Plan: remove duplicated code and the drift it caused
 
-Status: three waves merged on 2026-11-18 (the third is #547 to #552). Still open: real-server proof of all three; bug 15 (D7, unescaped kubectl strings in `ha/index.js`, needs a k8s-ha run); Paddle and Polar `getSubscription` still return null on any failure, as Stripe's did; `resolveBackendUrl` signs with `nbg1` for a record with no region (`src/lib/iac/index.js`); the organization slug is trimmed after its pattern check; `scaleway-guided-setup.js` exports three functions only it uses; and whether `carbon/k8s/flux/clusters/standby/vibecarbon.yaml`, which no workflow applies, can go (needs k8s-ha proof). This is a working document: when
+Status: three waves merged on 2026-11-18 (the third is #547 to #552). Still open: real-server proof of all three; bug 15 (D7, unescaped kubectl strings in `ha/index.js`, needs a k8s-ha run); Paddle and Polar `getSubscription` still return null on any failure, as Stripe's did; `resolveBackendUrl` signs with `nbg1` for a record with no region (`src/lib/iac/index.js`); the organization slug is trimmed after its pattern check; `scaleway-guided-setup.js` exports three functions only it uses; and whether `carbon/k8s/flux/clusters/standby/carbon8.yaml`, which no workflow applies, can go (needs k8s-ha proof). This is a working document: when
 the work ships, its decisions go into `docs/decisions/` and this file is
 deleted.
 

@@ -23,7 +23,7 @@ describe('hostStateRows', () => {
     ).toEqual([
       {
         label: 'Restart due',
-        text: 'master needs a restart for linux-image-6.8.0-90-generic (since Nov 15), run vibecarbon update production to install it',
+        text: 'master needs a restart for linux-image-6.8.0-90-generic (since Nov 15), run carbon8 update production to install it',
       },
     ]);
   });
@@ -57,7 +57,7 @@ describe('hostStateRows', () => {
     expect(rows).toEqual([
       {
         label: 'Restart due',
-        text: 'master, worker-1 need a restart for linux-image-6.8.0-90-generic (since Nov 15), run vibecarbon update production to install it',
+        text: 'master, worker-1 need a restart for linux-image-6.8.0-90-generic (since Nov 15), run carbon8 update production to install it',
       },
     ]);
   });
@@ -71,7 +71,7 @@ describe('hostStateRows', () => {
     ).toEqual([
       {
         label: 'Restart check',
-        text: 'worker-1, worker-2 not reporting yet, run vibecarbon update production once to set it up',
+        text: 'worker-1, worker-2 not reporting yet, run carbon8 update production once to set it up',
       },
     ]);
   });
@@ -111,11 +111,11 @@ describe('hostStateRows', () => {
     ).toEqual([
       {
         label: 'Restart due',
-        text: 'master needs a restart for linux-image-6.8.0-90-generic (since Nov 15), run vibecarbon update production to install it',
+        text: 'master needs a restart for linux-image-6.8.0-90-generic (since Nov 15), run carbon8 update production to install it',
       },
       {
         label: 'Restart check',
-        text: 'worker-1 not reporting yet, run vibecarbon update production once to set it up',
+        text: 'worker-1 not reporting yet, run carbon8 update production once to set it up',
       },
       { label: 'Restart check', text: 'worker-2 could not be checked (ssh timed out)' },
     ]);

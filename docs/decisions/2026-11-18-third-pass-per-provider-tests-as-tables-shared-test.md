@@ -9,7 +9,7 @@ sweep shares (`tests/unit/e2e/sweep-shared-cases.test.ts`). Repeated test
 harnesses moved to `tests/_shared/` (`ast-walk.ts`, `e2e-db-seed.ts`,
 `teardown-provider.ts`, `state-passphrase-stub.ts`) and
 `tests/unit/helpers/deploy-to-plan.ts`. `scale.js` and the k8s-ha deploy use
-`Promise.withResolvers()`; `vibecarbon status` builds its container rows in
+`Promise.withResolvers()`; `carbon8 status` builds its container rows in
 one place (`src/lib/status/container-rows.js`).
 
 Fixes:

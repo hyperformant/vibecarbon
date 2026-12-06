@@ -95,14 +95,14 @@ describe('the fence is cleared only once the retired side is a proven replica', 
 });
 
 describe('deploy refuses while a failover journal is set, on every HA tier', () => {
-  it('assertNoFailoverInFlight throws naming vibecarbon failover', () => {
+  it('assertNoFailoverInFlight throws naming carbon8 failover', () => {
     for (const deployMode of ['compose-ha', 'kubernetes']) {
       expect(() =>
         assertNoFailoverInFlight({
           environment: 'prod',
           envConfig: { deployMode, ha: { failoverInFlight: { id: 'x', target: 'standby' } } },
         }),
-      ).toThrow(/a failover is still in flight .*run `vibecarbon failover prod` to finish it/);
+      ).toThrow(/a failover is still in flight .*run `carbon8 failover prod` to finish it/);
     }
     expect(() =>
       assertNoFailoverInFlight({ environment: 'prod', envConfig: { ha: { enabled: true } } }),

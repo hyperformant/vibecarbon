@@ -1,11 +1,11 @@
-# Vibecarbon: Hetzner Cloud Deployment
+# Carbon8: Hetzner Cloud Deployment
 
 Deploying to Hetzner is fully automated by the CLI. You do not create servers,
 configure firewalls, edit compose files, or set up replication by hand. One
 command provisions the infrastructure, deploys the app, and wires DNS + TLS:
 
 ```bash
-vibecarbon deploy
+carbon8 deploy
 ```
 
 This guide covers what you need before that command, what it does, and how to
@@ -39,7 +39,7 @@ For exact, up-to-date figures, see
    and attaches volumes with it, so each deploy writes it into two
    `kube-system` Secrets: `hcloud`, which the cloud controller and CSI
    driver read, and `carbon-autoscaler-config`, the cluster autoscaler's. No
-   server's user data carries it, except a master an earlier vibecarbon
+   server's user data carries it, except a master an earlier carbon8
    made, which keeps that copy until the master is replaced, so rotate the
    token once after upgrading
    ([how](security.md#hetzner_api_token)).
@@ -62,11 +62,11 @@ migration = `destroy` + fresh deploy with `-restore`).
 
 Server types are picked automatically per region based on live availability
 (small shared-vCPU types for masters/workers, a larger type for the database
-node). You can override them in the deploy prompt or `.vibecarbon/state.json`.
+node). You can override them in the deploy prompt or `.carbon8/state.json`.
 
 ## x86-64 only
 
-Vibecarbon targets **x86-64 (amd64) servers only**. Every image it builds is
+Carbon8 targets **x86-64 (amd64) servers only**. Every image it builds is
 pinned to `linux/amd64`, and every image it pulls (the Postgres image, Traefik,
 cert-manager, the Hetzner CCM/CSI drivers, cluster-autoscaler) is
 published for `linux/amd64`. Hetzner's ARM line (`cax11`/`cax21`/`cax31`/
@@ -75,7 +75,7 @@ server type can still arrive as raw text:
 
 | Path | Behaviour on an ARM type |
 |------|--------------------------|
-| `deploy` (including types read from `.vibecarbon/state.json`) | exits 1 before provisioning |
+| `deploy` (including types read from `.carbon8/state.json`) | exits 1 before provisioning |
 | `scale -type cax…` | exits 1 |
 | `failover -server-type cax…` | exits 1 |
 | `failover` on a persisted ARM `ha.standbyWorkerSpec.serverType` | aborts before adding any capacity; the primary is untouched |
@@ -83,7 +83,7 @@ server type can still arrive as raw text:
 
 ### Migrating an environment created before this
 
-**An environment whose `.vibecarbon/state.json` carries a `cax*` type can no longer
+**An environment whose `.carbon8/state.json` carries a `cax*` type can no longer
 be redeployed.** This is deliberate: the amd64 app image cannot exec on arm64
 nodes, so those deploys were already broken. The guard just makes the failure
 immediate and legible instead of surfacing as `exec format error` after the
@@ -93,11 +93,11 @@ Hetzner cannot rescale a server across architectures, so there is no in-place
 fix. The migration is a **replace + restore**:
 
 ```bash
-vibecarbon backup <env>     # capture a fresh base backup
-vibecarbon destroy <env>
-vibecarbon deploy <env>     # choose x86 types at the server-type prompt, or
-                            # edit the cax* values in .vibecarbon/state.json first
-vibecarbon restore <env>
+carbon8 backup <env>     # capture a fresh base backup
+carbon8 destroy <env>
+carbon8 deploy <env>     # choose x86 types at the server-type prompt, or
+                            # edit the cax* values in .carbon8/state.json first
+carbon8 restore <env>
 ```
 
 Pick the replacement by **spec, not by name**: Hetzner's `cax<N>` carries about
@@ -111,7 +111,7 @@ message; sizing guidance is in
 
 ### Mid-outage: what `-server-type` can and cannot do
 
-`vibecarbon failover <env> -server-type <x86-type>` overrides **the standby
+`carbon8 failover <env> -server-type <x86-type>` overrides **the standby
 worker type, and nothing else**. Whether that is enough to get the app serving
 depends on the rest of the standby's topology:
 
@@ -125,7 +125,7 @@ depends on the rest of the standby's topology:
   across architectures, so the only route is the replace + restore above.
 
 Check `ha.standby.masterServerType` and `ha.standby.dbServerType` in
-`.vibecarbon/state.json` to tell which case you are in before you rely on the flag.
+`.carbon8/state.json` to tell which case you are in before you rely on the flag.
 Either way, complete the replace + restore afterwards so the persisted config
 stops carrying an ARM type.
 
@@ -133,13 +133,13 @@ stops carrying an ARM type.
 
 ```bash
 # Interactive: prompts for env, mode, region, DNS, server types
-vibecarbon deploy
+carbon8 deploy
 
 # Seeded: env and mode given, prompts for the rest
-vibecarbon deploy prod -mode k8s-ha -region hel1
+carbon8 deploy prod -mode k8s-ha -region hel1
 
-# Scripted: settings from .vibecarbon/state.json, no confirmations
-vibecarbon deploy prod -y
+# Scripted: settings from .carbon8/state.json, no confirmations
+carbon8 deploy prod -y
 ```
 
 A deploy:
@@ -168,20 +168,20 @@ A deploy:
 Deploys are resumable: a failed run picks up where it left off. Use `-full` to
 redo every step from scratch.
 
-Run `vibecarbon deploy -h` for all flags (regions, disaster-recovery
+Run `carbon8 deploy -h` for all flags (regions, disaster-recovery
 `-restore`, etc.).
 
 ## Operating the deployment
 
 | Task | Command |
 |------|---------|
-| Check health, servers, replication | `vibecarbon status <env>` |
-| Scale workers / server sizes | `vibecarbon scale <env>` |
-| On-demand backup (wal-g, to S3) | `vibecarbon backup <env>` |
-| Restore / point-in-time recovery | `vibecarbon restore <env>` |
-| Promote the standby region (HA) | `vibecarbon failover <env>` |
-| Localize connectivity failures | `vibecarbon diagnose <env>` |
-| Tear everything down | `vibecarbon destroy <env>` |
+| Check health, servers, replication | `carbon8 status <env>` |
+| Scale workers / server sizes | `carbon8 scale <env>` |
+| On-demand backup (wal-g, to S3) | `carbon8 backup <env>` |
+| Restore / point-in-time recovery | `carbon8 restore <env>` |
+| Promote the standby region (HA) | `carbon8 failover <env>` |
+| Localize connectivity failures | `carbon8 diagnose <env>` |
+| Tear everything down | `carbon8 destroy <env>` |
 | Move to another region / server type | replace + restore ([see below](#moving-to-a-different-region-or-server-type)) |
 
 Scheduled backups are installed automatically at deploy time (wal-g archiving
@@ -191,7 +191,7 @@ to your Object Storage bucket).
 
 Let's Encrypt checks each name over HTTP-01, so port 80 must reach your server, and there is no wildcard certificate. Certificates need no DNS token on the servers: on compose your Hetzner token stays on your machine, and on Kubernetes cert-manager never reads the copy the cluster holds for its controllers (see [Prerequisites](#prerequisites)). On compose, the apex has its own certificate and `traefik.<domain>` shares one with grafana and any other admin add-on when you enable them. To add your own subdomain, add its router to a file of your own in `volumes/traefik/` with `tls: { certResolver: letsencrypt }`, and Traefik issues it a certificate of its own. On Kubernetes, routes are paths on your domain, so a new path needs nothing.
 
-Your certificate is issued once and then reused. Right after a deploy finds it trusted, and on every scheduled backup after that, it is saved (with its key) to the environment's backup bucket. A restore, a scale onto new servers, or a failover puts that copy back instead of asking Let's Encrypt for a new one, so the new side serves your certificate as soon as it takes over and you stay clear of Let's Encrypt's rate limits. A plain `vibecarbon destroy` keeps the saved copy; `destroy -purge` removes it with the rest of the backups.
+Your certificate is issued once and then reused. Right after a deploy finds it trusted, and on every scheduled backup after that, it is saved (with its key) to the environment's backup bucket. A restore, a scale onto new servers, or a failover puts that copy back instead of asking Let's Encrypt for a new one, so the new side serves your certificate as soon as it takes over and you stay clear of Let's Encrypt's rate limits. A plain `carbon8 destroy` keeps the saved copy; `destroy -purge` removes it with the rest of the backups.
 
 A deploy doesn't wait out a slow certificate authority. It looks for a trusted certificate for about two minutes (one minute with manual DNS), then finishes with TLS **pending** if there isn't one yet. Your app is deployed either way.
 
@@ -199,13 +199,13 @@ On compose a small cron on the server retries issuance every 30 minutes: it wait
 
 On Kubernetes, cert-manager keeps retrying on its own.
 
-`vibecarbon status <env>` has a TLS row that checks the live certificate, so it is right even when the last deploy saw something else: `trusted` with its expiry date, `pending` with the reason the deploy recorded, or `untrusted` with what is wrong now. On compose it also shows what the retries are doing (`retrying 3/48`, `waiting for DNS`). If they gave up, it prints the command that starts them again, once the ACME error in the Traefik log is fixed:
+`carbon8 status <env>` has a TLS row that checks the live certificate, so it is right even when the last deploy saw something else: `trusted` with its expiry date, `pending` with the reason the deploy recorded, or `untrusted` with what is wrong now. On compose it also shows what the retries are doing (`retrying 3/48`, `waiting for DNS`). If they gave up, it prints the command that starts them again, once the ACME error in the Traefik log is fixed:
 
 ```bash
-vibecarbon deploy <env>
+carbon8 deploy <env>
 ```
 
-With GitOps on Kubernetes (`vibecarbon configure cicd`), the certificate belongs to the deploy, not to Flux, so Flux never resets it. Flux's build leaves the Certificate out, and `vibecarbon deploy <env>` renders it with the environment's names and issuer, and writes where the scheduled snapshot saves it into the cluster's `vibecarbon-backup-settings` ConfigMap. That holds on every path, GitOps or not: nothing about the certificate comes from GitHub. After upgrading, run `vibecarbon deploy <env>` once so the live certificate picks up its new owner.
+With GitOps on Kubernetes (`carbon8 configure cicd`), the certificate belongs to the deploy, not to Flux, so Flux never resets it. Flux's build leaves the Certificate out, and `carbon8 deploy <env>` renders it with the environment's names and issuer, and writes where the scheduled snapshot saves it into the cluster's `carbon8-backup-settings` ConfigMap. That holds on every path, GitOps or not: nothing about the certificate comes from GitHub. After upgrading, run `carbon8 deploy <env>` once so the live certificate picks up its new owner.
 
 ## Moving to a different region or server type
 
@@ -219,20 +219,20 @@ the site while the old server is gone and the new one is not yet up).
 Since Hetzner's 2026-06-15 repricing this is worth doing: US locations
 (`ash`, `hil`) carry no `cx` line and price CPX at ~3x the EU rate, and the
 legacy `cpx*1` generation now costs *more* than its `cpx*2` successor. Pick
-by live price and availability: `vibecarbon deploy` only offers types the
+by live price and availability: `carbon8 deploy` only offers types the
 API reports as orderable, and the `cx` line is frequently sold out in every
 EU location, in which case `cpx22` is the cheapest box you can actually get.
 
 **Before you start**, from the working tree you deploy from (it needs
-`.env`, `.env.local` and `.vibecarbon/`. All three are gitignored, so a
+`.env`, `.env.local` and `.carbon8/`. All three are gitignored, so a
 fresh clone or worktree has none of them; a deploy without `.env` stops at
 preflight with "A deploy needs these keys, and they are empty or missing
 in .env" before anything is provisioned):
 
 ```bash
-vibecarbon status                # healthy, and note the deployed commit
-vibecarbon backup <env>          # fresh wal-g base backup
-vibecarbon backup <env> -l       # it is at the top of the list
+carbon8 status                # healthy, and note the deployed commit
+carbon8 backup <env>          # fresh wal-g base backup
+carbon8 backup <env> -l       # it is at the top of the list
 ```
 
 Deploy the **same commit that is live**: an infrastructure move should not
@@ -246,9 +246,9 @@ or a runner with no TTY, pass it as `-confirm` (without it the command exits
 1 instead of hanging on a prompt it cannot read):
 
 ```bash
-vibecarbon destroy <env>                          # type "<project>-<env>" when asked;
+carbon8 destroy <env>                          # type "<project>-<env>" when asked;
                                                   # say Yes to the offered pre-destroy backup
-vibecarbon destroy <env> -y -confirm <project>-<env>   # scripted
+carbon8 destroy <env> -y -confirm <project>-<env>   # scripted
 ```
 
 A plain destroy preserves the environment's backups. Each storage region of a
@@ -266,7 +266,7 @@ share, is never deleted by destroy; delete it by hand once nothing uses it. The 
 the redeploy derives the same name, so it resumes the same warm state backend.
 
 **2. (Older CLIs only) Re-seed the environment block.** `destroy` removes
-`environments.<env>` from `.vibecarbon/state.json` and records what the
+`environments.<env>` from `.carbon8/state.json` and records what the
 environment *was* (provider, domain, DNS zone, backup bucket and schedule,
 region, server types, and its mode (a k8s-ha pair comes back as a pair))
 under `destroyedEnvironments.<env>`. A later
@@ -305,8 +305,8 @@ Leave `servers`, `s3`, `status`, `deployedAt`, `deployedCommit` and
 on the command line):
 
 ```bash
-vibecarbon deploy <env> -y
-vibecarbon deploy <env> -y -region fsn1 -server-type cpx22
+carbon8 deploy <env> -y
+carbon8 deploy <env> -y -region fsn1 -server-type cpx22
 ```
 
 Provisioning, DNS, the certificate, the image push and the stack come up in
@@ -319,9 +319,9 @@ before its first scheduled base backup lands (or pass the pre-destroy
 timestamp as `-source` for a point-in-time restore instead):
 
 ```bash
-vibecarbon restore <env> -l
-vibecarbon restore <env> -source latest                  # type "<env>" to confirm
-vibecarbon restore <env> -y -source latest -confirm <env>   # scripted
+carbon8 restore <env> -l
+carbon8 restore <env> -source latest                  # type "<env>" to confirm
+carbon8 restore <env> -y -source latest -confirm <env>   # scripted
 ```
 
 **5. Verify.** Don't trust `pg_stat_user_tables.n_live_tup` right after a
@@ -330,13 +330,13 @@ autovacuum runs); compare real `COUNT(*)`s against numbers you took before
 step 1, then:
 
 ```bash
-vibecarbon status <env>          # new region/type, healthy
-vibecarbon backup <env>          # proves wal-g archives from the new server
-vibecarbon backup <env> -l       # the new backup is on a new timeline (base_00000002…)
+carbon8 status <env>          # new region/type, healthy
+carbon8 backup <env>          # proves wal-g archives from the new server
+carbon8 backup <env> -l       # the new backup is on a new timeline (base_00000002…)
 ```
 
 Nothing is left to commit: the environment's new record is in the git-ignored
-`.vibecarbon/state.json`.
+`.carbon8/state.json`.
 
 ## High availability
 
@@ -352,20 +352,20 @@ app-tier capacity before promoting.
 The k8s-ha standby region is deployed as a minimal, cost-optimized replica:
 - **Idle floor: 2 nodes**, a master (control plane, ingress, replication gateway) and a dedicated database node (the streaming replica database)
 - **Cold app tier:** All app-tier workloads are at `replicas: 0` (the app and cluster-autoscaler)
-- **Add-ons held at zero:** every installed add-on (Redis, observability) is scaled to zero with the app tier; failover scales Redis back up with the app, and the follow-up `vibecarbon deploy` brings observability back
+- **Add-ons held at zero:** every installed add-on (Redis, observability) is scaled to zero with the app tier; failover scales Redis back up with the app, and the follow-up `carbon8 deploy` brings observability back
 - **Reseeded at deploy:** Every deploy reseeds the standby database from the primary once both clusters are up, then verifies it is streaming. There is no first-boot seed
 - **Workers provisioned at failover time** via the IaC layer, not idling in advance
 
-**Image delivery:** The operator uploads the app image once, to the primary cluster. The standby then copies it from the primary's registry over the private WireGuard tunnel, so a promoted standby can pull the app from its own registry. If the copy fails, the deploy fails. With `-allow-degraded` it finishes, records the standby as missing its image, and failover refuses it until a deploy copies it. `vibecarbon status` shows a `Standby image` line when the standby is known to be missing it.
+**Image delivery:** The operator uploads the app image once, to the primary cluster. The standby then copies it from the primary's registry over the private WireGuard tunnel, so a promoted standby can pull the app from its own registry. If the copy fails, the deploy fails. With `-allow-degraded` it finishes, records the standby as missing its image, and failover refuses it until a deploy copies it. `carbon8 status` shows a `Standby image` line when the standby is known to be missing it.
 
-**Deployment as role reconciler:** After any failover, re-running `vibecarbon deploy` converges each cluster to its current role: the new primary keeps its warm tier and workers and gets the add-ons a primary runs (observability included), while the recovered ex-primary reconverges to pilot-light (cold app tier, observability scaled to zero, workers removed).
+**Deployment as role reconciler:** After any failover, re-running `carbon8 deploy` converges each cluster to its current role: the new primary keeps its warm tier and workers and gets the add-ons a primary runs (observability included), while the recovered ex-primary reconverges to pilot-light (cold app tier, observability scaled to zero, workers removed).
 
 ### Failover (k8s-ha)
 
 Failover is **deliberate, not automatic**. When the primary region is down, you run:
 
 ```bash
-vibecarbon failover prod
+carbon8 failover prod
 ```
 
 This command follows the ordering principle **secure capacity first, cross
@@ -377,7 +377,7 @@ the point of no return last**:
 5. **Scales up the app tier** (0 → target replicas) and verifies public API readiness
 6. **Repoints DNS** to the new primary
 
-**Standby image check:** Before changing anything, failover reads the standby registry live, for planned and unplanned failovers alike. If the image is missing, a planned failover refuses and tells you to run `vibecarbon deploy` first; an unplanned failover refuses unless you pass `-force-unproven`, and then the promoted app stays down until a deploy delivers the image. If the registry cannot be read at all, a planned failover refuses even with `-force-unproven`, because the fault is access to the standby master, and a deploy cannot fix that.
+**Standby image check:** Before changing anything, failover reads the standby registry live, for planned and unplanned failovers alike. If the image is missing, a planned failover refuses and tells you to run `carbon8 deploy` first; an unplanned failover refuses unless you pass `-force-unproven`, and then the promoted app stays down until a deploy delivers the image. If the registry cannot be read at all, a planned failover refuses even with `-force-unproven`, because the fault is access to the standby master, and a deploy cannot fix that.
 
 **Clean abort on failure:** If provisioning fails, the command attempts to converge workers back to 0. If that also fails, it reports the exact state and the primary remains untouched. Re-run the command (optionally with `-server-type` for different hardware) to retry: every step is convergent, so reruns resume instead of duplicating.
 
@@ -387,23 +387,23 @@ Outage window: For a **planned** switchover, capacity is already secured by the 
 
 After a failover completes:
 
-- **Running `vibecarbon failover` again** performs a **planned switchover in the reverse direction**: the new primary becomes standby, and the recovered ex-standby becomes primary (quiesce-before-promote for zero data loss)
-- **Running `vibecarbon deploy`** converges the recovered ex-primary back to a pilot-light standby: cold app tier, workers removed, streaming replication re-established from the new primary
+- **Running `carbon8 failover` again** performs a **planned switchover in the reverse direction**: the new primary becomes standby, and the recovered ex-standby becomes primary (quiesce-before-promote for zero data loss)
+- **Running `carbon8 deploy`** converges the recovered ex-primary back to a pilot-light standby: cold app tier, workers removed, streaming replication re-established from the new primary
 
-**Replication lag visibility:** Use `vibecarbon status prod` to monitor replication lag at any time. The lag line **is** your unplanned-RPO exposure at that moment (seconds when healthy). Planned switchovers are RPO zero by quiesce-before-promote design.
+**Replication lag visibility:** Use `carbon8 status prod` to monitor replication lag at any time. The lag line **is** your unplanned-RPO exposure at that moment (seconds when healthy). Planned switchovers are RPO zero by quiesce-before-promote design.
 
 **One-command-manual by design:** Automatic DNS-health-check failover is easy to trigger falsely, and a split-brain database is worse than a few minutes of operator-decided downtime. Manual failover gives you control and confidence.
 
 ## Troubleshooting
 
-- `vibecarbon status <env>` is the first stop: server, service, and replication
+- `carbon8 status <env>` is the first stop: server, service, and replication
   state at a glance
-- `vibecarbon diagnose <env>` dumps full environment state to
-  `~/.vibecarbon/diag-<env>-<ts>.txt`. On compose it gathers
+- `carbon8 diagnose <env>` dumps full environment state to
+  `~/.carbon8/diag-<env>-<ts>.txt`. On compose it gathers
   container states + health, recent service logs, Traefik/ACME cert state, and
   host disk usage over SSH; on k8s it runs the node/pod/network/Flux + egress
   battery and localizes the failing layer
-- Deploy failures are resumable: rerun `vibecarbon deploy <env>`; add `-full`
+- Deploy failures are resumable: rerun `carbon8 deploy <env>`; add `-full`
   if you want a clean slate
 - All servers are plain Ubuntu reachable over SSH with your key if you need to
   inspect anything directly
@@ -411,17 +411,17 @@ After a failover completes:
   predates the x86-64 standardization; see [x86-64 only](#x86-64-only)
 - A k8s node stuck `NotReady` with `node.kubernetes.io/unreachable` while its
   k3s service is still `active` usually means the private NIC lost its DHCP
-  lease. Every node runs `vibecarbon-private-net.service`, which re-acquires
+  lease. Every node runs `carbon8-private-net.service`, which re-acquires
   the lease and, failing that, pins the address from Hetzner metadata.
-  `journalctl -u vibecarbon-private-net` (or
-  `/var/log/vibecarbon-private-net.log`) shows every repair it has made, and
+  `journalctl -u carbon8-private-net` (or
+  `/var/log/carbon8-private-net.log`) shows every repair it has made, and
   `ip -4 addr show enp7s0` shows the current state
 
 ## The app's storage key
 
 Hetzner only makes object storage keys in the console, and every key reaches
 every bucket in the project. So by default the app holds the same key the
-deploy uses (`storage access: shared` in `vibecarbon status`). That is the
+deploy uses (`storage access: shared` in `carbon8 status`). That is the
 residual risk to know about: a compromised app could read and delete every
 environment's uploads, all backups and the Pulumi state.
 
@@ -431,10 +431,10 @@ You can give an environment's app a key of its own:
    project, then **Security**, then **S3 credentials**, and click
    **Generate credentials**. Name it after the environment, for example
    `myapp-prod-app`. This must be a new key, not the one deploys use.
-2. Run `vibecarbon configure storage prod` and paste the access key and the
+2. Run `carbon8 configure storage prod` and paste the access key and the
    secret key. They go to `.env.local` only and never ship to a server.
-3. Run `vibecarbon deploy prod`. The app gets the pasted key, and the deploy
-   puts a deny policy on every other bucket vibecarbon manages in the project
+3. Run `carbon8 deploy prod`. The app gets the pasted key, and the deploy
+   puts a deny policy on every other bucket carbon8 manages in the project
    (the Pulumi state, every backups bucket, each other environment's bucket,
    and the buckets a destroyed environment kept). It waits until Hetzner
    enforces it before it reports success. Status then shows
@@ -443,31 +443,31 @@ You can give an environment's app a key of its own:
 Skipping the paste is fine; the environment simply stays `shared`.
 
 What the fence cannot close (`fenced` tier): the app key can still list
-bucket names, create new buckets, use any bucket vibecarbon does not manage,
+bucket names, create new buckets, use any bucket carbon8 does not manage,
 and delete a fenced bucket while it is empty. The strongest isolation is an
-app bucket in a separate Hetzner project with its own key, which vibecarbon
+app bucket in a separate Hetzner project with its own key, which carbon8
 does not set up for you.
 
-vibecarbon cannot revoke a key it did not make. So when you destroy an
+carbon8 cannot revoke a key it did not make. So when you destroy an
 environment, or paste a replacement key, the old pasted key is retired: it
 stays denied in every bucket fence, and destroy reminds you to delete it in
 the console. Once it is deleted there, run
-`vibecarbon configure storage -forget <access key id>`. The next deploy that
+`carbon8 configure storage -forget <access key id>`. The next deploy that
 syncs the fences (any deploy while the project still has a pasted or retired
 key) takes it out of them. If no such deploy runs, the old deny stays in
 place, which does no harm since the key no longer exists.
 
 A fenced environment's key must be on the machine that deploys it, and so
-must the environment's record in `.vibecarbon/state.json`, which is what says
+must the environment's record in `.carbon8/state.json`, which is what says
 the environment is fenced. Git ignores both. With the record but not the key
-(a checkout that has `.vibecarbon/` but not `.env.local`), the deploy stops
+(a checkout that has `.carbon8/` but not `.env.local`), the deploy stops
 and asks you to paste the key again, rather than quietly hand the app the
 shared key. A fresh checkout takes the record from the project's state bucket
-when a command starts: `.vibecarbon.json` says where under `stateStore` (the
+when a command starts: `.carbon8.json` says where under `stateStore` (the
 first deploy adds it, so commit that file), and reading it needs the storage
 keys in `.env.local`. A checkout that cannot read the record stops there
 rather than deploy without it. The deploy SSH key is never in the bucket, so
-copy `.vibecarbon/` from the checkout you last deployed from before you deploy
+copy `.carbon8/` from the checkout you last deployed from before you deploy
 from another one. One case is not caught: a checkout of a commit from before
 the first deploy has no `stateStore`, so the deploy has no record that the
 environment was fenced, and the app gets the shared key with no warning.

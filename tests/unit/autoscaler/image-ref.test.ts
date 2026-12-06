@@ -202,7 +202,7 @@ describe('every cluster-autoscaler reference site is pinned to the constant', ()
   it('applyK3sManifests renders the sidecar image and re-pins the autoscaler image', () => {
     // Belt-and-braces for projects generated before the mirror landed: their
     // checked-in copy of the manifest still carries the registry.k8s.io ref,
-    // and `vibecarbon deploy` applies from the PROJECT dir, not from carbon/.
+    // and `carbon8 deploy` applies from the PROJECT dir, not from carbon/.
     // The set-image makes src/lib/images.js authoritative at deploy time
     // regardless of what the project's manifest says.
     const k3s = readRepoFile('src/lib/deploy/k8s/k3s.js');
@@ -252,7 +252,7 @@ describe('mirror job copies the manifest — never rebuilds, never multi-arch', 
   });
 
   it('selects the linux/amd64 child manifest only', () => {
-    // vibecarbon is x86-64 only (see tests/unit/deploy/workflow-platforms.test.ts);
+    // carbon8 is x86-64 only (see tests/unit/deploy/workflow-platforms.test.ts);
     // copying upstream's full index would haul arm64/s390x/ppc64le blobs into
     // our org for nothing.
     expect(code).toMatch(/architecture\s*==\s*"amd64"/);

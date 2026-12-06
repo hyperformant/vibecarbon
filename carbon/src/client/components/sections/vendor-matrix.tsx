@@ -9,7 +9,7 @@ import { Section } from '../ui/section';
 import perfData from './vendor-matrix-data.json';
 
 /*
- * vibecarbon.com-specific section for HomePreview (the coming marketing
+ * carbon8.dev-specific section for HomePreview (the coming marketing
  * homepage); shipped on purpose, crib freely. Wire it in when HomePreview
  * becomes Home.
  *
@@ -248,7 +248,7 @@ export default function VendorMatrix() {
             Fast Automated DevOps.
           </h2>
           <p className="text-muted-foreground mx-auto mt-4 max-w-2xl text-balance sm:text-lg">
-            Vibecarbon CLI commands are constantly tested and optimized for speed and reliability on
+            Carbon8 CLI commands are constantly tested and optimized for speed and reliability on
             real infrastructure.
           </p>
         </div>

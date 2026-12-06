@@ -19,7 +19,7 @@ a copy per tier, and each is now written once:
   through public DNS); on k8s it runs the ACME issuance watchdog once a
   minute and names cert-manager as the one retrying, on compose it reads
   the Traefik log tail. The snapshot copies acme.json from the role primary,
-  or Secret/vibecarbon-tls from the serving cluster.
+  or Secret/carbon8-tls from the serving cluster.
 - `writeHaRecords` (`src/lib/deploy/dns-result.js`) writes both HA tiers'
   records from the deploy's nodes, at each tier's own target: a compose
   server's IP, a k8s side's ingress IP. `k8sHaSideNode` moved into

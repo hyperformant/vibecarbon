@@ -2,7 +2,7 @@
 export type Config = Record<string, any>;
 
 /**
- * An in-memory `.vibecarbon.json` behind a stand-in for `updateProjectConfig`
+ * An in-memory `.carbon8.json` behind a stand-in for `updateProjectConfig`
  * (src/lib/config.js), for tests that mock lib/config.js instead of writing a
  * real file.
  *

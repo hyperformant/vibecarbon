@@ -210,9 +210,9 @@ describe('resolveDeployMode: a recorded mode and an explicit -mode', () => {
           'deploy k8s again. to rebuild it as k8s-ha, back it up, destroy it, then deploy it ' +
           'with the new mode and its data from that backup:',
         // One shot: the bare command asks which action.
-        'vibecarbon backup prod -action create',
-        'vibecarbon destroy prod',
-        'vibecarbon deploy prod -mode k8s-ha -restore latest',
+        'carbon8 backup prod -action create',
+        'carbon8 destroy prod',
+        'carbon8 deploy prod -mode k8s-ha -restore latest',
       ].join('\n'),
     ]);
     expect(clackMock.select).not.toHaveBeenCalled();
@@ -221,8 +221,8 @@ describe('resolveDeployMode: a recorded mode and an explicit -mode', () => {
     // one's and asks which: the line says to pick the old one.
     await expect(run({ compose: true }, recordedEnv('k8s-ha'))).rejects.toBeInstanceOf(Exit);
     expect(said(clackMock.log.error)[0].split('\n').slice(-3)).toEqual([
-      'vibecarbon deploy prod -mode compose',
-      'vibecarbon restore prod -source latest',
+      'carbon8 deploy prod -mode compose',
+      'carbon8 restore prod -source latest',
       'since the new database keeps backups too, restore asks which lineage to restore and ' +
         "prints a command for each: run the one for the old database's lineage, not the one " +
         'recorded for this environment.',
@@ -238,8 +238,8 @@ describe('resolveDeployMode: a recorded mode and an explicit -mode', () => {
         "prod's first deploy as k8s stopped before it finished, and a deploy keeps the mode on " +
           'record, so -mode k8s-ha would deploy k8s again. it has no data to keep yet, so to ' +
           'start it over as k8s-ha, destroy what that deploy made, then deploy it with the new mode:',
-        'vibecarbon destroy prod',
-        'vibecarbon deploy prod -mode k8s-ha',
+        'carbon8 destroy prod',
+        'carbon8 deploy prod -mode k8s-ha',
       ].join('\n'),
     ]);
     // A redeploy that stopped part way keeps the last finished deploy's
@@ -250,7 +250,7 @@ describe('resolveDeployMode: a recorded mode and an explicit -mode', () => {
       deployedAt: '2026-11-30T00:00:00Z',
     });
     await expect(run({ k8s: true, ha: true }, redeploy)).rejects.toBeInstanceOf(Exit);
-    expect(said(clackMock.log.error)[0]).toContain('\nvibecarbon backup prod -action create\n');
+    expect(said(clackMock.log.error)[0]).toContain('\ncarbon8 backup prod -action create\n');
   });
 
   it('-mode on the record a destroy left wins, said in one line', async () => {

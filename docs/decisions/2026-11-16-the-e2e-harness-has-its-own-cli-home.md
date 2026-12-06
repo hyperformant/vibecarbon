@@ -1,11 +1,11 @@
 # 2026-11-16: The e2e harness has its own CLI home (#503)
 
-Real-infrastructure e2e runs now keep their CLI state in `~/.vibecarbon-e2e`
-instead of the developer's `~/.vibecarbon`. `tests/e2e/utils/e2e-home.js` sets
-`VIBECARBON_HOME` when it is imported, and the runner, `scripts/iter-step.js`
+Real-infrastructure e2e runs now keep their CLI state in `~/.carbon8-e2e`
+instead of the developer's `~/.carbon8`. `tests/e2e/utils/e2e-home.js` sets
+`CARBON8_HOME` when it is imported, and the runner, `scripts/iter-step.js`
 and `scripts/sweep-hetzner.js` import it before anything else. A
-`VIBECARBON_HOME` already in the environment wins. Nothing in the real
-`~/.vibecarbon` is moved or deleted.
+`CARBON8_HOME` already in the environment wins. Nothing in the real
+`~/.carbon8` is moved or deleted.
 
 **Why:** the unit and integration tiers got their own home earlier, but the
 e2e runner did not. Every e2e `create` and `deploy` wrote the developer's real

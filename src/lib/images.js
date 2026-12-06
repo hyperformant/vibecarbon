@@ -30,12 +30,12 @@ export function dbImageRef() {
 // The dev channel: .github/workflows/publish-db-image-dev.yml publishes every
 // branch build of docker/postgres-walg here, as `${DB_IMAGE_TAG}-<sha12>`
 // (see DEV_DB_IMAGE_SHA_LENGTH), and cleanup-db-image-dev.yml prunes it after
-// 14 days. Nothing selects it by default: only VIBECARBON_DB_IMAGE does.
+// 14 days. Nothing selects it by default: only CARBON8_DB_IMAGE does.
 export const DEV_DB_IMAGE = 'ghcr.io/hyperformant/postgres-dev';
 export const DEV_DB_IMAGE_SHA_LENGTH = 12;
 
 /** The env var that swaps the db image for a full `repo:tag` ref (testing only). */
-export const DB_IMAGE_OVERRIDE_ENV = 'VIBECARBON_DB_IMAGE';
+export const DB_IMAGE_OVERRIDE_ENV = 'CARBON8_DB_IMAGE';
 
 // Where the "using dev db image" warning goes. Plain stderr by default so this
 // module stays dependency-free (scripts/mirror-matrix.mjs imports it in CI
@@ -57,7 +57,7 @@ function warnOnce(msg) {
 }
 
 /**
- * What is wrong with VIBECARBON_DB_IMAGE, as one line, or null when it is
+ * What is wrong with CARBON8_DB_IMAGE, as one line, or null when it is
  * unset or a usable `repo:tag`. cli.js checks this before any command runs, so
  * a typo stops the CLI with this line instead of a stack mid-deploy.
  *
@@ -93,7 +93,7 @@ function splitImageRef(raw) {
  * THE db image every mode runs: create, upgrade and every deploy bundle write
  * it into .env, k8s renders it into the chart values, and local `up` hands it
  * to compose on every start (so a stale .env value never decides). Default is
- * the pinned release (DB_IMAGE:DB_IMAGE_TAG). VIBECARBON_DB_IMAGE (a full
+ * the pinned release (DB_IMAGE:DB_IMAGE_TAG). CARBON8_DB_IMAGE (a full
  * `repo:tag`, e.g. a dev channel build) replaces it, and while it is set the
  * resolver warns, once per process, that this is not a production image.
  * Unset the variable and the next up, upgrade or deploy is back on the
@@ -118,7 +118,7 @@ export function resolveDbImage({ env = process.env, warn = warnOnce } = {}) {
  * the environment above .env for interpolation, so the CLI decides locally
  * just as the deploy bundle does on a server: a project .env that lacks the
  * pair (the carbon/ source tree's dev-init writes none) still works, and a
- * dev-channel ref a past `create` wrote while VIBECARBON_DB_IMAGE was set is
+ * dev-channel ref a past `create` wrote while CARBON8_DB_IMAGE was set is
  * never run silently once the variable is gone. While it is set,
  * resolveDbImage warns.
  *
@@ -156,7 +156,7 @@ export const NODE_RUNTIME_INPUTS_SHA256 =
 // built) by k8s deploys. Bumping the tag here + docker/carbon-autoscaler/
 // Dockerfile is the whole version-bump surface. Publish to ghcr (GitHub
 // Container Registry) under the hyperformant org (this repo is
-// hyperformant/vibecarbon). The package must be PUBLIC so k3s nodes pull
+// hyperformant/carbon8). The package must be PUBLIC so k3s nodes pull
 // without a secret.
 export const CARBON_AUTOSCALER_IMAGE = 'ghcr.io/hyperformant/carbon-autoscaler';
 // The tag MUST move whenever the image changes, config included: every
@@ -695,7 +695,7 @@ export const K3S_VERSION = 'v1.37.2+k3s1';
  * image named here is reachable is the ghcr mirror in registries.yaml, and
  * containerd's last-resort default endpoint fails fast on DNS.
  */
-export const K3S_SYSTEM_REGISTRY = 'vibecarbon-system.invalid';
+export const K3S_SYSTEM_REGISTRY = 'carbon8-system.invalid';
 
 /**
  * k3s's OWN system images (ruling D3), which k3s pulls by tag from
@@ -998,7 +998,7 @@ export function csiInstallImageRewrites(providerId, manifest = 'csi') {
 }
 
 /**
- * Throwaway probe pods `vibecarbon diagnose` runs in a cluster: busybox for
+ * Throwaway probe pods `carbon8 diagnose` runs in a cluster: busybox for
  * the in-cluster DNS/HTTP probe, netshoot for the deep network battery.
  * Pinned by tag and multi-arch index digest (both carry amd64), so a
  * diagnosis never depends on what a floating tag resolved to that day.

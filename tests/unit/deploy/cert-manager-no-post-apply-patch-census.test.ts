@@ -3,7 +3,7 @@
  *
  * Every setting renders into the one apply (render-cert-manager.mjs), so a
  * re-apply is a no-op; a later in-place change rolls the controller, which
- * can miss a restored Secret/vibecarbon-tls and issue a new certificate.
+ * can miss a restored Secret/carbon8-tls and issue a new certificate.
  * Why: docs/decisions/2026-10-31-certificates-are-reused-and-first-issuance-does-not-block.md
  *
  * Walks src/ and the template's deploy surfaces: a kubectl argv (JS) or line

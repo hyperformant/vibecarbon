@@ -1,10 +1,10 @@
 /**
  * Type definitions for the billing-catalog snapshot. Kept separate from the
- * generated data file (`billing-catalog.ts`) so `vibecarbon configure` can
+ * generated data file (`billing-catalog.ts`) so `carbon8 configure` can
  * regenerate the data without touching these stable types.
  *
  * The catalog is a price-sorted list of the products the operator activated in
- * their provider (via `vibecarbon configure` → Payments). Each activated product
+ * their provider (via `carbon8 configure` → Payments). Each activated product
  * becomes a tier shown on the public pricing surface. The template's generic
  * free/starter/pro demo (in `pricing.ts`) is separate and used when the catalog
  * is empty.
@@ -28,7 +28,7 @@ export interface CatalogTier {
 
 export interface BillingCatalog {
   provider: 'stripe' | 'paddle' | 'polar' | null;
-  /** ISO 8601 timestamp of the last `vibecarbon configure` snapshot. */
+  /** ISO 8601 timestamp of the last `carbon8 configure` snapshot. */
   generatedAt: string | null;
   /** Activated tiers, sorted by `amount` ascending. */
   tiers: CatalogTier[];

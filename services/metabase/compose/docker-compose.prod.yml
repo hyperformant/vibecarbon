@@ -4,7 +4,7 @@
 # Adds:
 # - The https URLs for metabase.<domain>. Its Traefik route (super_admin
 #   ForwardAuth, security headers, HTTP to HTTPS) is in the
-#   volumes/traefik/vibecarbon-routes.yml the deploy renders.
+#   volumes/traefik/carbon8-routes.yml the deploy renders.
 
 services:
   metabase:

@@ -14,7 +14,7 @@
  * - REST auth is `X-Auth-Token: <SCALEWAY_SECRET_KEY>`; Pulumi also needs the
  *   access key and project id (buildIacEnv).
  * - SSH keys are Project-level, rewritten into every instance at boot, so
- *   createServer takes none and each vibecarbon project needs its own
+ *   createServer takes none and each carbon8 project needs its own
  *   Scaleway Project. Why: docs/decisions/2026-08-09-scaleway-needs-a-dedicated-project-and-a-policy-bound-application-key.md
  * - Every listing is scoped to SCALEWAY_DEFAULT_PROJECT_ID (projectScope).
  * - deleteServer is a full teardown chain. Why: docs/decisions/2026-08-22-a-scaleway-server-delete-is-a-full-teardown-chain.md
@@ -213,7 +213,7 @@ function stackTags(labels) {
 
 /**
  * Whose a resource is by its tags, as a destroy line says it: `project
- * <p>, environment <e>`, or `no vibecarbon project` when it carries no
+ * <p>, environment <e>`, or `no carbon8 project` when it carries no
  * project tag.
  * @param {string[]|undefined} tags
  * @returns {string}
@@ -222,7 +222,7 @@ function tagOwner(tags) {
   const { project, environment } = decodeLabels(tags ?? []);
   return project
     ? `project ${project}, environment ${environment ?? 'none'}`
-    : 'no vibecarbon project';
+    : 'no carbon8 project';
 }
 
 /**
@@ -243,7 +243,7 @@ function scalewayOperatorIds() {
     throw new Error(
       `Scaleway needs ${missing.join(' and ')} set alongside SCALEWAY_SECRET_KEY: Scaleway ` +
         'takes the access key, secret key and project id together. Set ' +
-        `${missing.join(' and ')} in your shell or the project's .env.local (vibecarbon ` +
+        `${missing.join(' and ')} in your shell or the project's .env.local (carbon8 ` +
         'configure, then Providers, then Scaleway, collects all three).',
     );
   }
@@ -251,7 +251,7 @@ function scalewayOperatorIds() {
 }
 
 /**
- * The one Scaleway project vibecarbon reads and changes:
+ * The one Scaleway project carbon8 reads and changes:
  * SCALEWAY_DEFAULT_PROJECT_ID. A key can see every project in its
  * organization, and a listing sent without a project filter returns them
  * all, so a destroy sweep, the autoscaler's refresh or a firewall lookup
@@ -268,9 +268,9 @@ export function configuredProjectId() {
   const projectId = readOperatorVar('SCALEWAY_DEFAULT_PROJECT_ID').value;
   if (projectId) return projectId;
   throw new Error(
-    'SCALEWAY_DEFAULT_PROJECT_ID is not set, so vibecarbon reads and changes nothing on ' +
+    'SCALEWAY_DEFAULT_PROJECT_ID is not set, so carbon8 reads and changes nothing on ' +
       'Scaleway: a key can see more than one project, and without it a listing would hold ' +
-      "other projects' servers, IPs and security groups too. Run vibecarbon configure and " +
+      "other projects' servers, IPs and security groups too. Run carbon8 configure and " +
       "pick Providers, then Scaleway, or set it in your shell or the project's .env.local.",
   );
 }
@@ -646,15 +646,15 @@ export class ScalewayProvider extends BaseProvider {
   ];
 
   /**
-   * The block storage SKU every volume vibecarbon makes bills as, by zone:
+   * The block storage SKU every volume carbon8 makes bills as, by zone:
    * "Volume Low Latency 5K", an SBS volume in the default 5K class. Both the
    * 40 GB root (an `sbs_volume` that names no class, the compose and k8s
-   * programs and createServer) and the db PVC (scaleway-block-vibecarbon, a
+   * programs and createServer) and the db PVC (scaleway-block-carbon8, a
    * StorageClass with no parameters, which the CSI driver v0.3.6 leaves to
    * the Block API's default) are created in it; the grid's test pins both
    * (tests/unit/scripts/cost-grid.test.ts). The catalog's other 5K entry,
    * "Volume SSD" (volume-bssd), is the Instance API's legacy b_ssd type,
-   * which vibecarbon never creates. Not yet confirmed on an invoice.
+   * which carbon8 never creates. Not yet confirmed on an invoice.
    * @param {string} zone
    * @returns {string}
    */
@@ -725,7 +725,7 @@ export class ScalewayProvider extends BaseProvider {
    * distinct and to live in this file.
    * @type {string}
    */
-  static K8S_STORAGE_CLASS = 'scaleway-block-vibecarbon';
+  static K8S_STORAGE_CLASS = 'scaleway-block-carbon8';
   static CSI_DRIVER = {
     name: 'csi.scaleway.com',
     regionKeys: ['topology.csi.scaleway.com/zone'],
@@ -1551,7 +1551,7 @@ export class ScalewayProvider extends BaseProvider {
         throw new Error(
           `Failed to delete server: ${server.name ?? serverId} (${serverId}) is in Scaleway ` +
             `project ${server.project ?? 'unknown'}, not SCALEWAY_DEFAULT_PROJECT_ID's ` +
-            `${projectId}, so vibecarbon leaves it alone`,
+            `${projectId}, so carbon8 leaves it alone`,
         );
       }
       const root = server.volumes?.['0'];
@@ -1568,7 +1568,7 @@ export class ScalewayProvider extends BaseProvider {
       throw Object.assign(
         new Error(
           `Failed to delete server: reading server ${serverId} in ${zone} answered ` +
-            `${cause.message}, so vibecarbon could not confirm it is in ` +
+            `${cause.message}, so carbon8 could not confirm it is in ` +
             `SCALEWAY_DEFAULT_PROJECT_ID's project ${projectId}. Nothing was terminated or ` +
             'deleted; run this again once Scaleway answers',
         ),
@@ -1970,7 +1970,7 @@ export class ScalewayProvider extends BaseProvider {
     if (groups.length > 1) {
       throw new Error(
         `Scaleway has ${groups.length} security groups named ${name} in this project ` +
-          `(${groups.map((g) => `${g.id} in ${g.zone}`).join(', ')}), so vibecarbon cannot ` +
+          `(${groups.map((g) => `${g.id} in ${g.zone}`).join(', ')}), so carbon8 cannot ` +
           "tell which one is this stack's: a leaked twin could shadow the live group, and " +
           'rules written to it would protect nothing. Nothing was changed. Delete the one no ' +
           'server uses in the Scaleway console, then run this again.',
@@ -2458,7 +2458,7 @@ export class ScalewayProvider extends BaseProvider {
     if (complete) return items;
     throw new Error(
       status === undefined
-        ? 'a zone holds more flexible IPs than vibecarbon reads'
+        ? 'a zone holds more flexible IPs than carbon8 reads'
         : `GET /ips failed: HTTP ${status}`,
     );
   }
@@ -2610,7 +2610,7 @@ export class ScalewayProvider extends BaseProvider {
             serverTerminating: true,
             reason:
               `it is still attached to server ${server}, which was still terminating when ` +
-              `vibecarbon stopped waiting after ${TERMINATE_WAIT_MS / 60_000} minutes`,
+              `carbon8 stopped waiting after ${TERMINATE_WAIT_MS / 60_000} minutes`,
           });
           continue;
         }

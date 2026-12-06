@@ -4,7 +4,7 @@ Each provider has two price members: `fetchPrices`, every price its APIs
 state as price records (`{item, amount, currency, unit, location, source,
 url, checked}`), and `DOC_PRICES`, the few no API states. One resolver,
 `priceOf` (src/lib/sizing.js), answers live record, then the per-user cache
-of the last live read (`~/.vibecarbon/prices/<provider>.json`,
+of the last live read (`~/.carbon8/prices/<provider>.json`,
 src/lib/price-cache.js), then the documented price. The wizard and
 `scripts/cost-grid.js` print `est` after any total with a price that is not
 from this run's live read. `IPV4_MONTHLY`, the Hetzner floating IP and

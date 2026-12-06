@@ -174,7 +174,7 @@ for (const cloud of CLOUDS) {
 
     it('rows that do not carry the scratch prefix read clean', async () => {
       const result = await check(cloud, {
-        pages: [[cloud.row('vibecarbon-web-prod-firewall'), cloud.row('my-testapp-clone')]],
+        pages: [[cloud.row('carbon8-web-prod-firewall'), cloud.row('my-testapp-clone')]],
       });
       expect(result.status).toBe('ok');
       expect(result.detail).toBeUndefined();

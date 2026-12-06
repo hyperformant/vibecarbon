@@ -5,20 +5,20 @@ This guide explains the differences between local development and production dep
 ## Deploying to production
 
 ```bash
-vibecarbon deploy
+carbon8 deploy
 ```
 
 is the supported path to production. It provisions servers on your chosen cloud provider via Pulumi, configures DNS and TLS, syncs environment variables and secrets, sets up S3-compatible backup storage, and starts the services, all from one command.
 
-See the in-app deployment guide (`content/docs/deployment.mdx`, rendered at `/docs/deployment`) for the full flow, provider options, and Kubernetes/HA modes. The rest of this document describes the production **stack** (the services and settings that differ between local and production regardless of how you deploy), plus an appendix on what `vibecarbon deploy` does under the hood.
+See the in-app deployment guide (`content/docs/deployment.mdx`, rendered at `/docs/deployment`) for the full flow, provider options, and Kubernetes/HA modes. The rest of this document describes the production **stack** (the services and settings that differ between local and production regardless of how you deploy), plus an appendix on what `carbon8 deploy` does under the hood.
 
 ## Keeping servers up to date
 
-Every server installs Ubuntu's security updates by itself each day, but it never restarts by itself, and Docker Engine on Docker Compose servers is not updated by the daily job. Run `vibecarbon update <env>` from your project to install what is waiting and restart what needs it, one server at a time, after it shows you the plan and the downtime to expect. The app tells super admins when a restart is due. See "Security updates and restarts" in `docs/security.md` and the `update` section of the CLI docs.
+Every server installs Ubuntu's security updates by itself each day, but it never restarts by itself, and Docker Engine on Docker Compose servers is not updated by the daily job. Run `carbon8 update <env>` from your project to install what is waiting and restart what needs it, one server at a time, after it shows you the plan and the downtime to expect. The app tells super admins when a restart is due. See "Security updates and restarts" in `docs/security.md` and the `update` section of the CLI docs.
 
 ## Architecture Differences
 
-The same four services run in both places: your Postgres 17 (`db`, with pg_cron and WAL-G), your app (`app`, the Hono API with Better Auth, serving the SPA), Traefik, and in production the socket proxy the admin Infrastructure page reads containers and logs through. Traefik reads no Docker API on servers: the deploy writes its routes to `volumes/traefik/vibecarbon-routes.yml`. What changes is how they are tuned and exposed.
+The same four services run in both places: your Postgres 17 (`db`, with pg_cron and WAL-G), your app (`app`, the Hono API with Better Auth, serving the SPA), Traefik, and in production the socket proxy the admin Infrastructure page reads containers and logs through. Traefik reads no Docker API on servers: the deploy writes its routes to `volumes/traefik/carbon8-routes.yml`. What changes is how they are tuned and exposed.
 
 ### Local Development
 **Goal**: Fast startup, minimal resources, easy debugging
@@ -60,7 +60,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 **Production**: Postgres is reachable only on the private network. The app connects to `db:5432` with its own pool (`max: 10` per replica, `src/server/db/client.ts`) against `max_connections=200`. No firewall rule opens 5432 to the internet or to your IP. To run SQL by hand:
 
 ```bash
-vibecarbon shell            # SSH to the server
+carbon8 shell            # SSH to the server
 docker compose exec db psql -U postgres
 ```
 
@@ -84,7 +84,7 @@ A BI tool or script that needs the database runs next to it (an add-on, or a job
 .
 ├── docker-compose.yml               # Base (local + production)
 ├── docker-compose.prod.yml          # Production enhancements
-├── docker-compose.observability.yml # Optional: Grafana, Prometheus, Loki (via `vibecarbon add observability`)
+├── docker-compose.observability.yml # Optional: Grafana, Prometheus, Loki (via `carbon8 add observability`)
 ├── k8s/                             # Kubernetes manifests (deploy applies k8s/base)
 └── k8s/overlays/                    # Example overlay on top of k8s/base (no deploy applies it)
 ```
@@ -133,7 +133,7 @@ SMTP_PORT=587
 SMTP_USER=apikey
 SMTP_PASS=your_api_key
 
-# S3 storage for uploads (`vibecarbon deploy` provisions the bucket and
+# S3 storage for uploads (`carbon8 deploy` provisions the bucket and
 # writes these; when any is missing, uploads are disabled and the app still boots)
 S3_ENDPOINT=https://your-provider-endpoint
 S3_REGION=us-east-1
@@ -186,7 +186,7 @@ docker compose ps
 docker compose exec db psql -U postgres -c 'select 1'
 ```
 
-Once the production stack checks out locally, deploy it with `vibecarbon deploy` (see [Deploying to production](#deploying-to-production) above). For what that command does under the hood, see [Under the hood / manual operation](#under-the-hood--manual-operation).
+Once the production stack checks out locally, deploy it with `carbon8 deploy` (see [Deploying to production](#deploying-to-production) above). For what that command does under the hood, see [Under the hood / manual operation](#under-the-hood--manual-operation).
 
 ## Monitoring Production
 
@@ -239,9 +239,9 @@ Each app replica holds at most 10. Many idle connections from one client usually
 **Problem**: Queries are slow under load
 
 **Solution**: Find the slow query, then index or scale
-- `EXPLAIN ANALYZE` the query over `vibecarbon shell`; add an index for the filter
+- `EXPLAIN ANALYZE` the query over `carbon8 shell`; add an index for the filter
 - Resource limits keep the database's share of the box predictable
-- Scale the app tier (`vibecarbon scale`) when the app, not the database, is the bottleneck
+- Scale the app tier (`carbon8 scale`) when the app, not the database, is the bottleneck
 
 ## Rate Limiting Considerations
 
@@ -272,7 +272,7 @@ http:
 **Option 2: Add Redis for Shared State**
 Add the Redis service and configure the rate limiter to use it:
 ```bash
-vibecarbon add redis
+carbon8 add redis
 ```
 Then update the rate limiter configuration to use Redis as the backing store.
 
@@ -293,7 +293,7 @@ Use `docker stats` to ensure limits are appropriate.
 ### 4. Scale Horizontally
 For more capacity, resize the server (Compose, blue-green: the app pauses while its database moves) or add workers (Kubernetes, the autoscaler's floor and ceiling):
 ```bash
-vibecarbon scale <env>
+carbon8 scale <env>
 ```
 
 ### 5. Use External Database for Large Deployments
@@ -304,7 +304,7 @@ For very large deployments, consider external managed PostgreSQL:
 
 ## Under the hood / manual operation
 
-`vibecarbon deploy` is the recommended way to get the production stack onto a server: it provisions the machine, wires up DNS/TLS, syncs secrets, and starts the services for you. This section shows what it's doing under the hood, useful for debugging a deploy or for air-gapped/manual operation. It is not the recommended path.
+`carbon8 deploy` is the recommended way to get the production stack onto a server: it provisions the machine, wires up DNS/TLS, syncs secrets, and starts the services for you. This section shows what it's doing under the hood, useful for debugging a deploy or for air-gapped/manual operation. It is not the recommended path.
 
 ```bash
 # SSH to your production server

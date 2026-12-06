@@ -1,9 +1,9 @@
 # 2026-12-02: A deploy never resizes a running HA pair (#698)
 
-A fix. `vibecarbon deploy -server-type` on a compose-ha or k8s-ha pair that
+A fix. `carbon8 deploy -server-type` on a compose-ha or k8s-ha pair that
 has run (`deployedAt` on record) is refused by the deploy wizard
 (`gatherDeploymentConfig` in `src/lib/deploy/prompts.js`), before the token
-prompt, with the `vibecarbon scale <env> -type <type>` line. A `-server-type`
+prompt, with the `carbon8 scale <env> -type <type>` line. A `-server-type`
 the primary already runs (every role, on k8s-ha) is dropped there, so the
 deploy keeps every server's recorded type (`serverTypeRequested` stays
 false), as a deploy without the flag does. A first deploy, including a rerun

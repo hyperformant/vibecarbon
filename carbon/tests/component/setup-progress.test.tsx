@@ -124,7 +124,7 @@ describe('SetupProgress stepper', () => {
     // No row highlight: state lives on the circle.
     expect(row.className).not.toMatch(/bg-/);
 
-    const copy = within(row).getByRole('button', { name: /vibecarbon configure analytics/ });
+    const copy = within(row).getByRole('button', { name: /carbon8 configure analytics/ });
     expect(copy.className).toContain('relative');
     expect(copy.className).toContain('z-30');
 
@@ -166,7 +166,7 @@ describe('SetupProgress stepper', () => {
     await user.click(stepButton(/Email/));
     expect(eyebrow()).toHaveTextContent('✓ Done · Step 3 of 7');
     expect(within(spotlight()).getAllByRole('radio')).toHaveLength(4);
-    expect(within(spotlight()).getByText('vibecarbon configure email resend')).toBeInTheDocument();
+    expect(within(spotlight()).getByText('carbon8 configure email resend')).toBeInTheDocument();
   });
 
   it('offers "Skip payments" only on the payments step', async () => {

@@ -95,7 +95,7 @@ describe('sshUnreachableDiagnosis', () => {
     const msg = sshUnreachableDiagnosis('159.203.64.163', true);
     expect(msg).toContain('159.203.64.163');
     expect(msg).toContain('operatorCidrs');
-    expect(msg).toContain('vibecarbon access add');
+    expect(msg).toContain('carbon8 access add');
     expect(msg).toContain('api.ipify.org');
     expect(msg).toContain('PASSED');
   });
@@ -105,7 +105,7 @@ describe('sshUnreachableDiagnosis', () => {
     expect(msg).toContain('unreachable on :22');
     expect(msg).toContain('node being down');
     // Must NOT hand triage a firewall headline it has not earned.
-    expect(msg).not.toContain('vibecarbon access add');
+    expect(msg).not.toContain('carbon8 access add');
     expect(msg).not.toContain('almost certainly');
   });
 

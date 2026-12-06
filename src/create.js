@@ -1,12 +1,12 @@
 /**
- * Vibecarbon Create Command
+ * Carbon8 Create Command
  * Scaffolds a complete Hono + Vite + React 19 + PostgreSQL stack
  *
  * Usage:
- *   vibecarbon create my-app            # Create new project
- *   vibecarbon create my-app -y         # Skip prompts, use defaults
- *   vibecarbon create my-app -pm pnpm   # Use pnpm instead of npm
- *   vibecarbon create -h                # Show help
+ *   carbon8 create my-app            # Create new project
+ *   carbon8 create my-app -y         # Skip prompts, use defaults
+ *   carbon8 create my-app -pm pnpm   # Use pnpm instead of npm
+ *   carbon8 create -h                # Show help
  */
 
 import { execFileSync } from 'node:child_process';
@@ -68,7 +68,7 @@ const __dirname = dirname(__filename);
 const TEMPLATE_DIR = join(__dirname, '..', 'carbon');
 
 // Launch decision (2026-05-06, revised 2026-07-30): hide the interactive
-// package-manager prompt and default to npm. Running vibecarbon already
+// package-manager prompt and default to npm. Running carbon8 already
 // requires `npx`, so npm is guaranteed present on every machine that can
 // scaffold a project — pnpm would be one more thing to install before a
 // generated project works at all. The pnpm + bun code paths still work
@@ -94,7 +94,7 @@ const PLACEHOLDERS = {
 // dotenv writes; the deploy code (src/lib/deploy/**) patches them into k8s
 // manifests at deploy time. Substituting them here would bake a high-entropy
 // secret into a file that lands in `git ls-files` and trips the preflight
-// secret-scan during the next `vibecarbon deploy` — the exact regression
+// secret-scan during the next `carbon8 deploy`: the exact regression
 // fixed by this set (an ADMIN_PASSWORD once baked into a k8s values file).
 const SECRET_PLACEHOLDERS = new Set(['DB_PASSWORD', 'REPL_PASSWORD', 'ADMIN_PASSWORD']);
 
@@ -109,7 +109,7 @@ const SECRET_PLACEHOLDERS = new Set(['DB_PASSWORD', 'REPL_PASSWORD', 'ADMIN_PASS
 /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string, examples?: Array<{ command: string, description?: string }> }} */
 const SPEC = {
   name: 'create',
-  summary: 'Create a new Vibecarbon project',
+  summary: 'Create a new Carbon8 project',
   description: [
     "What's included:",
     '  • Hono API server with TypeScript',
@@ -143,13 +143,13 @@ const SPEC = {
       name: 'install',
       boolean: true,
       description:
-        "Run the package manager's install during create (default: deferred to first vibecarbon up)",
+        "Run the package manager's install during create (default: deferred to first carbon8 up)",
     },
     {
       name: 'skip-lockfile',
       boolean: true,
       description:
-        'Skip lockfile generation (faster; deploy will need `vibecarbon up` first to install)',
+        'Skip lockfile generation (faster; deploy will need `carbon8 up` first to install)',
     },
     {
       name: 'pm',
@@ -175,14 +175,13 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon create my-saas', description: 'create a project interactively' },
+    { command: 'carbon8 create my-saas', description: 'create a project interactively' },
     {
-      command:
-        'vibecarbon create my-saas -y -admin-email admin@example.com -admin-password secret123',
+      command: 'carbon8 create my-saas -y -admin-email admin@example.com -admin-password secret123',
       description: 'non-interactive (CI/CD)',
     },
     {
-      command: 'vibecarbon create my-saas -install',
+      command: 'carbon8 create my-saas -install',
       description: 'create + run pm install (git is initialized automatically)',
     },
   ],
@@ -362,7 +361,7 @@ function copyTemplate(templatePath, destPath, variables) {
  * nested config beneath the repo-root biome.json. A scaffolded standalone
  * project has no parent config, and Biome 2.x silently ignores a non-root config
  * that has no root above it — falling back to defaults that scan gitignored
- * dist/ / .claude/ / .vibecarbon/ output and break the generated pre-commit
+ * dist/ / .claude/ / .carbon8/ output and break the generated pre-commit
  * hook. Flip it in the generated project only; carbon/biome.json stays `false`.
  *
  * Targeted string replace (not JSON re-serialize) to preserve formatting.
@@ -413,7 +412,7 @@ function copyTemplateDir(templateSubdir, destDir, variables, exclude = []) {
 
 /**
  * Lay down the project's k8s/ tree. Add-ons are not in the template:
- * `vibecarbon add` installs them. The one copy rule for k8s/, so a test can
+ * `carbon8 add` installs them. The one copy rule for k8s/, so a test can
  * resolve what the Flux cluster files point at in the tree a new project
  * really gets (tests/unit/create/flux-kustomization-paths.test.ts).
  *
@@ -644,7 +643,7 @@ async function bootstrap(cliArgs) {
   } else {
     // Non-interactive validation
     if (!projectName) {
-      p.log.error('Project name required. Usage: npx create-vibecarbon <project-name> [options]');
+      p.log.error('Project name required. Usage: carbon8 create <project-name> [options]');
       process.exit(1);
     }
     const nameErr = validateProjectName(projectName);
@@ -718,7 +717,7 @@ async function bootstrap(cliArgs) {
           `Either upgrade pnpm:\n` +
           `  npm install -g pnpm@latest\n` +
           `or create the project with npm, which needs no install at all:\n` +
-          `  vibecarbon create ${projectName} -pm npm`,
+          `  carbon8 create ${projectName} -pm npm`,
       );
       process.exit(1);
     }
@@ -743,7 +742,7 @@ async function bootstrap(cliArgs) {
   const variables = {
     PROJECT_NAME: projectName,
     PROJECT_DISPLAY_NAME: displayName,
-    GITHUB_OWNER: projectName, // Default to project name; rewritten by `vibecarbon configure` → CI/CD and the GitOps deploy (writeGitHubRefs, lib/template-edits.js)
+    GITHUB_OWNER: projectName, // Default to project name; rewritten by `carbon8 configure` → CI/CD and the GitOps deploy (writeGitHubRefs, lib/template-edits.js)
     DB_PASSWORD: dbPassword,
     APP_DB_PASSWORD: appDbPassword,
     BETTER_AUTH_SECRET: betterAuthSecret,
@@ -795,7 +794,7 @@ async function bootstrap(cliArgs) {
   s.message('Generating configuration files');
   copyTemplate('package.json', join(projectDir, 'package.json'), variables);
   // Node line for the generated project. nvm/fnm/asdf read it locally and the
-  // shipped .github/workflows/vibecarbon-build.yml reads it via
+  // shipped .github/workflows/carbon8-build.yml reads it via
   // `node-version-file`, so the project's CI and its developers can't drift.
   // ci-setup.js re-installs it for projects created before it existed.
   // copyTemplate returns false (silently) when the template is missing. For
@@ -804,9 +803,7 @@ async function bootstrap(cliArgs) {
   // fails the first Actions run at setup-node with a far less obvious error.
   // Fail here instead, matching installNodeVersionFile's throw in ci-setup.js.
   if (!copyTemplate('.nvmrc', join(projectDir, '.nvmrc'), variables)) {
-    throw new Error(
-      `Template .nvmrc not found in ${TEMPLATE_DIR}, vibecarbon install is incomplete`,
-    );
+    throw new Error(`Template .nvmrc not found in ${TEMPLATE_DIR}, carbon8 install is incomplete`);
   }
   // Lock files are generated by the package manager during install — don't copy stale ones
   copyTemplate('tsconfig.json', join(projectDir, 'tsconfig.json'), variables);
@@ -923,7 +920,7 @@ async function bootstrap(cliArgs) {
   // pushed base (compose-backup.sh runs it) and once a deploy's TLS is trusted.
   copyTemplate('backup/tls-snapshot.sh', join(projectDir, 'backup/tls-snapshot.sh'), variables);
   chmodSync(join(projectDir, 'backup/tls-snapshot.sh'), 0o755);
-  // CI/CD workflow files are NOT shipped at create time — `vibecarbon
+  // CI/CD workflow files are NOT shipped at create time: `carbon8
   // configure` → CI/CD installs them from src/lib/ci-setup.js when the user
   // explicitly opts in. Direct deploy is the default; shipping the workflow
   // files in fresh projects would silently flip ciAvailable() and force
@@ -932,7 +929,7 @@ async function bootstrap(cliArgs) {
   copyTemplateDir('src', join(projectDir, 'src'), variables);
 
   // Generate a name-specific logo (Space Grotesk wordmark + icon lockup) from
-  // the display name, replacing the shipped Vibecarbon wordmark. The hex icon
+  // the display name, replacing the template's placeholder one. The hex icon
   // and favicon are left as-is. Cosmetic and deterministic, so on the off chance
   // it fails we keep the default logo rather than block project creation.
   try {
@@ -1006,8 +1003,8 @@ async function bootstrap(cliArgs) {
   );
   mkdirSync(join(projectDir, '.cursor', 'rules'), { recursive: true });
   copyTemplate(
-    '.cursor/rules/vibecarbon.mdc',
-    join(projectDir, '.cursor/rules/vibecarbon.mdc'),
+    '.cursor/rules/carbon8.mdc',
+    join(projectDir, '.cursor/rules/carbon8.mdc'),
     variables,
   );
 
@@ -1100,7 +1097,7 @@ async function bootstrap(cliArgs) {
     writePnpmWorkspaceSettings(projectDir);
   }
 
-  // Deps are deferred to `vibecarbon up` — it auto-installs on first run if
+  // Deps are deferred to `carbon8 up`: it auto-installs on first run if
   // node_modules is missing. Keeps `create` fast (e2e saw ~35s shaved
   // when running many `create` calls in parallel) and avoids running the
   // wrong PM against an empty tree. Opt-in via --install if you want the old
@@ -1128,7 +1125,7 @@ async function bootstrap(cliArgs) {
     }
     await tick();
   } else if (args.skipLockfile) {
-    // Caller opted out of lockfile gen — they'll run `vibecarbon up` (or
+    // Caller opted out of lockfile gen: they'll run `carbon8 up` (or
     // the install manually) before `deploy`. Used by tests that only
     // verify scaffolding, and by scripted CI flows that install later.
   } else if (
@@ -1145,13 +1142,13 @@ async function bootstrap(cliArgs) {
     // time as the floating ranges drifted. Copying the committed lock is
     // instant, and starts every project on the exact tree CI exercises.
     //
-    // node_modules is deliberately NOT materialized here — `vibecarbon up`
-    // installs on first run (see src/up.js), and `vibecarbon deploy` builds
+    // node_modules is deliberately NOT materialized here: `carbon8 up`
+    // installs on first run (see src/up.js), and `carbon8 deploy` builds
     // inside Docker from this lockfile.
     s.message('Writing package-lock.json');
     await tick();
   } else {
-    // Generate the lockfile so `vibecarbon deploy` straight after create
+    // Generate the lockfile so `carbon8 deploy` straight after create
     // (no `up`) has one for the Dockerfile's COPY. Reached by pnpm and bun,
     // and by npm only if the template ships no lockfile (a packaging fault
     // tests/unit/template pins). pnpm uses lockfile-only mode; npm needs a
@@ -1233,7 +1230,7 @@ async function bootstrap(cliArgs) {
     // manager, lefthook.yml in the template gives them a starting point:
     // `npx lefthook install` replaces these with that config. The secret
     // scanner lives at scripts/secret-scan.mjs (copied from the template), so
-    // the hook works without the vibecarbon CLI installed globally. Both
+    // the hook works without the carbon8 CLI installed globally. Both
     // hooks step aside while node_modules is absent (src/lib/project-hooks.js).
     const hooksDir = join(projectDir, '.git', 'hooks');
     writeFileSync(join(hooksDir, 'pre-commit'), preCommitHook(packageManager));
@@ -1247,7 +1244,7 @@ async function bootstrap(cliArgs) {
     );
   }
 
-  // Store template version and file checksums for `vibecarbon upgrade`
+  // Store template version and file checksums for `carbon8 upgrade`
   s.message('Recording file checksums');
   const upgradeableFiles = getUpgradeableFiles(TEMPLATE_DIR);
   const fileChecksums = {};
@@ -1262,7 +1259,7 @@ async function bootstrap(cliArgs) {
       }
     }
   }
-  // ONE write: two whole-file writes of .vibecarbon.json once let the second
+  // ONE write: two whole-file writes of .carbon8.json once let the second
   // drop `templateVersion` and `fileChecksums`, so the first `upgrade` had no
   // baseline. Written before the initial commit, so the commit captures it.
   // bucketSalt is made once and never rotated: every derived bucket name
@@ -1289,14 +1286,14 @@ async function bootstrap(cliArgs) {
   );
   // This project's own Pulumi state passphrase: the value into .env.local
   // only (never .env, which ships to servers), its fingerprint into the
-  // .vibecarbon.json the initial commit captures. A value inherited from the
+  // .carbon8.json the initial commit captures. A value inherited from the
   // shell was not made for this project, so a new project makes its own.
   if (
     readOperatorVar(STATE_PASSPHRASE_KEY).value &&
     !getBootstrappedKeys().has(STATE_PASSPHRASE_KEY)
   ) {
     p.log.warn(
-      `Your shell exports ${STATE_PASSPHRASE_KEY}, which vibecarbon didn't make for this new project. This project made its own in .env.local. Unset the shell one before you deploy: a shell value wins over .env.local and won't match.`,
+      `Your shell exports ${STATE_PASSPHRASE_KEY}, which carbon8 didn't make for this new project. This project made its own in .env.local. Unset the shell one before you deploy: a shell value wins over .env.local and won't match.`,
     );
   }
   delete process.env[STATE_PASSPHRASE_KEY];
@@ -1311,10 +1308,10 @@ async function bootstrap(cliArgs) {
     s.message('Creating initial commit');
 
     // The hooks exist to gate the user's *future* commits. The template is
-    // vibecarbon-authored and already linted and scanned, so running them
+    // carbon8-authored and already linted and scanned, so running them
     // over all of it here would only cost time (lint runs when -install put
     // node_modules in place, and the scan reads every file).
-    const commitArgs = ['git', 'commit', '--no-verify', '-m', 'Initial commit from vibecarbon'];
+    const commitArgs = ['git', 'commit', '--no-verify', '-m', 'Initial commit from carbon8'];
 
     // `git commit` aborts when no author identity is configured. If neither
     // user.name nor user.email is set, prepend fallback identity via `-c`
@@ -1338,9 +1335,9 @@ async function bootstrap(cliArgs) {
         1,
         0,
         '-c',
-        'user.name=vibecarbon',
+        'user.name=carbon8',
         '-c',
-        'user.email=vibecarbon@users.noreply.github.com',
+        'user.email=carbon8@users.noreply.github.com',
       );
     }
 
@@ -1372,10 +1369,10 @@ async function bootstrap(cliArgs) {
     `cd ${projectName}`,
     '',
     '# Run locally:',
-    'vibecarbon up',
+    'carbon8 up',
     '',
     '# Deploy to cloud:',
-    'vibecarbon deploy',
+    'carbon8 deploy',
   ];
 
   p.note(formatCommandNote(nextSteps), 'Next steps');
@@ -1393,7 +1390,7 @@ async function bootstrap(cliArgs) {
 // the same). Garage requires GK + 24 hex for the id and 64 hex for the secret.
 const DEV_S3_ACCESS_KEY = 'GK6c6f63616c2d6465762d7333';
 const DEV_S3_SECRET_KEY = '6c6f63616c2d6465762d73332d7365637265742d6e6f742d666f722d70726f64';
-// A new project starts on the base ports; `vibecarbon up` picks an offset
+// A new project starts on the base ports; `carbon8 up` picks an offset
 // (and rewrites S3_ENDPOINT with it) only when those are taken.
 const DEV_PORT_OFFSET_AT_CREATE = '0';
 
@@ -1418,7 +1415,7 @@ function generateEnvLocal(projectName, variables, file = '.env.local') {
   const dbImage = resolveDbImage();
   return `# =============================================================================
 # PROJECT CONFIGURATION
-# Generated by create-vibecarbon - DO NOT COMMIT THIS FILE
+# Generated by carbon8 create - DO NOT COMMIT THIS FILE
 ${ENV_FILE_PURPOSE[file]}
 # =============================================================================
 
@@ -1427,7 +1424,7 @@ ${formatDotenvLine('PROJECT_NAME', projectName)}
 ${formatDotenvLine('VITE_PROJECT_NAME', projectName)}
 
 # Human-facing name (browser titles, PWA manifest, email sender). Substituted
-# into template files at create time; recorded here so \`vibecarbon upgrade\`
+# into template files at create time; recorded here so \`carbon8 upgrade\`
 # can re-substitute it into updated template files.
 ${formatDotenvLine('PROJECT_DISPLAY_NAME', variables.PROJECT_DISPLAY_NAME)}
 
@@ -1451,8 +1448,8 @@ ${formatDotenvLine('APP_DB_PASSWORD', variables.APP_DB_PASSWORD)}
 # HA PostgreSQL replication (used by the HA deploy mode: -mode k8s-ha)
 ${formatDotenvLine('REPL_PASSWORD', variables.REPL_PASSWORD)}
 
-# The database image docker-compose.yml pulls. Set by the vibecarbon CLI:
-# \`vibecarbon upgrade\` and every deploy rewrite it to the CLI's own version.
+# The database image docker-compose.yml pulls. Set by the carbon8 CLI:
+# \`carbon8 upgrade\` and every deploy rewrite it to the CLI's own version.
 ${formatDotenvLine('DB_IMAGE', dbImage.image)}
 ${formatDotenvLine('DB_IMAGE_TAG', dbImage.tag)}
 ${formatDotenvLine('TRAEFIK_IMAGE', traefikImageRef())}
@@ -1475,7 +1472,7 @@ ${formatDotenvLine('SITE_URL', 'http://localhost:5173')}
 # =============================================================================
 # OAUTH PROVIDERS (optional)
 # =============================================================================
-# The app reads these from its environment. Run \`vibecarbon configure\` (OAuth)
+# The app reads these from its environment. Run \`carbon8 configure\` (OAuth)
 # to fill them in; deploy ships them automatically. In the provider console
 # (Google Cloud / Microsoft Entra) set the authorized redirect URI to
 # <SITE_URL>/api/auth/callback/google or <SITE_URL>/api/auth/callback/microsoft.
@@ -1510,7 +1507,7 @@ ${formatDotenvLine('SMTP_SENDER_NAME', variables.PROJECT_DISPLAY_NAME)}
 # =============================================================================
 # ANALYTICS (optional - Plausible)
 # =============================================================================
-# Off until \`vibecarbon configure\` -> Analytics sets the domain. The app
+# Off until \`carbon8 configure\` -> Analytics sets the domain. The app
 # renders the script tag from these when it serves a page, nothing while the
 # domain is empty.
 ${formatDotenvLine('PLAUSIBLE_DOMAIN', '')}
@@ -1520,9 +1517,9 @@ ${formatDotenvLine('PLAUSIBLE_SCRIPT_URL', 'https://plausible.io/js/script.js')}
 # LOCAL S3 (dev uploads)
 # =============================================================================
 # Garage from docker-compose.override.yml (dev-only, never deployed). The key
-# is the one it imports at start. vibecarbon deploy overwrites every S3_* value
+# is the one it imports at start. carbon8 deploy overwrites every S3_* value
 # with the real bucket's. The port is 8333 + DEV_PORT_OFFSET unless DEV_S3_PORT
-# is set; vibecarbon up keeps S3_ENDPOINT in step when it changes the offset.
+# is set; carbon8 up keeps S3_ENDPOINT in step when it changes the offset.
 
 ${formatDotenvLine('S3_ENDPOINT', devS3Endpoint({ DEV_PORT_OFFSET: DEV_PORT_OFFSET_AT_CREATE }))}
 ${formatDotenvLine('S3_REGION', 'us-east-1')}
@@ -1557,7 +1554,7 @@ function generateReadme(projectName, packageManager = 'npm') {
   const run = packageManager === 'pnpm' ? 'pnpm' : packageManager === 'bun' ? 'bun run' : 'npm run';
   let readme = `# ${projectName}
 
-A modern web app built with Vibecarbon.
+A modern web app built with Carbon8.
 
 ## Stack
 
@@ -1576,7 +1573,7 @@ A modern web app built with Vibecarbon.
 Start everything with a single command:
 
 \`\`\`bash
-vibecarbon up
+carbon8 up
 \`\`\`
 
 This starts Docker containers, runs database migrations, and launches the dev servers.

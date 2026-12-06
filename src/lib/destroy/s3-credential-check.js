@@ -85,8 +85,8 @@ export function checkS3CredentialMismatch({
   // bucket lines stay.
   const keepsBuckets = !canPrompt && buckets.length > 0;
   const consequence = canPrompt
-    ? "destroy will prompt for the credentials; declining the prompt keeps the stack state and the environment's entry in .vibecarbon/state.json for a rerun"
-    : "destroy cannot open it, so the stack state and the environment's entry in .vibecarbon/state.json are kept for a rerun";
+    ? "destroy will prompt for the credentials; declining the prompt keeps the stack state and the environment's entry in .carbon8/state.json for a rerun"
+    : "destroy cannot open it, so the stack state and the environment's entry in .carbon8/state.json are kept for a rerun";
   const state = {
     resourceClass: 'pulumi-stack',
     resource: stackEnvs.join(', '),

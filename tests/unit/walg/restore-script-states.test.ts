@@ -104,8 +104,8 @@ function stubWalg(
           // disk pressure carries its gap record (wal-archive.sh).
           ...(mode === 'ok-with-gap'
             ? [
-                'echo "000000010000000000000003 2026-10-21T00:00:00Z" > "$2/vibecarbon-wal-gap"',
-                'echo "000000010000000000000004 2026-10-21T00:00:01Z" > "$2/vibecarbon-wal-gap.clearing"',
+                'echo "000000010000000000000003 2026-10-21T00:00:00Z" > "$2/carbon8-wal-gap"',
+                'echo "000000010000000000000004 2026-10-21T00:00:01Z" > "$2/carbon8-wal-gap.clearing"',
               ]
             : []),
         ].join('\n');
@@ -304,8 +304,8 @@ for (const [tier, build] of TIERS) {
       const r = run(build());
       expect(r.status, r.stderr).toBe(0);
       expect(read('base/marker')).toBe('restored');
-      expect(ls()).not.toContain('vibecarbon-wal-gap');
-      expect(ls()).not.toContain('vibecarbon-wal-gap.clearing');
+      expect(ls()).not.toContain('carbon8-wal-gap');
+      expect(ls()).not.toContain('carbon8-wal-gap.clearing');
     });
 
     it('a stale reseed state does not survive a restore (C16)', () => {

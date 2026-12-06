@@ -3,7 +3,7 @@
  *
  * carbon/docker-compose.yml requires DB_IMAGE/DB_IMAGE_TAG (`:?`). The
  * carbon/ source tree's .env never has them (dev-init writes none), so a
- * `pnpm dev:stop` / `vibecarbon down` there, or a reset, failed before compose
+ * `pnpm dev:stop` / `carbon8 down` there, or a reset, failed before compose
  * did anything. up, down and reset hand their child the resolved pair
  * (localComposeEnv), and so does up's `docker compose ps` probe. This drives
  * each command against a project whose .env lacks the pair, exactly the
@@ -50,7 +50,7 @@ describe('local compose runs carry the db image when .env has none', () => {
       cwd: project,
       execStubs: stubs,
       timeoutMs: 30_000,
-      env: { VIBECARBON_DB_IMAGE: '' },
+      env: { CARBON8_DB_IMAGE: '' },
     });
     if (r.exitCode === null) throw new Error(`${command} timed out:\n${r.stderr}`);
     return r;

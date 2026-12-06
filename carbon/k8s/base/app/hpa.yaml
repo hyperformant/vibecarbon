@@ -3,7 +3,7 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: app
   labels:
-    app: vibecarbon-app
+    app: carbon8-app
     component: application
 spec:
   scaleTargetRef:

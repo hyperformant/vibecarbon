@@ -117,8 +117,7 @@ function args() {
 }
 
 /** The k8s renders this file's code under test left in the OS temp dir. */
-const renders = () =>
-  readdirSync(tmpdir()).filter((n) => /^vibecarbon-(k8s|cert-manager)-/.test(n));
+const renders = () => readdirSync(tmpdir()).filter((n) => /^carbon8-(k8s|cert-manager)-/.test(n));
 
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
@@ -133,7 +132,7 @@ describe('the k8s manifest renders', () => {
   it('the rendered k8s/base is removed when the leader wait after it fails', async () => {
     await expect(applyK3sManifests(args() as never)).rejects.toThrow('LEADER_NEVER_SETTLED');
     // The base was rendered before the wait, and nothing of it is left.
-    expect(leader.rendersAtWait).toEqual([expect.stringMatching(/^vibecarbon-k8s-base-base-/)]);
+    expect(leader.rendersAtWait).toEqual([expect.stringMatching(/^carbon8-k8s-base-base-/)]);
     expect(renders()).toEqual([]);
   });
 

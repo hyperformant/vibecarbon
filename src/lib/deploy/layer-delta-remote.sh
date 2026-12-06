@@ -45,7 +45,7 @@ platform=$2
 tag=$3
 ref=$4
 registry_ref=${5:-}
-root=${VC_DELTA_ROOT:-/var/lib/vibecarbon/delta}
+root=${VC_DELTA_ROOT:-/var/lib/carbon8/delta}
 
 mkdir -p "$root"
 # A host power loss or an OOM kill never runs the EXIT trap below: sweep work

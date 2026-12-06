@@ -2,7 +2,7 @@
 set -u
 
 # ============================================================================
-# Vibecarbon TLS retry: compose certificate issuance scheduling
+# Carbon8 TLS retry: compose certificate issuance scheduling
 #
 # Traefik never retries a failed first issuance on its own: a new domain keeps
 # the Traefik default certificate "until Traefik is restarted" (Traefik ACME
@@ -19,7 +19,7 @@ set -u
 # here parses .env.
 #
 # Each run, in order:
-#   1. A retired node (.vibecarbon-retired): nothing to issue, exit 0.
+#   1. A retired node (.carbon8-retired): nothing to issue, exit 0.
 #   2. No valid apex argument: nothing to retry for, exit 0.
 #   3. No running traefik container: nothing to restart, exit 0.
 #   4. A disarmed issuer (compose-ha standby, src/lib/deploy/acme-role.js):
@@ -35,7 +35,7 @@ set -u
 #      does not gate.
 #   7. 48 restarts already (24 hours of retries once DNS points here): giving
 #      up, exit 0. A permanently broken setup stops costing Let's Encrypt
-#      orders; `vibecarbon status` shows it, and the next deploy clears the
+#      orders; `carbon8 status` shows it, and the next deploy clears the
 #      counter.
 #   8. A Traefik younger than 5 minutes: leave it alone, exit 0. A restart
 #      abandons an in-flight order, and a fresh Traefik is still inside its
@@ -79,7 +79,7 @@ note() {
   return 1
 }
 
-if [ -f .vibecarbon-retired ]; then
+if [ -f .carbon8-retired ]; then
   note retired "retired node, nothing to issue"
   exit 0
 fi
@@ -158,7 +158,7 @@ if [ -f "$COUNT_FILE" ]; then
 fi
 [[ "$count" =~ ^[0-9]+$ ]] || count=0
 if [ "$count" -ge "$MAX_RESTARTS" ]; then
-  note gave-up "no certificate for ${domain} after ${count} restarts, giving up (run vibecarbon deploy once the ACME error in the Traefik log, sh vc-compose logs traefik, is fixed)"
+  note gave-up "no certificate for ${domain} after ${count} restarts, giving up (run carbon8 deploy once the ACME error in the Traefik log, sh vc-compose logs traefik, is fixed)"
   exit 0
 fi
 

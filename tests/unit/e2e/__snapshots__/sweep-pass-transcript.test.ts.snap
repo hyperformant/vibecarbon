@@ -47,7 +47,7 @@ fetch GET /v2/reserved_ips?per_page=200&page=1
 warn  [t] [sweep] reserved-ip list enumeration incomplete — residue past the last readable page cannot be ruled out
 fetch GET /v2/tags?per_page=50&page=1
 warn  [t] [sweep] Tag list incomplete; run tags past the last readable page stay
-warn  [t] [sweep] REGRESSION: destroy left 2 DigitalOcean orphan resource(s) (droplets=1, volumes=1, firewalls=0, load-balancers=0, vpcs=0, spaces-buckets=0, ssh-keys=0, app-storage-keys=0). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 2 DigitalOcean orphan resource(s) (droplets=1, volumes=1, firewalls=0, load-balancers=0, vpcs=0, spaces-buckets=0, ssh-keys=0, app-storage-keys=0). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":1,"placementGroups":0,"firewalls":0,"floatingIps":0,"networks":0,"s3Buckets":0,"sshKeys":0,"loadBalancers":0,"storageKeys":0},"enumFailed":true}"
 `;
 
@@ -118,7 +118,7 @@ fetch GET /v2/reserved_ips?per_page=200&page=1
 warn  [t] [sweep] UNASSIGNED reserved IP 203.0.113.7 is billing and cannot be attributed from the API (DO reserved IPs carry no name/tag). Not deleted — check it belongs to this e2e account and release it manually.
 warn  [t] [sweep] unassigned reserved IPs present enumeration incomplete — residue past the last readable page cannot be ruled out
 fetch GET /v2/tags?per_page=50&page=1
-warn  [t] [sweep] REGRESSION: destroy left 10 DigitalOcean orphan resource(s) (droplets=1, volumes=2, firewalls=1, load-balancers=1, vpcs=2, spaces-buckets=0, ssh-keys=1, app-storage-keys=2). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 10 DigitalOcean orphan resource(s) (droplets=1, volumes=2, firewalls=1, load-balancers=1, vpcs=2, spaces-buckets=0, ssh-keys=1, app-storage-keys=2). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":2,"placementGroups":0,"firewalls":1,"floatingIps":0,"networks":2,"s3Buckets":0,"sshKeys":1,"loadBalancers":1,"storageKeys":2},"enumFailed":true}"
 `;
 
@@ -196,7 +196,7 @@ fetch GET /v4/object-storage/keys?page_size=100&page=1
 warn  [t] [sweep] app storage key list enumeration incomplete — residue past the last readable page cannot be ruled out
 fetch GET /v4/tags?page_size=100&page=1
 warn  [t] [sweep] Tag list incomplete; run tags past the last readable page stay
-warn  [t] [sweep] REGRESSION: destroy left 2 Linode orphan resource(s) (instances=1, volumes=1, firewalls=0, nodebalancers=0, vpcs=0, buckets=0, ssh-keys=0, app-storage-keys=0). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 2 Linode orphan resource(s) (instances=1, volumes=1, firewalls=0, nodebalancers=0, vpcs=0, buckets=0, ssh-keys=0, app-storage-keys=0). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":1,"placementGroups":0,"firewalls":0,"floatingIps":0,"networks":0,"s3Buckets":0,"sshKeys":0,"loadBalancers":0,"storageKeys":0},"enumFailed":true}"
 `;
 
@@ -268,7 +268,7 @@ log   [t] [sweep] Revoking orphaned app storage key (vc-app-testapp-tr-throws)
 fetch DELETE /v4/object-storage/keys/14
 warn  [t] [sweep] app storage key vc-app-testapp-tr-throws revoke failed: connect ETIMEDOUT
 fetch GET /v4/tags?page_size=100&page=1
-warn  [t] [sweep] REGRESSION: destroy left 12 Linode orphan resource(s) (instances=1, volumes=3, firewalls=2, nodebalancers=1, vpcs=2, buckets=0, ssh-keys=1, app-storage-keys=2). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 12 Linode orphan resource(s) (instances=1, volumes=3, firewalls=2, nodebalancers=1, vpcs=2, buckets=0, ssh-keys=1, app-storage-keys=2). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":3,"placementGroups":0,"firewalls":2,"floatingIps":0,"networks":2,"s3Buckets":0,"sshKeys":1,"loadBalancers":1,"storageKeys":2},"enumFailed":true}"
 `;
 
@@ -378,7 +378,7 @@ fetch GET /vpc/v2/regions/fr-par/vpcs?project_id=proj-1&page_size=100&page=1
 warn  [t] [sweep] VPC list (fr-par) enumeration incomplete — residue past the last readable page cannot be ruled out
 fetch GET /vpc/v2/regions/nl-ams/vpcs?project_id=proj-1&page_size=100&page=1
 warn  [t] [sweep] VPC list (nl-ams) enumeration incomplete — residue past the last readable page cannot be ruled out
-warn  [t] [sweep] REGRESSION: destroy left 3 Scaleway orphan resource(s) (instances=1, volumes=1, security-groups=0, flexible-ips=1, load-balancers=0, private-networks-and-vpcs=0, buckets=0, ssh-keys=0). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 3 Scaleway orphan resource(s) (instances=1, volumes=1, security-groups=0, flexible-ips=1, load-balancers=0, private-networks-and-vpcs=0, buckets=0, ssh-keys=0). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":1,"placementGroups":0,"firewalls":0,"floatingIps":1,"networks":0,"s3Buckets":0,"sshKeys":0,"loadBalancers":0},"enumFailed":true}"
 `;
 
@@ -453,7 +453,7 @@ fetch DELETE /vpc/v2/regions/fr-par/private-networks/n-4
 warn  [t] [sweep] Private Network n-4 delete failed: connect ETIMEDOUT
 fetch GET /vpc/v2/regions/fr-par/vpcs?project_id=proj-1&page_size=100&page=1
 fetch GET /vpc/v2/regions/nl-ams/vpcs?project_id=proj-1&page_size=100&page=1
-warn  [t] [sweep] REGRESSION: destroy left 11 Scaleway orphan resource(s) (instances=1, volumes=3, security-groups=2, flexible-ips=1, load-balancers=1, private-networks-and-vpcs=2, buckets=0, ssh-keys=1). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 11 Scaleway orphan resource(s) (instances=1, volumes=3, security-groups=2, flexible-ips=1, load-balancers=1, private-networks-and-vpcs=2, buckets=0, ssh-keys=1). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":3,"placementGroups":0,"firewalls":2,"floatingIps":1,"networks":2,"s3Buckets":0,"sshKeys":1,"loadBalancers":1},"enumFailed":true}"
 `;
 
@@ -537,7 +537,7 @@ fetch GET /v2/load-balancers?per_page=100
 warn  [t] [sweep] load-balancer list enumeration incomplete — residue past the last readable page cannot be ruled out
 fetch GET /v2/vpcs?per_page=100
 warn  [t] [sweep] vpc list enumeration incomplete — residue past the last readable page cannot be ruled out
-warn  [t] [sweep] REGRESSION: destroy left 2 Vultr orphan resource(s) (instances=1, volumes=1, firewalls=0, load-balancers=0, vpcs=0, buckets=0, ssh-keys=0). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 2 Vultr orphan resource(s) (instances=1, volumes=1, firewalls=0, load-balancers=0, vpcs=0, buckets=0, ssh-keys=0). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":1,"placementGroups":0,"firewalls":0,"floatingIps":0,"networks":0,"s3Buckets":0,"sshKeys":0,"loadBalancers":0},"enumFailed":true}"
 `;
 
@@ -594,7 +594,7 @@ fetch DELETE /v2/vpcs/n-4
 warn  [t] [sweep] VPC n-4 delete failed: connect ETIMEDOUT
 log   [t] [sweep] Deleting orphaned VPC n-6 (testapp-tr-net-labelled)
 fetch DELETE /v2/vpcs/n-6
-warn  [t] [sweep] REGRESSION: destroy left 10 Vultr orphan resource(s) (instances=1, volumes=3, firewalls=1, load-balancers=1, vpcs=3, buckets=0, ssh-keys=1). vibecarbon destroy did not free these — fix the corresponding destroy code path.
+warn  [t] [sweep] REGRESSION: destroy left 10 Vultr orphan resource(s) (instances=1, volumes=3, firewalls=1, load-balancers=1, vpcs=3, buckets=0, ssh-keys=1). carbon8 destroy did not free these — fix the corresponding destroy code path.
 result {"counts":{"servers":1,"volumes":3,"placementGroups":0,"firewalls":1,"floatingIps":0,"networks":3,"s3Buckets":0,"sshKeys":1,"loadBalancers":1},"enumFailed":true}"
 `;
 

@@ -3,10 +3,10 @@
  * (B9, the compose twin of the k8s STEP 1 role-mount refusal, C18).
  *
  * The failover arms the promoted node's wal-g role by writing
- * /opt/<p>/.vibecarbon-role/walg-role on the host. A db container created from
+ * /opt/<p>/.carbon8-role/walg-role on the host. A db container created from
  * a scaffold before the role file has no bind of that directory and keeps
  * reading the old role env, so the write would never reach it. Refuse before
- * anything changes, naming `vibecarbon deploy` (which recreates the db with
+ * anything changes, naming `carbon8 deploy` (which recreates the db with
  * the bind). A resumed failover already promoted, so it is let finish. An
  * unreadable container is left to the replica proof, like an unreadable pod.
  *
@@ -111,7 +111,7 @@ describe('compose-HA failover: the db container must bind the role directory', (
     expect(err).toBeInstanceOf(FailoverRefusedError);
     expect(err.message).toBe(
       "Failover refused: the standby's db predates the live wal-g role (no " +
-        '/var/lib/vibecarbon/role bind on myapp-db at 2.2.2.2); run `vibecarbon deploy prod` ' +
+        '/var/lib/carbon8/role bind on myapp-db at 2.2.2.2); run `carbon8 deploy prod` ' +
         'once (one db restart), then retry. The failover did not start: the databases, their ' +
         'wal-g roles and DNS are unchanged.',
     );

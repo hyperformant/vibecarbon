@@ -1,4 +1,4 @@
-# Loki Configuration for Vibecarbon
+# Loki Configuration for Carbon8
 # Single-node setup optimized for self-hosted deployments
 # Compatible with Loki 3.x (requires TSDB + schema v13)
 

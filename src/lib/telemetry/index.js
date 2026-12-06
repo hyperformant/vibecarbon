@@ -2,7 +2,7 @@
  * Telemetry orchestrator: payload assembly + fire-and-forget senders.
  * Public functions never throw and never block the command (reportCrash
  * waits at most ~2s — the process is exiting anyway).
- * Wire contract: vibecarbon-web /api/v1/telemetry/{events,errors}.
+ * Wire contract: carbon8-web /api/v1/telemetry/{events,errors}.
  */
 
 import { c, link } from '../colors.js';
@@ -14,7 +14,7 @@ import { sanitizeError } from './sanitize.js';
 import { getTelemetryState, isAnalyticsDisabled, markNoticeShown } from './state.js';
 
 function apiBase(env) {
-  return env.VIBECARBON_API_BASE || 'https://vibecarbon.com';
+  return env.CARBON8_API_BASE || 'https://carbon8.dev';
 }
 
 // In-flight telemetry POSTs, so the process can settle them (or abort them)
@@ -167,10 +167,10 @@ function maybeShowFirstRunNotice(stateDir) {
     c.dim(
       [
         '',
-        'vibecarbon collects anonymous usage data (command names + versions,',
+        'carbon8 collects anonymous usage data (command names + versions,',
         'never arguments, paths, or personal data) to improve the CLI.',
-        `Details: ${link('https://vibecarbon.com/docs/telemetry', undefined, { stream: process.stderr })}`,
-        'Opt out: vibecarbon telemetry off   (or export DO_NOT_TRACK=1)',
+        `Details: ${link('https://carbon8.dev/docs/telemetry', undefined, { stream: process.stderr })}`,
+        'Opt out: carbon8 telemetry off   (or export DO_NOT_TRACK=1)',
         '',
       ].join('\n'),
     ),

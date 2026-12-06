@@ -45,11 +45,11 @@ export function detectPackageManager(cwd = process.cwd()) {
 }
 
 // ============================================================================
-// MANIFEST MANAGEMENT (.vibecarbon.json services tracking)
+// MANIFEST MANAGEMENT (.carbon8.json services tracking)
 // ============================================================================
 
 /**
- * Load the project manifest (.vibecarbon.json)
+ * Load the project manifest (.carbon8.json)
  * This tracks which services have been added to the project
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
@@ -393,17 +393,17 @@ export function describeCredentialSource(keys) {
 // ============================================================================
 
 /**
- * Allowlist of paths that vibecarbon knows are safe to commit.
+ * Allowlist of paths that carbon8 knows are safe to commit.
  * Used by deploy and configure in place of `git add .` to prevent leaking
- * `.vibecarbon/`, `.env.local`, or other untracked secrets.
+ * `.carbon8/`, `.env.local`, or other untracked secrets.
  *
- * It covers every file `vibecarbon create` commits, because configure makes a
+ * It covers every file `carbon8 create` commits, because configure makes a
  * project's first commit from it and pushes that to GitHub: a file missing
  * here is missing from the repository the build workflow runs in
  * (tests/integration/template/create.test.ts derives the check from a created
  * project). Three tracked files stay out on purpose: `.env.example` and
  * `.env.local.example`, so that no entry starts with `.env`, and
- * `.vibecarbon.json`, whose commit decides which state passphrase the project
+ * `.carbon8.json`, whose commit decides which state passphrase the project
  * trusts and is the operator's to make.
  */
 const PROJECT_GIT_ADD_ALLOWLIST = [
@@ -547,7 +547,7 @@ export function validateGitignore(gitignorePath) {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#'));
   const required = [
-    '.vibecarbon/',
+    '.carbon8/',
     '.env',
     '.env.local',
     '.env.*.local',

@@ -3,12 +3,12 @@
 #
 # URL is templated at project-create time via substitution of
 # {{GITHUB_OWNER}}/{{PROJECT_NAME}} (see src/create.js PLACEHOLDERS).
-# Applied by `vibecarbon configure cicd <env>` from the operator's machine,
+# Applied by `carbon8 configure cicd <env>` from the operator's machine,
 # on each cluster of the environment, a k8s-ha standby's too. From then on
 # Flux fetches the repo every minute (GitRepository interval) and reconciles
 # the Kustomization every 10 min.
 #
-# One Kustomization, vibecarbon-base, builds ./k8s/base, the tree the CLI's
+# One Kustomization, carbon8-base, builds ./k8s/base, the tree the CLI's
 # deploy applies. k8s/overlays/production is built on that same base, so a
 # second Kustomization pointed at it would apply the same objects again,
 # without the strips below. Every path here is a directory a new project has
@@ -16,20 +16,20 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
-  name: vibecarbon
+  name: carbon8
   namespace: flux-system
 spec:
   # A 1-min poll: a moved branch reaches the cluster within a minute.
   interval: 1m
   url: ssh://git@github.com/{{GITHUB_OWNER}}/{{PROJECT_NAME}}
-  # Never main: vibecarbon/deploy is main's newest green build with the app
+  # Never main: carbon8/deploy is main's newest green build with the app
   # image pinned to the digest it pushed, rebuilt by the build workflow
-  # (.github/workflows/vibecarbon-build.yml, job deploy-branch) after the
+  # (.github/workflows/carbon8-build.yml, job deploy-branch) after the
   # tests pass and the image is pushed. So a push to main deploys once its
   # build is green, and every node runs that exact build.
   ref:
-    branch: vibecarbon/deploy
-  # Written by `vibecarbon configure cicd`: this cluster's own read-only
+    branch: carbon8/deploy
+  # Written by `carbon8 configure cicd`: this cluster's own read-only
   # deploy key (identity, identity.pub) and GitHub's published host keys
   # (known_hosts). Each run puts a new key in and removes the old one.
   secretRef:
@@ -41,14 +41,14 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: vibecarbon-base
+  name: carbon8-base
   namespace: flux-system
 spec:
   interval: 10m
-  targetNamespace: vibecarbon
+  targetNamespace: carbon8
   sourceRef:
     kind: GitRepository
-    name: vibecarbon
+    name: carbon8
   path: ./k8s/base
   prune: true
   # No `wait: true`: Flux ignores `healthChecks` when wait is on, and the
@@ -57,7 +57,7 @@ spec:
   # explicit list covers every workload base runs on this cluster, plus the
   # CLI-applied cluster-autoscaler.
   timeout: 10m
-  # The db StatefulSet stays with the vibecarbon CLI's deploy, which renders
+  # The db StatefulSet stays with the carbon8 CLI's deploy, which renders
   # its per-cluster values (image, StorageClass, S3 endpoint and region,
   # wal-g prefix, the wal-archive ConfigMap sha; see
   # k8s/base/db/statefulset.yaml). Flux would apply the
@@ -75,7 +75,7 @@ spec:
         kind: StatefulSet
         name: db
     # The backup CronJob is DEPLOY-owned: its schedule and retention are per
-    # environment (`vibecarbon deploy <env>` fills them in from the
+    # environment (`carbon8 deploy <env>` fills them in from the
     # environment's backup config), while
     # this k8s/base is shared by every environment on the branch. The live
     # object carries kustomize.toolkit.fluxcd.io/prune: disabled.
@@ -98,10 +98,10 @@ spec:
         apiVersion: cert-manager.io/v1
         kind: Certificate
         metadata:
-          name: vibecarbon-tls
+          name: carbon8-tls
       target:
         kind: Certificate
-        name: vibecarbon-tls
+        name: carbon8-tls
     # The registry's hostPort binds {{MASTER_PRIVATE_IP}}, rendered per
     # cluster by the CLI's deploy (renderK8sBase), so the CLI owns this
     # Deployment like the db. Its Service and NetworkPolicy stay with Flux.
@@ -143,19 +143,19 @@ spec:
     - apiVersion: apps/v1
       kind: StatefulSet
       name: db
-      namespace: vibecarbon
+      namespace: carbon8
     - apiVersion: apps/v1
       kind: Deployment
       name: app
-      namespace: vibecarbon
+      namespace: carbon8
     - apiVersion: apps/v1
       kind: Deployment
       name: traefik
-      namespace: vibecarbon
+      namespace: carbon8
     - apiVersion: apps/v1
       kind: Deployment
       name: local-registry
-      namespace: vibecarbon
+      namespace: carbon8
     # Applied by the CLI (kube-system, outside this path), checked here like
     # the db: the autoscaler is what adds workers under load.
     - apiVersion: apps/v1

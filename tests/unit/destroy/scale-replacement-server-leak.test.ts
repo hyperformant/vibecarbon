@@ -47,7 +47,7 @@ const ENV = {
 };
 
 /** A scale replacement's labels: the plain environment (buildReplacementServerArgs). */
-const OWNED = { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' };
+const OWNED = { 'managed-by': 'carbon8', project: 'proj', environment: 'e2' };
 
 describe('destroy backstop sweep for environment-owned servers', () => {
   it('deletes a surviving -new server the name lookups missed', async () => {
@@ -57,7 +57,7 @@ describe('destroy backstop sweep for environment-owned servers', () => {
         {
           id: 301,
           name: 'proj-e2-primary-new',
-          labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' },
+          labels: { 'managed-by': 'carbon8', project: 'proj', environment: 'e2' },
         },
       ],
       { deleteServer },
@@ -95,7 +95,7 @@ describe('destroy backstop sweep for environment-owned servers', () => {
         {
           id: 303,
           name: 'renamed-by-hand',
-          labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2-standby' },
+          labels: { 'managed-by': 'carbon8', project: 'proj', environment: 'e2-standby' },
         },
       ],
       { deleteServer },
@@ -155,12 +155,12 @@ describe('destroy backstop sweep for environment-owned servers', () => {
         {
           id: 401,
           name: 'proj-e3-primary-new',
-          labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e3' },
+          labels: { 'managed-by': 'carbon8', project: 'proj', environment: 'e3' },
         },
         {
           id: 402,
           name: 'other-e2-primary-new',
-          labels: { 'managed-by': 'vibecarbon', project: 'other', environment: 'e2' },
+          labels: { 'managed-by': 'carbon8', project: 'other', environment: 'e2' },
         },
       ],
       { deleteServer },
@@ -206,7 +206,7 @@ describe('the sweep names a Vultr or Linode server by its label', () => {
       id,
       label: `proj-e2-${role}`,
       region,
-      tags: encode({ 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' }),
+      tags: encode({ 'managed-by': 'carbon8', project: 'proj', environment: 'e2' }),
     });
     vi.spyOn(provider, 'listServersDetailed').mockResolvedValue({
       items: [row('s-1', 'primary-new'), row('s-2', 'standby-new')],
@@ -367,7 +367,7 @@ describe('every provider: the sweep takes a server by its labels, never its name
         {
           id: 'foreign-pair',
           ...row('proj-e2-standby-new', {
-            'managed-by': 'vibecarbon',
+            'managed-by': 'carbon8',
             project: 'proj-e2',
             environment: 'standby-new',
           }),

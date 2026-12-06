@@ -68,16 +68,14 @@ function transportError(stderr: string, status: number) {
 const mockRun = runCommandAsync as unknown as ReturnType<typeof vi.fn>;
 
 describe('sshKeyPathFor', () => {
-  it('names deploy_key_<env> under <cwd>/.vibecarbon, touching no filesystem', () => {
-    expect(sshKeyPathFor('staging')).toBe(join(process.cwd(), '.vibecarbon', 'deploy_key_staging'));
-    expect(sshKeyPathFor('staging', '/proj')).toBe(
-      join('/proj', '.vibecarbon', 'deploy_key_staging'),
-    );
+  it('names deploy_key_<env> under <cwd>/.carbon8, touching no filesystem', () => {
+    expect(sshKeyPathFor('staging')).toBe(join(process.cwd(), '.carbon8', 'deploy_key_staging'));
+    expect(sshKeyPathFor('staging', '/proj')).toBe(join('/proj', '.carbon8', 'deploy_key_staging'));
   });
 
   it('strips -primary and -standby so HA clusters share the base key', () => {
-    expect(sshKeyPathFor('prod-primary', '/proj')).toBe('/proj/.vibecarbon/deploy_key_prod');
-    expect(sshKeyPathFor('prod-standby', '/proj')).toBe('/proj/.vibecarbon/deploy_key_prod');
+    expect(sshKeyPathFor('prod-primary', '/proj')).toBe('/proj/.carbon8/deploy_key_prod');
+    expect(sshKeyPathFor('prod-standby', '/proj')).toBe('/proj/.carbon8/deploy_key_prod');
   });
 });
 
@@ -136,14 +134,14 @@ describe('sshRun', () => {
 
   it('pins to the per-env known_hosts DERIVED from the key path when no env is given (H-1)', async () => {
     // No-env callers (backup/restore/scale/failover) only thread the key path.
-    // We derive .vibecarbon/known_hosts_<env> from it and use accept-new — which
+    // We derive .carbon8/known_hosts_<env> from it and use accept-new — which
     // still REJECTS a changed key for an already-pinned host (MITM on an
     // established env fails) while TOFU-ing a fresh/recycled IP. The bypass
     // (UserKnownHostsFile=/dev/null + StrictHostKeyChecking=no) is gone.
-    await sshRun('1.2.3.4', '/home/u/.vibecarbon/deploy_key_prod', ['whoami']);
+    await sshRun('1.2.3.4', '/home/u/.carbon8/deploy_key_prod', ['whoami']);
     const [cmd] = mockRun.mock.calls[0] as [string[]];
     expect(cmd).toContain(
-      `UserKnownHostsFile=${knownHostsPathForKey('/home/u/.vibecarbon/deploy_key_prod')}`,
+      `UserKnownHostsFile=${knownHostsPathForKey('/home/u/.carbon8/deploy_key_prod')}`,
     );
     expect(cmd).toContain('GlobalKnownHostsFile=/dev/null');
     expect(cmd).toContain('StrictHostKeyChecking=accept-new');
@@ -329,8 +327,8 @@ describe('getPostgresPod', () => {
     const [cmd] = mockRun.mock.calls[0] as [string[]];
     const joined = cmd.join(' ');
     // Each remote argv token is POSIX-quoted; the label value survives intact.
-    // carbon/k8s/base/db/statefulset.yaml labels its pod app=vibecarbon-db.
-    expect(joined).toContain("'-l' 'app=vibecarbon-db'");
+    // carbon/k8s/base/db/statefulset.yaml labels its pod app=carbon8-db.
+    expect(joined).toContain("'-l' 'app=carbon8-db'");
   });
 
   it('returns the trimmed pod name', async () => {
@@ -403,7 +401,7 @@ describe('sshKubectl', () => {
   });
 
   it('prepends env KUBECONFIG=... kubectl and POSIX-quotes the full remote argv', async () => {
-    await sshKubectl('1.2.3.4', '/key', ['get', 'pods', '-n', 'vibecarbon']);
+    await sshKubectl('1.2.3.4', '/key', ['get', 'pods', '-n', 'carbon8']);
     const [cmd] = mockRun.mock.calls[0] as [string[]];
     const dashIdx = cmd.indexOf('--');
     // Hostname, then one joined remote-command string. sshKubectl prepends
@@ -411,7 +409,7 @@ describe('sshKubectl', () => {
     // every token so whitespace/metacharacters survive the remote shell's parse.
     expect(cmd[dashIdx + 1]).toBe('root@1.2.3.4');
     expect(cmd.slice(dashIdx + 2)).toEqual([
-      "'env' 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml' 'kubectl' 'get' 'pods' '-n' 'vibecarbon'",
+      "'env' 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml' 'kubectl' 'get' 'pods' '-n' 'carbon8'",
     ]);
   });
 
@@ -422,7 +420,7 @@ describe('sshKubectl', () => {
     await sshKubectl('1.2.3.4', '/key', [
       'exec',
       '-n',
-      'vibecarbon',
+      'carbon8',
       'postgres-0',
       '--',
       'sh',
@@ -432,7 +430,7 @@ describe('sshKubectl', () => {
     const [cmd] = mockRun.mock.calls[0] as [string[]];
     const dashIdx = cmd.indexOf('--');
     expect(cmd.slice(dashIdx + 2)).toEqual([
-      "'env' 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml' 'kubectl' 'exec' '-n' 'vibecarbon' 'postgres-0' '--' 'sh' '-c' 'gunzip -c /tmp/f.gz | psql -U postgres postgres'",
+      "'env' 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml' 'kubectl' 'exec' '-n' 'carbon8' 'postgres-0' '--' 'sh' '-c' 'gunzip -c /tmp/f.gz | psql -U postgres postgres'",
     ]);
   });
 });

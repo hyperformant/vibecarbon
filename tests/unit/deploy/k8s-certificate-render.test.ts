@@ -1,5 +1,5 @@
 /**
- * The vibecarbon-tls Certificate is rendered by the deploy, before anything
+ * The carbon8-tls Certificate is rendered by the deploy, before anything
  * is applied, with this deploy's names and issuer. It used to be applied with
  * the `app.example.com` placeholder and patched afterwards: a placeholder
  * Certificate is a spec mismatch that cert-manager acts on, and it would also
@@ -43,9 +43,9 @@ describe('renderTlsCertificateManifest', () => {
     const doc = load(renderTlsCertificateManifest(TLS)) as Doc;
     expect(doc.apiVersion).toBe('cert-manager.io/v1');
     expect(doc.kind).toBe('Certificate');
-    expect(doc.metadata.name).toBe('vibecarbon-tls');
-    expect(doc.metadata.namespace).toBe('vibecarbon');
-    expect(doc.spec.secretName).toBe('vibecarbon-tls');
+    expect(doc.metadata.name).toBe('carbon8-tls');
+    expect(doc.metadata.namespace).toBe('carbon8');
+    expect(doc.spec.secretName).toBe('carbon8-tls');
     expect(doc.spec.dnsNames).toEqual(TLS.dnsNames);
     expect(doc.spec.issuerRef).toEqual({ name: TLS.effectiveIssuer, kind: 'ClusterIssuer' });
     expect(doc.metadata.annotations[PROMOTE_ISSUER_ANNOTATION]).toBe(TLS.issuerName);
@@ -55,9 +55,9 @@ describe('renderTlsCertificateManifest', () => {
 
   it('a pilot standby references the self-signed issuer and keeps the real one in the annotation', () => {
     const doc = load(
-      renderTlsCertificateManifest({ ...TLS, effectiveIssuer: 'vibecarbon-standby-selfsigned' }),
+      renderTlsCertificateManifest({ ...TLS, effectiveIssuer: 'carbon8-standby-selfsigned' }),
     ) as Doc;
-    expect(doc.spec.issuerRef.name).toBe('vibecarbon-standby-selfsigned');
+    expect(doc.spec.issuerRef.name).toBe('carbon8-standby-selfsigned');
     expect(doc.metadata.annotations[PROMOTE_ISSUER_ANNOTATION]).toBe('letsencrypt-prod');
   });
 
@@ -102,7 +102,7 @@ describe('renderK8sBase renders the Certificate', () => {
       expect(cert).toBe(renderTlsCertificateManifest(TLS));
       // No file of the rendered tree names the placeholder domain: the app's
       // SITE_URL is in the Secret the deploy writes (buildAppSecretData), not
-      // in vibecarbon-config, which Flux applies from a shared tree.
+      // in carbon8-config, which Flux applies from a shared tree.
       const leftovers = sourceFiles(out)
         .filter((f) => /app\.example\.com/.test(readFileSync(f, 'utf-8')))
         .map((f) => relative(out, f));

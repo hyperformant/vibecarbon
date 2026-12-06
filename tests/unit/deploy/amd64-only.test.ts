@@ -1,6 +1,6 @@
 /**
  * Structural pins for the x86-64 standardization (owner decision 2026-07-30):
- * **vibecarbon is amd64-only; multi-architecture support is dropped.**
+ * **carbon8 is amd64-only; multi-architecture support is dropped.**
  *
  * The behavioral guards live next to each unit — the build argv in
  * image.test.ts / remote-build.test.ts, the option lists in
@@ -182,15 +182,15 @@ describe('every docker-build site in the deploy path pins the platform', () => {
 describe('every operator-supplied server type is guarded', () => {
   // The catalogs and option builders keep ARM out of anything the CLI
   // *presents*. These are the paths where a type arrives as raw text instead —
-  // a flag, or a hand-edited .vibecarbon.json — so they must call the guard.
+  // a flag, or a hand-edited .carbon8.json — so they must call the guard.
   const GUARDED_ENTRY_POINTS = [
     ['scale.js', 'assertAmd64ServerType(', '-type'],
     ['failover.js', 'assertAmd64ServerType(', '-server-type'],
-    ['lib/deploy/prompts.js', 'assertAmd64ServerType(', '.vibecarbon/state.json'],
+    ['lib/deploy/prompts.js', 'assertAmd64ServerType(', '.carbon8/state.json'],
     // Persisted per-role types reused with no flag (scale's converge re-feed
     // and CA re-patch; failover's partially overridden converge) go through
     // the one shared helper, which itself calls the guard.
-    ['lib/scale-plan.js', 'assertAmd64ServerType(', '.vibecarbon/state.json'],
+    ['lib/scale-plan.js', 'assertAmd64ServerType(', '.carbon8/state.json'],
     ['scale.js', 'assertPersistedRoleTypes(', 'plan?.newValues'],
     ['lib/iac/converge-cluster.js', 'assertPersistedRoleTypes(', 'normalizedOverrides'],
   ] as const;

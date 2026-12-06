@@ -3,7 +3,7 @@
  * the same plan steps: verify-health, then verify-tls, then snapshot-tls.
  * What each asks is its runtime's: the app on the role primary over SSH
  * (compose, compose-ha), or the public URL (k8s, k8s-ha); the compose
- * server's acme.json, or the serving cluster's Secret/vibecarbon-tls.
+ * server's acme.json, or the serving cluster's Secret/carbon8-tls.
  *
  * verify-tls on every tier: verify-tls-ready.test.ts. The k8s snapshot's
  * own rules (serials, re-issue check): k8s-tls-phase.test.ts.
@@ -262,10 +262,10 @@ describe('snapshot-tls: what each runtime saves', () => {
   ])(
     "%s: the serving cluster's Secret (kubeconfig-%s), and the re-issue check",
     async (tier, stack) => {
-      mkdirSync(join(dir, '.vibecarbon'));
+      mkdirSync(join(dir, '.carbon8'));
       for (const s of ['prod', 'prod-primary', 'prod-standby']) {
         if (tier === 'k8s' ? s === 'prod' : s !== 'prod') {
-          writeFileSync(join(dir, '.vibecarbon', `kubeconfig-${s}`), '');
+          writeFileSync(join(dir, '.carbon8', `kubeconfig-${s}`), '');
         }
       }
       await EFFECTS.snapshotTls(tierCtx(tier));
@@ -284,7 +284,7 @@ describe('snapshot-tls: what each runtime saves', () => {
         environment: 'prod',
       });
       // Both read the serving cluster's kubeconfig.
-      const kubeconfig = join(dir, '.vibecarbon', `kubeconfig-${stack}`);
+      const kubeconfig = join(dir, '.carbon8', `kubeconfig-${stack}`);
       const read = (call: unknown[]) =>
         ((call[0] as Record<string, unknown>).runKubectl as unknown as { kubeconfig: string })
           .kubeconfig;

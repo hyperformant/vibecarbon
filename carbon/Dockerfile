@@ -8,11 +8,11 @@
 # and that its alpine minor matches the runtime base below.
 ARG NODE_IMAGE=node:24-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 
-# The runtime base the app runs on: vibecarbon's published node runtime
+# The runtime base the app runs on: carbon8's published node runtime
 # (Alpine + the node binary + libstdc++ + the `hono` user, built from
-# docker/node-runtime in the vibecarbon repo). Every vibecarbon app shares it,
+# docker/node-runtime in the carbon8 repo). Every carbon8 app shares it,
 # so a server pulls it from the registry once and a deploy ships only the
-# layers below that are this app's own. Written by vibecarbon, and the one
+# layers below that are this app's own. Written by carbon8, and the one
 # place the CLI looks for the base a deploy can pre-pull on a server.
 ARG RUNTIME_IMAGE=ghcr.io/hyperformant/node-runtime:24-alpine3.24-r4@sha256:6c978b9ad81f07c6600dd65245b27a96c063486fed798f68c48bc526d954b933
 
@@ -47,7 +47,7 @@ COPY package.json package-lock.json ./
 #
 # If `npm ci` fails here, the committed lockfile is wrong, not the npm version:
 # run `npm install` locally and commit the resulting package-lock.json.
-# `vibecarbon create` ships this lockfile straight from the template, where CI
+# `carbon8 create` ships this lockfile straight from the template, where CI
 # has already verified it against `npm ci` — it is not re-resolved per project.
 RUN --mount=type=cache,id=npm,target=/root/.npm \
     npm ci --no-audit --no-fund

@@ -139,7 +139,7 @@ describe.skipIf(!dbTestsEnabled)('settings, theme, setup, crawlers, stats on Pos
   it('crawler middleware stores a hit; the admin route reports raw and rolled-up traffic', async () => {
     const { crawlerTracking } = await import('@server/middleware/crawler-tracking');
     const { crawlerRoutes } = await import('@server/routes/v1/admin/crawlers');
-    const marker = `vibecarbon-db-test-${randomUUID()}`;
+    const marker = `carbon8-db-test-${randomUUID()}`;
     const userAgent = `Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot) ${marker}`;
     const rollupPath = `/db-test-${randomUUID()}`;
     const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);

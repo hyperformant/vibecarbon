@@ -277,7 +277,7 @@ describe('upStack on a Vultr stack: the pre-up refresh', () => {
 
 describe('the seal after a deploy: the refresh that clears unfinished creates', () => {
   it('runs after what Vultr says is gone is taken out', async () => {
-    const OWN = ['project:proj', `environment:${STACK}`, 'managed-by:vibecarbon', 'role:worker'];
+    const OWN = ['project:proj', `environment:${STACK}`, 'managed-by:carbon8', 'role:worker'];
     // A server whose user data is still plain: only then does the seal clear
     // the unfinished creates (sealCurrentState).
     const plainMaster = {

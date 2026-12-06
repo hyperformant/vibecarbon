@@ -115,8 +115,8 @@ describe('every package-manager spawn scrubs the wrapper run context', () => {
       missing,
       'these spawn a package manager without scrubbing the wrapper run context, so the ' +
         "wrapper package manager's injected npm_config_* reaches the child. That is how " +
-        '`vibecarbon create` died with EALLOWSCRIPTS on npm 12 (2026-08-05), and how ' +
-        '`vibecarbon up` sprayed `npm warn Unknown env config` (2026-08-15). Helper calls ' +
+        '`carbon8 create` died with EALLOWSCRIPTS on npm 12 (2026-08-05), and how ' +
+        '`carbon8 up` sprayed `npm warn Unknown env config` (2026-08-15). Helper calls ' +
         'take `cleanEnv: true`; raw child_process spawns take `env: gitSafeEnv()`.',
     ).toEqual([]);
   });

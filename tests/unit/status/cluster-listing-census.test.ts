@@ -1,5 +1,5 @@
 /**
- * Census: `vibecarbon status` lists a cluster's pods, nodes and jobs in ONE
+ * Census: `carbon8 status` lists a cluster's pods, nodes and jobs in ONE
  * place, the snapshot helper (src/lib/status/cluster-snapshot.js), once per
  * cluster per run. Every row (containers, node readiness, the backup job, the
  * db pod name the psql and log execs target) reads that one snapshot.
@@ -21,7 +21,7 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 
 const HELPER = 'src/lib/status/cluster-snapshot.js';
 
-/** Every module `vibecarbon status` owns. */
+/** Every module `carbon8 status` owns. */
 const STATUS_FILES = [
   'src/status.js',
   ...readdirSync(join(REPO_ROOT, 'src/lib/status'))
@@ -127,8 +127,8 @@ describe('census bite: the detector catches every shape it guards', () => {
     ["kube(['get', 'configmap,pods', '-A'])", 'argv: get configmap,pods'],
     ['const pod = await getPostgresPod(ip, key());', 'getPostgresPod'],
     [
-      "bash(ip, 'kubectl -n vibecarbon get pods -o name')",
-      'shell: kubectl -n vibecarbon get pods -o name',
+      "bash(ip, 'kubectl -n carbon8 get pods -o name')",
+      'shell: kubectl -n carbon8 get pods -o name',
     ],
     ['bash(ip, `kubectl get --no-headers nodes`)', 'shell: kubectl get --no-headers nodes'],
   ])('flags %s', (src, expected) => {
@@ -138,7 +138,7 @@ describe('census bite: the detector catches every shape it guards', () => {
   it.each([
     "// a comment may say kubectl get pods, or getPostgresPod\nrun(['exec', '-n', NS, pod, '--', 'psql'])",
     "/* ['get', 'pods'] */ run(['logs', '-n', NS, pod, '--timestamps'])",
-    "kube(['get', 'configmap/vibecarbon-config', '-o', 'json'])",
+    "kube(['get', 'configmap/carbon8-config', '-o', 'json'])",
     "fetch('https://example.invalid/get') // 'get', 'pods'",
     "const why = 'get pods from the snapshot';",
   ])('passes %s', (src) => {

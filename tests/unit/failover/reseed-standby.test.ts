@@ -1,6 +1,6 @@
 /**
  * Regression (findings #1, #2; ssh.js mocked): the k8s standby re-seed must
- *   - read REPL_PASSWORD from the `vibecarbon-infra-secrets` Secret and
+ *   - read REPL_PASSWORD from the `carbon8-infra-secrets` Secret and
  *     HARD-ERROR when it is missing;
  *   - target the standby the fresh config names, refusing when the clusters
  *     disagree with it;
@@ -50,7 +50,7 @@ const PRIMARY_IP = '10.0.0.1';
 const STANDBY_IP = '10.0.0.2';
 const SYSID = '7412345678901234567';
 
-/** The env config as .vibecarbon.json holds it now (read fresh by the reseed). */
+/** The env config as .carbon8.json holds it now (read fresh by the reseed). */
 const ENV = {
   ha: {
     enabled: true,
@@ -69,13 +69,13 @@ const GUARD_POD = (o: { rc: number; cid: string; ready?: boolean }) =>
           command: ['sh', '/usr/local/bin/db-guard.sh'],
           volumeMounts: [
             { name: 'w', mountPath: '/usr/local/bin/db-guard.sh', subPath: 'db-guard.sh' },
-            { name: 'data', mountPath: '/var/lib/vibecarbon/role', subPath: 'vibecarbon-role' },
+            { name: 'data', mountPath: '/var/lib/carbon8/role', subPath: 'carbon8-role' },
           ],
           env: [
             {
               name: 'VC_WALG_ROLE_INTENT',
               valueFrom: {
-                configMapKeyRef: { name: 'vibecarbon-db-role', key: 'VC_WALG_ROLE_INTENT' },
+                configMapKeyRef: { name: 'carbon8-db-role', key: 'VC_WALG_ROLE_INTENT' },
               },
             },
           ],
@@ -126,7 +126,7 @@ function inPlaceSsh(o: InPlaceOverrides = {}) {
     const cmd = argv.join(' ');
     o.onCall?.(`${ip} ${cmd} ${opts?.input ?? ''}`);
     if (cmd.includes('get secret')) return b64('pw');
-    if (cmd.includes('configmap vibecarbon-db-role')) {
+    if (cmd.includes('configmap carbon8-db-role')) {
       return ip === PRIMARY_IP ? (o.primaryIntent ?? 'primary') : (o.intent ?? 'standby');
     }
     if (cmd.includes('get pod db-0')) {
@@ -181,7 +181,7 @@ beforeEach(() => {
 });
 
 describe('getReplPasswordFromSecret', () => {
-  it('decodes the base64 secret value from vibecarbon-infra-secrets', async () => {
+  it('decodes the base64 secret value from carbon8-infra-secrets', async () => {
     (ssh.sshKubectl as ReturnType<typeof vi.fn>).mockResolvedValue(b64('s3cret-pw'));
     await expect(getReplPasswordFromSecret('10.0.0.2', '/k')).resolves.toBe('s3cret-pw');
     // Reads the Secret via jsonpath — the same source the db uses.
@@ -190,7 +190,7 @@ describe('getReplPasswordFromSecret', () => {
       expect.arrayContaining([
         'get',
         'secret',
-        'vibecarbon-infra-secrets',
+        'carbon8-infra-secrets',
         '-o',
         'jsonpath={.data.REPL_PASSWORD}',
       ]),
@@ -217,9 +217,9 @@ describe('ensureReplicationSlot', () => {
     // Errors must surface (a missing slot would fail the reseed minutes later).
     expect(argv).toEqual(expect.arrayContaining(['psql', '-v', 'ON_ERROR_STOP=1']));
     // SQL travels over stdin; same slot + guard shape as primary-init.sql.
-    expect(opts.input).toContain("pg_create_physical_replication_slot('vibecarbon_standby_slot')");
+    expect(opts.input).toContain("pg_create_physical_replication_slot('carbon8_standby_slot')");
     expect(opts.input).toContain('IF NOT EXISTS');
-    expect(opts.input).toContain("slot_name = 'vibecarbon_standby_slot'");
+    expect(opts.input).toContain("slot_name = 'carbon8_standby_slot'");
   });
 });
 
@@ -228,7 +228,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
     const calls: string[] = [];
     await expect(runReseed(inPlaceSsh({ onCall: (c) => calls.push(c) }))).resolves.toBe('reseeded');
     const all = calls.join('\n');
-    expect(all).not.toMatch(/scale|vibecarbon-pgdata-swap|volumeattachment|delete pod/);
+    expect(all).not.toMatch(/scale|carbon8-pgdata-swap|volumeattachment|delete pod/);
     expect(all).toMatch(/kill -QUIT 1/);
   });
 
@@ -236,7 +236,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
     const calls: string[] = [];
     await expect(
       runReseed(inPlaceSsh({ markerGrep: '0', onCall: (c) => calls.push(c) })),
-    ).rejects.toThrow(/vibecarbon deploy prod/);
+    ).rejects.toThrow(/carbon8 deploy prod/);
     expect(calls.some((c) => c.includes('pg_basebackup'))).toBe(false);
     expect(calls.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
     // Nothing touched the primary either.
@@ -301,7 +301,7 @@ describe('reseedStandbyFromPrimary (in place)', () => {
       sleep: async () => {},
     });
     const stage = calls.find((c) => c.input?.includes('pg_basebackup'));
-    expect(stage?.argv).toEqual(['-n', 'vibecarbon', 'exec', '-i', 'db-0', '-c', 'db', '--', 'sh']);
+    expect(stage?.argv).toEqual(['-n', 'carbon8', 'exec', '-i', 'db-0', '-c', 'db', '--', 'sh']);
     const script = stage?.input ?? '';
     expect(script).toContain('/var/lib/postgresql/data/.vc-reseed');
     expect(script).not.toContain('.reseed_staging');
@@ -615,10 +615,10 @@ describe('reseedStandbyOrAbort: skip re-seed when standby already streaming', ()
 });
 
 describe('reseedStandbyOrAbort: a busy stage aborts before promotion, naming the rerun', () => {
-  it('says the earlier stage still runs and names `vibecarbon failover <env>` to rerun once it finishes', async () => {
+  it('says the earlier stage still runs and names `carbon8 failover <env>` to rerun once it finishes', async () => {
     const dir = createTempDir('vc-reseed-busy-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'p', environments: { prod: ENV } }),
     );
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -644,7 +644,7 @@ describe('reseedStandbyOrAbort: a busy stage aborts before promotion, naming the
       expect(err).toBeInstanceOf(Error);
       expect(err.message).toMatch(/^Failover aborted before promotion: /);
       expect(err.message).toMatch(/earlier reseed stage is still running/);
-      expect(err.message).toContain('rerun `vibecarbon failover prod`');
+      expect(err.message).toContain('rerun `carbon8 failover prod`');
       expect(err.message).not.toMatch(/redeploy/);
     } finally {
       cwd.mockRestore();

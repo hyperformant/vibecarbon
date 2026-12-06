@@ -7,7 +7,7 @@
  * standby never has it), so Grafana booted from an empty volume and ran its
  * migrations. The outside checks then waited 12 x 5 s for a route that Traefik
  * drops while the Service has no ready endpoints ("no servers found for
- * vibecarbon-observability/grafana"), so `/admin/grafana` fell through to the
+ * carbon8-observability/grafana"), so `/admin/grafana` fell through to the
  * app's page and the step failed. Diagnostics 3 minutes later showed Grafana
  * 1/1 Running. The manifest's startup probe allows 2 s x 150 = 300 s, so the
  * check gave Grafana a fifth of the time the product does.

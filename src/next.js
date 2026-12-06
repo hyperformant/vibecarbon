@@ -1,5 +1,5 @@
 /**
- * Vibecarbon Next Command (`vibecarbon ?` / `vibecarbon next`)
+ * Carbon8 Next Command (`carbon8 ?` / `carbon8 next`)
  *
  * The "what do I do now" guide. It reads where the project stands, names
  * the next step on the create, up, configure, deploy ladder, shows the
@@ -41,8 +41,8 @@ export const SPEC = {
     'menu for everyday operations, so you never have to remember which command does what.',
     '',
     'SPELLINGS',
-    "  vibecarbon ?      Short form. zsh needs quotes: vibecarbon '?'",
-    '  vibecarbon next   Same command, safe in every shell and in scripts',
+    "  carbon8 ?      Short form. zsh needs quotes: carbon8 '?'",
+    '  carbon8 next   Same command, safe in every shell and in scripts',
     '',
     'Without a terminal (CI, pipes, agents) it prints the next command and exits 0 without asking.',
   ].join('\n'),
@@ -51,12 +51,12 @@ export const SPEC = {
     { name: 'v', boolean: true, description: 'Show version' },
   ],
   examples: [
-    { command: 'vibecarbon ?', description: 'What should I do next?' },
-    { command: 'vibecarbon next', description: 'Same, spelled out' },
+    { command: 'carbon8 ?', description: 'What should I do next?' },
+    { command: 'carbon8 next', description: 'Same, spelled out' },
   ],
 };
 
-const OFF_TTY_OUTRO = 'Run vibecarbon ? in a terminal to do this interactively.';
+const OFF_TTY_OUTRO = 'Run carbon8 ? in a terminal to do this interactively.';
 
 /**
  * A child's close result as an exit code for this process. A child stopped
@@ -209,7 +209,7 @@ export async function run(args) {
       const ok = await p.confirm({ message: 'Would you like to create one now?' });
       if (p.isCancel(ok)) exitCancelled();
       if (!ok) {
-        p.outro("When you're ready: vibecarbon create <project-name>");
+        p.outro("When you're ready: carbon8 create <project-name>");
         return;
       }
       // Launch `create` with no name argument: create owns that prompt
@@ -230,11 +230,11 @@ export async function run(args) {
       const ok = await p.confirm({ message: 'Start it now?' });
       if (p.isCancel(ok)) exitCancelled();
       if (!ok) {
-        p.outro("When you're ready: vibecarbon up");
+        p.outro("When you're ready: carbon8 up");
         return;
       }
       p.log.info(
-        'up keeps running until you press Ctrl-C. When you are done, run vibecarbon ? again for the next step.',
+        'up keeps running until you press Ctrl-C. When you are done, run carbon8 ? again for the next step.',
       );
       // Terminal-blocking: the run ends with up's own exit code.
       process.exit(exitCodeFor(await launchCli(['up'], { cwd })));
@@ -244,7 +244,7 @@ export async function run(args) {
       const choice = await selectAction({
         message: 'What next?',
         choices: [
-          { value: 'configure', label: 'Configure services now', hint: 'vibecarbon configure' },
+          { value: 'configure', label: 'Configure services now', hint: 'carbon8 configure' },
           { value: 'skip', label: 'Skip to deploy' },
           { value: 'nothing', label: 'Nothing right now' },
         ],
@@ -257,7 +257,7 @@ export async function run(args) {
         skipConfigure = true;
         continue;
       }
-      p.outro("When you're ready: vibecarbon configure");
+      p.outro("When you're ready: carbon8 configure");
       return;
     }
 
@@ -265,7 +265,7 @@ export async function run(args) {
       const ok = await p.confirm({ message: 'Deploy now?' });
       if (p.isCancel(ok)) exitCancelled();
       if (!ok) {
-        p.outro("When you're ready: vibecarbon deploy");
+        p.outro("When you're ready: carbon8 deploy");
         return;
       }
       // A finished deploy lands on the menu on the next pass.

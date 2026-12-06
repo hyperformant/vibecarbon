@@ -2,7 +2,7 @@
  * Project config writes are atomic and never stale (backup/restore
  * integrity M6).
  *
- * Every write is one locked read-modify-write: take `.vibecarbon.json.lock`
+ * Every write is one locked read-modify-write: take `.carbon8.json.lock`
  * (O_EXCL, works across processes), reload both files, apply the caller's
  * mutator, write each changed file to its `.tmp`, fsync, rename. Two CLI
  * invocations in two terminals (a failover in one, a destroy of another env
@@ -51,8 +51,8 @@ const { recordPendingServerState } = await import(
 const CONFIG_JS = pathToFileURL(resolve('src/lib/config.js')).href;
 
 let dir: string;
-const configPath = () => join(dir, '.vibecarbon.json');
-/** The merged view every command reads: .vibecarbon.json and the state file. */
+const configPath = () => join(dir, '.carbon8.json');
+/** The merged view every command reads: .carbon8.json and the state file. */
 const readConfig = () => readProjectConfigFile(dir);
 const seed = (config: unknown) => writeFileSync(configPath(), JSON.stringify(config, null, 2));
 
@@ -145,8 +145,8 @@ describe('updateProjectConfig', () => {
     expect(result.environments.prod.region).toBe('nbg1');
     expect(readFileSync(configPath(), 'utf-8').endsWith('}\n')).toBe(true);
     // No lock or tmp file is left beside either file.
-    expect(readdirSync(dir).sort()).toEqual(['.vibecarbon', '.vibecarbon.json']);
-    expect(readdirSync(join(dir, '.vibecarbon'))).toEqual(['state.json']);
+    expect(readdirSync(dir).sort()).toEqual(['.carbon8', '.carbon8.json']);
+    expect(readdirSync(join(dir, '.carbon8'))).toEqual(['state.json']);
   });
 
   it('a mutator may return a replacement object instead of mutating in place', () => {
@@ -164,24 +164,24 @@ describe('updateProjectConfig', () => {
       }, dir),
     ).toThrow('refused');
     expect(readConfig()).toEqual({ projectName: 'myapp' });
-    expect(readdirSync(dir)).toEqual(['.vibecarbon.json']);
+    expect(readdirSync(dir)).toEqual(['.carbon8.json']);
   });
 
-  it('a write with no .vibecarbon.json saves only what the mutator set', () => {
+  it('a write with no .carbon8.json saves only what the mutator set', () => {
     // A .env.local with a secret beside it: nothing from it reaches either file.
     writeFileSync(join(dir, '.env.local'), 'PROJECT_NAME=myapp\nSOME_SECRET=hunter2\n');
     updateProjectConfig((config) => {
       config.environments = { dev: {} };
     }, dir);
     expect(readConfig()).toEqual({ environments: { dev: {} } });
-    // The state file never exists without .vibecarbon.json beside it.
+    // The state file never exists without .carbon8.json beside it.
     expect(JSON.parse(readFileSync(configPath(), 'utf-8'))).toEqual({});
   });
 
   it('refuses an async mutator: the lock cannot be held across an await', () => {
     seed({ projectName: 'myapp' });
     expect(() => updateProjectConfig(async () => {}, dir)).toThrow(/synchronous/);
-    expect(readdirSync(dir)).toEqual(['.vibecarbon.json']);
+    expect(readdirSync(dir)).toEqual(['.carbon8.json']);
   });
 });
 
@@ -313,19 +313,19 @@ describe('crash safety', () => {
 describe('the lock', () => {
   it('breaks a stale lock whose holder pid is dead', async () => {
     seed({ projectName: 'myapp' });
-    writeFileSync(join(dir, '.vibecarbon.json.lock'), `${await deadPid()}\n`);
+    writeFileSync(join(dir, '.carbon8.json.lock'), `${await deadPid()}\n`);
     updateProjectConfig((config) => {
       config.projectName = 'next';
     }, dir);
     expect(readConfig().projectName).toBe('next');
-    expect(existsSync(join(dir, '.vibecarbon.json.lock'))).toBe(false);
+    expect(existsSync(join(dir, '.carbon8.json.lock'))).toBe(false);
   });
 
   it('waits out a live holder only up to the budget, then names the lock and its pid', async () => {
     seed({ projectName: 'myapp' });
     const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']);
     try {
-      writeFileSync(join(dir, '.vibecarbon.json.lock'), `${live.pid}\n`);
+      writeFileSync(join(dir, '.carbon8.json.lock'), `${live.pid}\n`);
       const started = Date.now();
       expect(() =>
         updateProjectConfig(
@@ -335,11 +335,11 @@ describe('the lock', () => {
           dir,
           { lockTimeoutMs: 300 },
         ),
-      ).toThrow(new RegExp(`\\.vibecarbon\\.json\\.lock.*pid ${live.pid}`));
+      ).toThrow(new RegExp(`\\.carbon8\\.json\\.lock.*pid ${live.pid}`));
       expect(Date.now() - started).toBeGreaterThanOrEqual(300);
       expect(readConfig().projectName).toBe('myapp');
       // Never removes a lock it does not own.
-      expect(existsSync(join(dir, '.vibecarbon.json.lock'))).toBe(true);
+      expect(existsSync(join(dir, '.carbon8.json.lock'))).toBe(true);
     } finally {
       live.kill();
     }
@@ -348,7 +348,7 @@ describe('the lock', () => {
   it('four processes racing read-modify-writes, after breaking the same stale lock, lose none', async () => {
     // One counter in each file, so a lost write to either one shows.
     seed({ projectName: 'myapp', services: { counter: 0 } });
-    writeFileSync(join(dir, '.vibecarbon.json.lock'), `${await deadPid()}\n`);
+    writeFileSync(join(dir, '.carbon8.json.lock'), `${await deadPid()}\n`);
     const script = join(dir, 'racer.mjs');
     writeFileSync(
       script,
@@ -375,9 +375,9 @@ for (let i = 0; i < 25; i++) {
     expect([0, 1, 2, 3].map((n) => saved.environments[`racer${n}`].count)).toEqual([
       25, 25, 25, 25,
     ]);
-    expect(readdirSync(dir).filter((f) => f.startsWith('.vibecarbon.json.'))).toEqual([]);
-    expect(readdirSync(join(dir, '.vibecarbon'))).toEqual(['state.json']);
-    expect(JSON.parse(readFileSync(join(dir, '.vibecarbon', 'state.json'), 'utf-8')).rev).toBe(100);
+    expect(readdirSync(dir).filter((f) => f.startsWith('.carbon8.json.'))).toEqual([]);
+    expect(readdirSync(join(dir, '.carbon8'))).toEqual(['state.json']);
+    expect(JSON.parse(readFileSync(join(dir, '.carbon8', 'state.json'), 'utf-8')).rev).toBe(100);
   });
 
   it('a wait past a second prints one stderr line naming the lock and its holder', async () => {
@@ -389,7 +389,7 @@ for (let i = 0; i < 25; i++) {
       return true;
     });
     try {
-      writeFileSync(join(dir, '.vibecarbon.json.lock'), `${live.pid}\n`);
+      writeFileSync(join(dir, '.carbon8.json.lock'), `${live.pid}\n`);
       expect(() =>
         updateProjectConfig(() => undefined as never, dir, { lockTimeoutMs: 1300 }),
       ).toThrow(/held by pid/);
@@ -399,7 +399,7 @@ for (let i = 0; i < 25; i++) {
     }
     const notices = lines.filter((l) => l.includes('waiting for'));
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toContain(join(dir, '.vibecarbon.json.lock'));
+    expect(notices[0]).toContain(join(dir, '.carbon8.json.lock'));
     expect(notices[0]).toContain(`pid ${live.pid}`);
   });
 
@@ -423,6 +423,6 @@ for (let i = 0; i < 25; i++) {
         updateProjectConfig(() => {}, dir);
       }, dir),
     ).toThrow(/nested/);
-    expect(existsSync(join(dir, '.vibecarbon.json.lock'))).toBe(false);
+    expect(existsSync(join(dir, '.carbon8.json.lock'))).toBe(false);
   });
 });

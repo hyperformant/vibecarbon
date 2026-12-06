@@ -6,11 +6,11 @@
  * its own environment, so every environment carries the list its firewall
  * was last pushed (`operatorCidrsPushed`), and one whose record lacks the
  * operator's own CIDR is pushed the saved list. Any other difference is left
- * to `vibecarbon access`: a command lets its operator in and nothing more.
+ * to `carbon8 access`: a command lets its operator in and nothing more.
  * The gates of deploy, backup and the rest push their own environment on the
  * same rule.
  *
- * `vibecarbon access` pushes every environment too, each with its own token
+ * `carbon8 access` pushes every environment too, each with its own token
  * (it used one provider's token for all of them), and carries on past a
  * failing environment.
  */
@@ -40,7 +40,7 @@ vi.mock('../../../src/lib/config.js', async (importOriginal) => {
     ...original,
     updateProjectConfig: (mutator: (c: object) => unknown, ...rest: unknown[]) => {
       if (m.recordFails && String(mutator).includes('operatorCidrsPushed')) {
-        throw new Error('timed out waiting for .vibecarbon.json.lock');
+        throw new Error('timed out waiting for .carbon8.json.lock');
       }
       return (original.updateProjectConfig as (...a: unknown[]) => unknown)(mutator, ...rest);
     },
@@ -86,7 +86,7 @@ vi.mock('../../../src/lib/providers/index.js', async (importOriginal) => {
   };
 });
 
-// `vibecarbon access` and the gate's output: quiet, so the test output stays clean.
+// `carbon8 access` and the gate's output: quiet, so the test output stays clean.
 vi.mock('@clack/prompts', () => ({
   log: m.log,
   note: vi.fn(),
@@ -168,14 +168,14 @@ function writeProject(environments: Record<string, object>, cidrs: string[] = [T
 const onDisk = () => readProjectConfigFile(dir);
 /** Both project files as they are on disk (no state file until something saves state). */
 const projectBytes = () =>
-  ['.vibecarbon.json', STATE_FILE].map((file) =>
+  ['.carbon8.json', STATE_FILE].map((file) =>
     existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf-8') : null,
   );
 const pushedTo = () => m.pushes.map((p) => p.firewallName);
 
 class Exit extends Error {}
 
-/** Run `vibecarbon access ...` in the temp project; resolves to the exit code it asked for, if any. */
+/** Run `carbon8 access ...` in the temp project; resolves to the exit code it asked for, if any. */
 async function access(argv: string[]): Promise<number | null> {
   writeFileSync(join(dir, 'docker-compose.yml'), 'services: {}\n');
   vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -669,7 +669,7 @@ describe('the command gates push their own environment on the same rule', () => 
   });
 });
 
-describe('vibecarbon access', () => {
+describe('carbon8 access', () => {
   it('pushes a Hetzner and a DigitalOcean environment each with its own token, and records both', async () => {
     writeProject({ prod: prod(), staging: staging() });
     expect(await access(['add', '192.0.2.50/32'])).toBeNull();
@@ -694,7 +694,7 @@ describe('vibecarbon access', () => {
     expect(error).toContain(`Removed ${REMOVED} from the list, but these firewalls still allow it`);
     expect(error).toContain('prod (firewall API answered 503)');
     expect(error).not.toContain('staging');
-    expect(error).toContain(`rerun \`vibecarbon access remove ${REMOVED}\``);
+    expect(error).toContain(`rerun \`carbon8 access remove ${REMOVED}\``);
     const envs = onDisk().environments;
     expect(envs.prod).not.toHaveProperty('operatorCidrsPushed');
     expect(envs.staging.operatorCidrsPushed).toEqual(sorted(TEAMMATE, ME));
@@ -709,7 +709,7 @@ describe('vibecarbon access', () => {
     expect(error).toContain(
       `${REMOVED} is in the list, but these firewalls do not allow it yet: staging (firewall API answered 503).`,
     );
-    expect(error).toContain(`rerun \`vibecarbon access add ${REMOVED}\` to push again`);
+    expect(error).toContain(`rerun \`carbon8 access add ${REMOVED}\` to push again`);
     const disk = onDisk();
     expect(disk.operatorCidrs.map((e: { cidr: string }) => e.cidr)).toContain(REMOVED);
     expect(disk.environments.prod.operatorCidrsPushed).toEqual(sorted(TEAMMATE, ME, REMOVED));
@@ -733,7 +733,7 @@ describe('vibecarbon access', () => {
     expect(error).toContain(
       `Pruned ${REMOVED} from the list, but these firewalls still allow them: staging (firewall API answered 503).`,
     );
-    expect(error).toContain('run `vibecarbon access remove <cidr>` for each of them to push again');
+    expect(error).toContain('run `carbon8 access remove <cidr>` for each of them to push again');
     expect(onDisk().operatorCidrs.map((e: { cidr: string }) => e.cidr)).toEqual([ME]);
     expect(onDisk().environments.prod.operatorCidrsPushed).toEqual([ME]);
   });
@@ -789,7 +789,7 @@ describe('vibecarbon access', () => {
     expect(error).toContain(`Removed ${REMOVED} from the list, but these firewalls still allow it`);
     expect(error).toMatch(/prod \(.*demo-prod-standby-firewall.*\)/);
     expect(error).not.toContain('staging');
-    expect(error).toContain(`rerun \`vibecarbon access remove ${REMOVED}\``);
+    expect(error).toContain(`rerun \`carbon8 access remove ${REMOVED}\``);
     const envs = onDisk().environments;
     // prod's record still holds the CIDR, so the rerun pushes prod again.
     expect(envs.prod.operatorCidrsPushed).toEqual(record);

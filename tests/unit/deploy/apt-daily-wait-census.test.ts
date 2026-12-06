@@ -157,7 +157,7 @@ const EXEMPT: Record<string, string> = {
   'src/lib/iac/docker-install.js':
     "cloud-init's runcmd at first boot: cloud-final's own Before=apt-daily.service (upstream systemd/cloud-final.service) runs it before apt-daily's refresh, and the dpkg lock timeout covers the rest",
   'src/lib/deploy/compose/server-floors.js':
-    'a command printed for a person to run when Docker is too old, never run by vibecarbon',
+    'a command printed for a person to run when Docker is too old, never run by carbon8',
 };
 
 /** The apt.js names a site is made of, and the wait. */

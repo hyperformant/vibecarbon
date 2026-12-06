@@ -7,10 +7,10 @@
  * database and the deploy reported success.
  *
  * Now (C5): the orchestrator resolves the exact base backup from the bucket's
- * stop sentinels (resolveDeployRestorePoint, the same resolution `vibecarbon
+ * stop sentinels (resolveDeployRestorePoint, the same resolution `carbon8
  * restore` uses) and passes options.restore = { backup, target, recoveryConf,
  * sizeBytes }. deployK3s asserts it is complete before anything runs;
- * applyK3sManifests writes the marker into vibecarbon-infra-secrets before the
+ * applyK3sManifests writes the marker into carbon8-infra-secrets before the
  * db StatefulSet applies, waits for the db with the size-scaled budget (C13),
  * proves the restored primary promoted and takes writes, and only then
  * retires the previous cluster, clears the marker and rolls the app.
@@ -86,7 +86,7 @@ describe('buildInfraSecretData carries the restore marker', () => {
     expect(data.RESTORE_LINEAGE).toBe(LINEAGE);
   });
 
-  it('writes none without one, so an apply leaves a `vibecarbon restore` marker alone', () => {
+  it('writes none without one, so an apply leaves a `carbon8 restore` marker alone', () => {
     for (const restore of [undefined, null]) {
       const data = buildInfraSecretData({ envLocal: {}, restore });
       for (const k of RESTORE_MARKER_KEYS) expect(data).not.toHaveProperty(k);
@@ -263,7 +263,7 @@ describe('assertDeployRestoreAllowed', () => {
 
   it('refuses an environment with a completed deploy on record, naming it', () => {
     expect(() => allowed({ deployedAt: '2026-10-20T10:00:00Z' })).toThrow(
-      /prod already runs a database[\s\S]*\n {2}vibecarbon restore prod -source latest\n/,
+      /prod already runs a database[\s\S]*\n {2}carbon8 restore prod -source latest\n/,
     );
   });
 
@@ -375,7 +375,7 @@ const APP_PODS = JSON.stringify({
 const DB_POD_WITH_ROLE_MOUNT = JSON.stringify({
   spec: {
     containers: [
-      { name: 'db', volumeMounts: [{ name: 'data', mountPath: '/var/lib/vibecarbon/role' }] },
+      { name: 'db', volumeMounts: [{ name: 'data', mountPath: '/var/lib/carbon8/role' }] },
     ],
   },
 });
@@ -407,7 +407,7 @@ function installSpawn() {
     if (
       cmd === 'kubectl' &&
       has('patch') &&
-      has('vibecarbon-infra-secrets') &&
+      has('carbon8-infra-secrets') &&
       args.some((x) => x.includes('"RESTORE_BACKUP":""'))
     ) {
       return child(markerClearExit);
@@ -518,13 +518,13 @@ function args(restore: typeof RESTORE | null) {
 }
 
 const idx = (pred: (a: string[]) => boolean) => calls.findIndex(pred);
-const infraSecretApply = () => stdin.find((s) => s.data.includes('name: vibecarbon-infra-secrets'));
+const infraSecretApply = () => stdin.find((s) => s.data.includes('name: carbon8-infra-secrets'));
 /** The infra Secret's values in the deploy's one Secret apply (app and infra on one stdin). */
 const infraSecretValues = () =>
   secretValues(
     infraSecretApply()
       ?.data.split('\n---\n')
-      .find((doc) => doc.includes('name: vibecarbon-infra-secrets')) ?? '',
+      .find((doc) => doc.includes('name: carbon8-infra-secrets')) ?? '',
   );
 const isBaseApply = (a: string[]) =>
   a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(x));
@@ -537,7 +537,7 @@ const isFenceCheck = (a: string[]) =>
 const isMarkerClear = (a: string[]) =>
   a[0] === 'kubectl' &&
   a.includes('patch') &&
-  a.includes('vibecarbon-infra-secrets') &&
+  a.includes('carbon8-infra-secrets') &&
   a.some((x) => x.includes('"RESTORE_BACKUP":""'));
 const isRetire = (a: string[]) => a.includes('exec') && a.some((x) => x.includes('.vc-prev'));
 const isRemoveDiscard = (a: string[]) =>
@@ -615,7 +615,7 @@ describe('applyK3sManifests with a restore point', () => {
     fence = 'unreadable';
     const err = await applyK3sManifests(args(RESTORE)).catch((e) => e);
     expect(err.message).toMatch(/could not prove the restored database writable/);
-    expect(err.message).toContain('kubectl -n vibecarbon patch secret vibecarbon-infra-secrets');
+    expect(err.message).toContain('kubectl -n carbon8 patch secret carbon8-infra-secrets');
     expect(err.message).toContain('SHOW default_transaction_read_only');
     expect(calls.some(isMarkerClear)).toBe(false);
     expect(calls.some(isRetire)).toBe(false);
@@ -638,7 +638,7 @@ describe('applyK3sManifests with a restore point', () => {
     assertRestoreMarkerState({ env: markerEnv, restore: null, operatorEnv: 'prod' }).catch(
       (e) => e,
     );
-  const CLEAR = `kubectl -n vibecarbon patch secret vibecarbon-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`;
+  const CLEAR = `kubectl -n carbon8 patch secret carbon8-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`;
 
   it('-restore: refuses a cluster that already runs a database, naming the env', async () => {
     liveDbSts = true;
@@ -649,7 +649,7 @@ describe('applyK3sManifests with a restore point', () => {
     }).catch((e) => e);
     expect(err.message).toMatch(/seeds a new database, and this cluster already runs one/);
     expect(lines(err.message)).toContain(
-      `vibecarbon restore prod -source ${BACKUP} -lineage ${LINEAGE}`,
+      `carbon8 restore prod -source ${BACKUP} -lineage ${LINEAGE}`,
     );
     expect(err.message).not.toContain('<env>');
   });
@@ -676,19 +676,19 @@ describe('applyK3sManifests with a restore point', () => {
     const err = await plain();
     expect(err.message).toMatch(new RegExp(`restore of ${BACKUP} \\(target latest\\) is pending`));
     expect(lines(err.message)).toContain(
-      `vibecarbon deploy prod -restore ${BACKUP} -lineage ${LINEAGE}`,
+      `carbon8 deploy prod -restore ${BACKUP} -lineage ${LINEAGE}`,
     );
     // Read-only: only gets, and the one PGDATA probe.
     expect(calls.every((a) => a.includes('get') || a.includes('exec'))).toBe(true);
     expect(calls.some((a) => a.includes('patch') || a.includes('apply'))).toBe(false);
   });
 
-  it('plain deploy, a pending vibecarbon restore to a point in time: names vibecarbon restore and the target (N2)', async () => {
+  it('plain deploy, a pending carbon8 restore to a point in time: names carbon8 restore and the target (N2)', async () => {
     liveDbSts = true;
     marker = pending({ RESTORE_ORIGIN: 'restore', RESTORE_TARGET: '2026-10-19T12:00:00Z' });
     const err = await plain();
     expect(lines(err.message)).toContain(
-      `vibecarbon restore prod -source 2026-10-19T12:00:00Z -lineage ${LINEAGE}`,
+      `carbon8 restore prod -source 2026-10-19T12:00:00Z -lineage ${LINEAGE}`,
     );
     expect(err.message).not.toContain('deploy prod -restore');
   });
@@ -738,7 +738,7 @@ describe('applyK3sManifests with a restore point', () => {
     expect(err.message).toMatch(/clearing the marker would boot the restored copy/i);
     expect(err.message).toContain('/var/lib/postgresql/data/.vc-prev');
     expect(lines(err.message)).toContain(
-      `vibecarbon restore prod -source ${BACKUP} -lineage ${LINEAGE}`,
+      `carbon8 restore prod -source ${BACKUP} -lineage ${LINEAGE}`,
     );
   });
 
@@ -805,7 +805,7 @@ describe('applyK3sManifests with a restore point', () => {
     timeout: 20_000,
   }, async () => {
     const settingsMap = () =>
-      stdin.filter((s) => s.data.includes('name: vibecarbon-backup-settings')).at(-1)?.data ?? '';
+      stdin.filter((s) => s.data.includes('name: carbon8-backup-settings')).at(-1)?.data ?? '';
     for (const [cfg, cron, days] of [
       [{ schedule: '0 */6 * * *', retentionDays: 14 }, '0 */6 * * *', '14'],
       [{ schedule: '30 4 * * *', retentionDays: 90 }, '30 4 * * *', '90'],
@@ -818,7 +818,7 @@ describe('applyK3sManifests with a restore point', () => {
       expect(appliedBackup?.cronjob).not.toContain('{{BACKUP_SCHEDULE}}');
       // ... and the per-cluster settings ConfigMap, applied after it.
       expect(settingsMap()).toContain(`BACKUP_RETENTION_DAYS: "${days}"`);
-      // Never patched onto vibecarbon-config, which Flux's base also owns.
+      // Never patched onto carbon8-config, which Flux's base also owns.
       expect(calls.some((c) => c.includes('patch') && c.some((x) => /BACKUP_/.test(x)))).toBe(
         false,
       );

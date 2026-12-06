@@ -20,7 +20,7 @@ const ROLES = /** @type {const} */ (['master', 'db', 'worker']);
 const NOUN = { master: 'master', db: 'database server', worker: 'workers' };
 
 /** Where a report is filed. */
-const ISSUES_URL = 'https://github.com/hyperformant/vibecarbon/issues';
+const ISSUES_URL = 'https://github.com/hyperformant/carbon8/issues';
 
 /** Why failover never resizes, as each line that says it does not gives it. */
 export const NEVER_RESIZES_WHY =
@@ -87,7 +87,7 @@ export function keptStandbySizes({
     if (!live) return recorded;
     if (recorded && !sameType(recorded, live)) {
       lines.push(
-        `the standby's ${NOUN[role]} runs ${live}, not ${recorded} as .vibecarbon/state.json records, ` +
+        `the standby's ${NOUN[role]} runs ${live}, not ${recorded} as .carbon8/state.json records, ` +
           `so it stays on ${live}: ${NEVER_RESIZES_WHY}.`,
       );
     }
@@ -116,9 +116,9 @@ export function keptStandbySizes({
         `${lead}, as the unfinished run of this failover brought ${it} up, so ` +
           `${n === 1 ? 'it stays' : 'they stay'}: the promoted app may run on ${it}. to change ` +
           `${n === 1 ? 'its' : 'their'} size once the failover has finished, run this after ` +
-          `\`vibecarbon deploy ${envName}\` has rebuilt the old primary, since scale waits for ` +
+          `\`carbon8 deploy ${envName}\` has rebuilt the old primary, since scale waits for ` +
           `that. it sizes every role on both clusters to <id>, so leave off -type and -y to pick ` +
-          `each role's size:\n  vibecarbon scale ${envName} -type <id> -y`,
+          `each role's size:\n  carbon8 scale ${envName} -type <id> -y`,
       );
     }
     return { master, db, worker: type, live: true, drain: [], lines, asked: null };
@@ -182,7 +182,7 @@ export function resizeRefusalLines(resizes, { drained = false } = {}) {
  * The hint under a resize refusal. The failover hands the converge each
  * server's size as its state says it runs, from the very refresh the preview
  * plans on, so the refusal is a guard that should never fire: a bug in
- * vibecarbon. It never points at scale, which converges the primary first
+ * carbon8. It never points at scale, which converges the primary first
  * and refuses while a failover is in flight.
  * @param {string} rerunCommand - this failover as the operator gave it
  * @param {{ drained?: boolean }} [opts] - as resizeRefusalLines'
@@ -193,9 +193,9 @@ export function resizeGuardHint(rerunCommand, { drained = false } = {}) {
     ? 'the primary is untouched, and the standby lost only the workers failover removed first, which the next run brings up again.'
     : 'nothing was changed.';
   return (
-    `this check should never fire, so it is a bug in vibecarbon: please report it at ` +
-    `${link(ISSUES_URL)} with this log so it gets fixed. ${changed} a newer vibecarbon may ` +
-    `already fix it, so update with npm i -g vibecarbon and run the same failover again:` +
+    `this check should never fire, so it is a bug in carbon8: please report it at ` +
+    `${link(ISSUES_URL)} with this log so it gets fixed. ${changed} a newer carbon8 may ` +
+    `already fix it, so update with npm i -g carbon8 and run the same failover again:` +
     `\n  ${rerunCommand}`
   );
 }
@@ -240,7 +240,7 @@ function specText(spec) {
 
 /**
  * After a failover: each role the promoted side runs on a smaller server
- * than the old primary did, and the `vibecarbon scale` line that sizes them
+ * than the old primary did, and the `carbon8 scale` line that sizes them
  * up. Null when none does. Never a downsize or a guess at unknown specs;
  * workers `-server-type` chose are left out. `askedWorker` (keptStandbySizes
  * `asked`) gets its own line, either way; `askedOnly` prints only that line.
@@ -337,14 +337,14 @@ export function promotedSizeReport({
     ? ' sizing the database server restarts it once, so pick a quiet time.'
     : '';
   const after =
-    `run this once \`vibecarbon deploy ${envName}\` has rebuilt the old primary as the ` +
+    `run this once \`carbon8 deploy ${envName}\` has rebuilt the old primary as the ` +
     'standby, since scale waits for that';
   if (uniform) {
     return {
       heading,
       roles,
       next: `${after}.${dbRestart}`,
-      command: `vibecarbon scale ${envName} -type ${one} -y`,
+      command: `carbon8 scale ${envName} -type ${one} -y`,
     };
   }
   const picks = actionable.map((g) => `${NOUN[g.role]} ${g.target}`).join(', ');
@@ -352,6 +352,6 @@ export function promotedSizeReport({
     heading,
     roles,
     next: `${after}. scale's one flag sizes every role, so it asks instead: pick ${picks}.${dbRestart}`,
-    command: `vibecarbon scale ${envName}`,
+    command: `carbon8 scale ${envName}`,
   };
 }

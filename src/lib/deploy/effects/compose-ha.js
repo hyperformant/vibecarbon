@@ -86,7 +86,7 @@ const INFRA_OUTPUTS = ['serverIp', 'serverId', 'firewallId'];
 const recordedInfraIsComplete = (recorded) =>
   ['primary', 'standby'].every((arm) => INFRA_OUTPUTS.every((key) => !!recorded[arm]?.[key]));
 
-/** Each arm's recorded server is the one .vibecarbon.json records for its stack. */
+/** Each arm's recorded server is the one .carbon8.json records for its stack. */
 function recordedInfraMatchesConfig(recorded, { envConfig, projectName, environment }) {
   return ['primary', 'standby'].every((stack) => {
     const entry = (envConfig?.servers ?? []).find(
@@ -269,7 +269,7 @@ async function haProvisionServers(ctx) {
     existingSshKeyId: sharedSshKeyId,
     location: primaryStackRegion,
     serverType: primaryStackServerType,
-    labels: { 'managed-by': 'vibecarbon', role: 'primary' },
+    labels: { 'managed-by': 'carbon8', role: 'primary' },
     allowedSshIps,
     replicationPeerIp: replicationPeerIpFor(envConfig, `${environment}-primary`),
   });
@@ -280,7 +280,7 @@ async function haProvisionServers(ctx) {
     existingSshKeyId: sharedSshKeyId,
     location: standbyRegion,
     serverType: standbyServerType,
-    labels: { 'managed-by': 'vibecarbon', role: 'standby' },
+    labels: { 'managed-by': 'carbon8', role: 'standby' },
     allowedSshIps,
     replicationPeerIp: replicationPeerIpFor(envConfig, `${environment}-standby`),
   });
@@ -320,7 +320,7 @@ async function haProvisionServers(ctx) {
       ? state.getStepResult(COMPOSE_HA_INFRA_STEP)
       : null;
   // The ledger is not trusted over reality. It is reused only when every
-  // output later steps read is present, it names the servers .vibecarbon.json
+  // output later steps read is present, it names the servers .carbon8.json
   // records, and the provider still has both. Anything else runs Pulumi as
   // before, which also repairs a server deleted out of band.
   const reusable =
@@ -455,7 +455,7 @@ async function haProvisionServers(ctx) {
     throw new Error(
       `provision-ha-servers: the ${primaryStack} stack's server is ${ctx.primary.ip}, but the ` +
         `config records the promoted primary at ${promotedIp}. refusing to reconverge onto a ` +
-        'server that does not hold the primary database; check .vibecarbon/state.json servers[]',
+        'server that does not hold the primary database; check .carbon8/state.json servers[]',
     );
   }
 
@@ -575,7 +575,7 @@ async function haPersistPendingConfig(ctx) {
         ? { provider: dnsProvider, zoneId: dnsZoneId }
         : null,
     // s3.accessKey intentionally NOT persisted — the secret scanner gates every
-    // deploy against files in cwd, and .vibecarbon.json has no gitignore/local
+    // deploy against files in cwd, and .carbon8.json has no gitignore/local
     // match. prompts.js falls back to Provider.promptObjectStorageCredentials()
     // (C7d) when accessKey is missing, so runtime still resolves.
     ...(s3Config && { s3: envS3Record(s3Config, priorS3) }),
@@ -807,7 +807,7 @@ async function reconvergeStandbyStack(ctx) {
     throw new Error(
       `could not fence the retired node ${standby.ip} (missing: ${fence.missing.join(', ')}): its ` +
         'database is stale until the reseed, so it must not serve or push backups. check docker ' +
-        `on that node, then rerun vibecarbon deploy ${ctx.environment}`,
+        `on that node, then rerun carbon8 deploy ${ctx.environment}`,
     );
   }
   p.log.info(
@@ -919,7 +919,7 @@ async function haConfigureReplication(ctx) {
       return;
     }
     // The lineage check, before anything is staged or stopped: a standby
-    // promoted outside vibecarbon is never overwritten, unless it is exactly
+    // promoted outside carbon8 is never overwritten, unless it is exactly
     // the copy a `failover -abort` recorded as discardable (the k8s cold
     // reseed's check, standby-lineage.js). A refusal fails the deploy here,
     // never a warning: the reseed must not run.
@@ -987,7 +987,7 @@ async function reconvergeReplication(ctx) {
     if (promotedState.inRecovery !== false) {
       throw new Error(
         `Refusing to reconverge "${environment}": the promoted primary ${primary.ip} does not ` +
-          `read as a primary (in recovery: ${promotedState.inRecovery}). rerun vibecarbon ` +
+          `read as a primary (in recovery: ${promotedState.inRecovery}). rerun carbon8 ` +
           `deploy ${environment} once its db answers out of recovery`,
       );
     }
@@ -1063,7 +1063,7 @@ async function reconcileRebuiltStandby(ctx) {
   if (state.inRecovery !== true) {
     p.log.warn(
       `the rebuilt standby ${standby.ip} does not read as a replica yet; its stack stays down ` +
-        `until a rerun of vibecarbon deploy ${ctx.environment}`,
+        `until a rerun of carbon8 deploy ${ctx.environment}`,
     );
     return;
   }
@@ -1074,7 +1074,7 @@ async function reconcileRebuiltStandby(ctx) {
   } catch (err) {
     p.log.warn(
       `starting the rebuilt standby's stack failed (${standby.ip}): ` +
-        `${err?.message ?? err}; rerun vibecarbon deploy ${ctx.environment}`,
+        `${err?.message ?? err}; rerun carbon8 deploy ${ctx.environment}`,
     );
   }
 }
@@ -1138,7 +1138,7 @@ async function haVerifyStreaming(ctx) {
         `(last pg_stat_replication.state=${
           replLastState ? JSON.stringify(replLastState) : 'no replica connected'
         }). The standby is a warm/cold spare and may be missing recent writes. ` +
-        'Disaster recovery is NOT guaranteed. Resync with `vibecarbon deploy` (no ' +
+        'Disaster recovery is NOT guaranteed. Resync with `carbon8 deploy` (no ' +
         '-allow-degraded) once the replication issue is resolved.',
     );
   }

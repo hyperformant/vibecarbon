@@ -11,7 +11,7 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
  * tarball no matter what package.json `files` or .npmignore say —
  * `.gitignore`, `.npmignore`, `.npmrc`, `.DS_Store`, `*.orig`, and a few
  * more. carbon/.gitignore was one of them, so from the first public release
- * through 0.43.0 the npm package could not run `vibecarbon create` at all:
+ * through 0.43.0 the npm package could not run `carbon8 create` at all:
  * copyTemplate silently returned false on the missing source and the
  * .gitignore security validator aborted the command. Every test tier ran
  * src/cli.js from the checkout, where the file exists in git, so nothing

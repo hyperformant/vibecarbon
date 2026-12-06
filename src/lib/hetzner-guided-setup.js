@@ -63,14 +63,12 @@ export function displayApiTokenGuide(projectName) {
       `${c.dim('   └─')} Pick ${c.info(projectName || 'your-project')} ${c.dim('(or create it)')} → ${c.info('Security')} → ${c.info('API tokens')}`,
       '',
       `${c.bold('2.')} Click ${c.boldCyan('Generate API token')}`,
-      `${c.dim('   ├─')} Description: ${c.info(`"${projectName || 'vibecarbon'}-deploy"`)}`,
+      `${c.dim('   ├─')} Description: ${c.info(`"${projectName || 'carbon8'}-deploy"`)}`,
       `${c.dim('   └─')} Permissions: ${c.info('Read & Write')} ${c.dim('(required)')}`,
       '',
       `${c.bold('3.')} ${c.boldYellow('⚠️  Copy the token immediately')} ${c.dim('; it is only shown once!')} Paste it below.`,
       '',
-      c.dim(
-        'Recommended: a dedicated Hetzner project + dedicated API token per vibecarbon project.',
-      ),
+      c.dim('Recommended: a dedicated Hetzner project + dedicated API token per carbon8 project.'),
     ].join('\n'),
     c.boldCyan('🔑 Hetzner API Token Setup'),
   );
@@ -87,14 +85,12 @@ export function displayS3CredentialsGuide(projectName) {
       `${c.dim('   └─')} Pick ${c.info(projectName || 'your-project')} → ${c.info('Security')} → ${c.info('S3 credentials')}`,
       '',
       `${c.bold('2.')} Click ${c.boldCyan('Generate credentials')}`,
-      `${c.dim('   └─')} Description: ${c.info(`"${projectName || 'vibecarbon'}-s3"`)}`,
+      `${c.dim('   └─')} Description: ${c.info(`"${projectName || 'carbon8'}-s3"`)}`,
       '',
       `${c.bold('3.')} ${c.boldYellow('⚠️  Copy BOTH credentials immediately')} ${c.dim('(the secret is only shown once)')} and paste them below.`,
       '',
       c.dim('Why S3? Required for database backups and file uploads.'),
-      c.dim(
-        'Recommended: a dedicated Hetzner project + dedicated API token per vibecarbon project.',
-      ),
+      c.dim('Recommended: a dedicated Hetzner project + dedicated API token per carbon8 project.'),
     ].join('\n'),
     c.boldCyan('🗄️  Hetzner Object Storage Setup'),
   );

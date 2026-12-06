@@ -3,15 +3,15 @@
  * (zero added latency); the network refresh is fire-and-forget with a 3s
  * timeout and runs at most once per 24h. The GET carries no body, no
  * identifiers, no cookies — it is a feature, not tracking (see
- * vibecarbon.com/docs/telemetry) — so it runs regardless of analytics
+ * carbon8.dev/docs/telemetry), so it runs regardless of analytics
  * opt-out. CI skips it entirely.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { carbon8Home } from '../carbon8-home.js';
 import { c } from '../colors.js';
 import { VERSION } from '../version.js';
-import { vibecarbonHome } from '../vibecarbon-home.js';
 import { isNewerVersion } from './semver.js';
 
 const FILE_NAME = 'update-check.json';
@@ -29,14 +29,14 @@ const TTL_MS = 24 * 60 * 60 * 1000;
  * @param {{ currentVersion?: string, stateDir?: string }} [opts]
  * @returns {string|null}
  */
-export function getUpdateNotice({ currentVersion = VERSION, stateDir = vibecarbonHome() } = {}) {
+export function getUpdateNotice({ currentVersion = VERSION, stateDir = carbon8Home() } = {}) {
   try {
     const cache = JSON.parse(readFileSync(join(stateDir, FILE_NAME), 'utf-8'));
     if (isNewerVersion(cache.latestVersion, currentVersion)) {
       return (
         `${c.warning(`Update available ${currentVersion} → ${cache.latestVersion}`)}\n` +
         `${c.warning('Run:')}\n` +
-        `  ${c.info('npm i -g vibecarbon')}`
+        `  ${c.info('npm i -g carbon8')}`
       );
     }
   } catch {
@@ -54,7 +54,7 @@ export function getUpdateNotice({ currentVersion = VERSION, stateDir = vibecarbo
  */
 export async function refreshUpdateCache({
   env = process.env,
-  stateDir = vibecarbonHome(),
+  stateDir = carbon8Home(),
   fetchImpl = fetch,
 } = {}) {
   try {
@@ -68,7 +68,7 @@ export async function refreshUpdateCache({
     } catch {
       // missing/corrupt cache — proceed to fetch
     }
-    const base = env.VIBECARBON_API_BASE || 'https://vibecarbon.com';
+    const base = env.CARBON8_API_BASE || 'https://carbon8.dev';
     let latestVersion = priorLatestVersion;
     try {
       const res = await fetchImpl(`${base}/api/v1/cli/version`, {
@@ -110,7 +110,7 @@ let noticePrinted = false;
  */
 export function printUpdateNotice({
   currentVersion = VERSION,
-  stateDir = vibecarbonHome(),
+  stateDir = carbon8Home(),
   isTTY = process.stdout.isTTY,
   leadingBlank = false,
   log = console.log,

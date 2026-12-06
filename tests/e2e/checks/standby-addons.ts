@@ -22,7 +22,7 @@ import {
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
 import { defaultRun, fail, missingHandle, type RemoteRun } from './ha-integrity.js';
 
-const KUBECTL = 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vibecarbon';
+const KUBECTL = 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n carbon8';
 const PROBE_DONE = 'PROBE_DONE';
 
 interface SshArgs {
@@ -222,7 +222,7 @@ export async function checkPromotedAddonsReady(
 // ---------------------------------------------------------------------------
 
 const N8N_KEY = 'N8N_ENCRYPTION_KEY';
-const N8N_SECRET = 'vibecarbon-infra-secrets';
+const N8N_SECRET = 'carbon8-infra-secrets';
 const FP_SCRIPT =
   'if [ -z "$v" ]; then echo FP=MISSING; else echo "FP=$(printf %s "$v" | sha256sum | cut -d" " -f1)"; fi; echo PROBE_DONE';
 

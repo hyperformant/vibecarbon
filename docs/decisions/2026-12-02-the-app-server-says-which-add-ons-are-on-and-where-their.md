@@ -4,12 +4,12 @@ The admin pages learn three things from the app server at request time, in
 one answer of the services-status API: which add-ons the environment runs
 (`enabledAddons`, from the app's own `<NAME>_ENABLED` values), how it routes
 the admin panels (`adminRouting`: `path` on k8s, `subdomain` on compose) and
-what the operator calls it (`environment`, from `VIBECARBON_ENV`). A link
+what the operator calls it (`environment`, from `CARBON8_ENV`). A link
 shows when the server names the add-on or its container runs, healthy or not,
 and it goes where that environment routes the panel. The four
 `VITE_*_ENABLED` build arguments, `VITE_ROUTING_MODE` and `VITE_ENVIRONMENT`
 are gone from the Dockerfile, from what `add`, `create` and `dev-init` write,
-and from `.env.example`. `vibecarbon remove` now writes
+and from `.env.example`. `carbon8 remove` now writes
 `<NAME>_ENABLED=false`.
 
 **Why:** the same defect as the public origin and analytics (#667): one app

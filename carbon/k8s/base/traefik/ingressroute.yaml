@@ -1,10 +1,10 @@
-# Traefik CRDs - IngressRoute for Vibecarbon
+# Traefik CRDs - IngressRoute for Carbon8
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: vibecarbon-app
+  name: carbon8-app
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   entryPoints:
     - websecure
@@ -32,7 +32,7 @@ spec:
       middlewares:
         - name: security-headers
   tls:
-    secretName: vibecarbon-tls
+    secretName: carbon8-tls
 ---
 # HTTP fallback - redirects HTTP to HTTPS via redirect-https middleware.
 # When a domain is configured, this ensures all HTTP traffic is upgraded to HTTPS.
@@ -41,9 +41,9 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: vibecarbon-http-direct
+  name: carbon8-http-direct
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   entryPoints:
     - web
@@ -72,7 +72,7 @@ kind: IngressRoute
 metadata:
   name: traefik-dashboard
   labels:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
 spec:
   entryPoints:
     - websecure
@@ -101,4 +101,4 @@ spec:
         - name: strip-proxy-headers
         - name: admin-auth
   tls:
-    secretName: vibecarbon-tls
+    secretName: carbon8-tls

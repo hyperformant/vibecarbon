@@ -27,11 +27,7 @@ describe('introCommand', () => {
 
   it('prints banner, then the update notice, then the intro line', () => {
     introCommand('status');
-    expect(calls).toEqual([
-      'banner',
-      'notice',
-      expect.stringMatching(/^intro:.*vibecarbon status/),
-    ]);
+    expect(calls).toEqual(['banner', 'notice', expect.stringMatching(/^intro:.*carbon8 status/)]);
   });
 
   it('asks for no leading blank line — the banner already ends with one', () => {

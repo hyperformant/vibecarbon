@@ -1,5 +1,5 @@
 /**
- * Pulumi-based Infrastructure-as-Code runtime for Vibecarbon.
+ * Pulumi-based Infrastructure-as-Code runtime for Carbon8.
  *
  * Entry point for Pulumi's Automation API. Programs live under
  * `src/lib/iac/programs/` and are invoked from here. State is stored in
@@ -10,19 +10,20 @@
  * - We use inline programs (Automation API, no Pulumi.yaml files) so there's
  *   nothing for users to manage on disk. Stack state lives in the backend;
  *   the program code lives in this npm package.
- * - One project name ("vibecarbon"), many stacks (one per environment like
+ * - One project name ("carbon8"), many stacks (one per environment like
  *   "prod", "staging"). HA deploys use two stacks: "<env>-primary" and
  *   "<env>-standby".
  * - Secrets are resolved from the operator's environment (shell/CI, or the
  *   project's .env.local via bootstrapOperatorEnv) and passed to programs as
  *   plain config. The state's secrets provider is encrypted with the
- *   project's own passphrase (VIBECARBON_STATE_PASSPHRASE, see buildEnv).
+ *   project's own passphrase (CARBON8_STATE_PASSPHRASE, see buildEnv).
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { LocalWorkspace } from '@pulumi/pulumi/automation/index.js';
+import { carbon8Home } from '../carbon8-home.js';
 import { summarizeCommandError } from '../cli/error-line.js';
 import { progressLog } from '../cli/progress.js';
 import { readOperatorVar } from '../operator-env.js';
@@ -34,7 +35,6 @@ import {
   statePassphraseGeneratedThisRun,
 } from '../state-passphrase.js';
 import { makeTempDir, removeTempDir } from '../temp-dir.js';
-import { vibecarbonHome } from '../vibecarbon-home.js';
 import {
   createTimeoutError,
   parseCreateTimeouts,
@@ -87,7 +87,7 @@ import { makeWorkspaceDir } from './workspace-dir.js';
 // implementation, not two copies drifting apart.
 export { failingPulumiCommandVerb };
 
-const LOCAL_STATE_DIR = join(vibecarbonHome(), 'pulumi-state');
+const LOCAL_STATE_DIR = join(carbon8Home(), 'pulumi-state');
 
 // Pulumi's file:// backend requires the target directory to exist before
 // `stack select` runs, otherwise the first scenario to race for a stack
@@ -98,7 +98,7 @@ mkdirSync(LOCAL_STATE_DIR, { recursive: true });
 /**
  * Compute the Pulumi backend URL: S3 when s3Config is given (path-style, with
  * `endpoint` and `s3ForcePathStyle=true` in the query), else a local file://
- * backend under ~/.vibecarbon/pulumi-state; PULUMI_BACKEND_URL overrides.
+ * backend under ~/.carbon8/pulumi-state; PULUMI_BACKEND_URL overrides.
  * State lives in its own bucket (`s3Config.stateBucket`) so deleting the app
  * bucket never pulls the backend from under a destroy. The `?? bucket`
  * fallback serves only the skeleton a deploy saves before s3-setup
@@ -1136,7 +1136,7 @@ async function removeHistoryCopies(stack, options) {
     });
     if (!history.managed) {
       progressLog(
-        `[pulumi] ${stack.name}'s Pulumi backend isn't one vibecarbon manages, so its history copies stay as they are`,
+        `[pulumi] ${stack.name}'s Pulumi backend isn't one carbon8 manages, so its history copies stay as they are`,
       );
       return true;
     }
@@ -1152,7 +1152,7 @@ async function removeHistoryCopies(stack, options) {
   } catch (err) {
     progressLog(`[pulumi] history cleanup for ${stack.name} failed: ${summarizePulumiError(err)}`);
     p.log.warn(
-      `Your servers in ${stack.name} are updated and their user data is sealed in the Pulumi state, but vibecarbon couldn't remove the older copies of that state Pulumi keeps in its history, which still hold it in plain text: ${summarizePulumiError(err).replace(/\.$/, '')}. The next deploy tries again.`,
+      `Your servers in ${stack.name} are updated and their user data is sealed in the Pulumi state, but carbon8 couldn't remove the older copies of that state Pulumi keeps in its history, which still hold it in plain text: ${summarizePulumiError(err).replace(/\.$/, '')}. The next deploy tries again.`,
     );
     return false;
   }
@@ -1170,7 +1170,7 @@ function sealFailed(stackName, err) {
         .replace(/^error:\s*/i, '')
         .replace(/\.$/, '');
   return (
-    `Your servers in ${stackName} are updated, but vibecarbon couldn't seal their user data in the Pulumi state: ${what}. ` +
+    `Your servers in ${stackName} are updated, but carbon8 couldn't seal their user data in the Pulumi state: ${what}. ` +
     'It stays in plain text in the state until the next successful deploy seals it.'
   );
 }
@@ -1223,7 +1223,7 @@ async function resolvePendingCreates(stack, exported, options) {
       if (listed.foreign.length > 0) {
         const foreign = listed.foreign.map((s) => `${s.name} (id ${s.id})`).join(', ');
         progressLog(
-          `[pulumi] state seal for ${stack.name} leaves alone ${foreign}: same name, but without this environment's ownership labels, so not vibecarbon's`,
+          `[pulumi] state seal for ${stack.name} leaves alone ${foreign}: same name, but without this environment's ownership labels, so not carbon8's`,
         );
       }
     } catch (err) {
@@ -1241,8 +1241,8 @@ async function resolvePendingCreates(stack, exported, options) {
         ...untracked.map((s) => `${s.name} (id ${s.id}) running untracked`),
         ...others.map((o) =>
           o.kept
-            ? `another ${pendingLabel(o)} besides id ${o.kept.id}, which vibecarbon can't confirm`
-            : `${pendingLabel(o)}, which vibecarbon can't confirm`,
+            ? `another ${pendingLabel(o)} besides id ${o.kept.id}, which carbon8 can't confirm`
+            : `${pendingLabel(o)}, which carbon8 can't confirm`,
         ),
       ].join(', ')}`,
     );
@@ -1368,7 +1368,7 @@ export async function destroyStack(stackName, program, options = {}) {
   await refreshBestEffort(stack, stackName, 'pre-destroy refresh', options);
   // A DigitalOcean Droplet's delete detaches every volume DO lists on it,
   // re-read from the live API (state's `volume_ids` is ignored), and fails on
-  // a 404 for one already deleted. So `vibecarbon destroy` deletes no CSI
+  // a 404 for one already deleted. So `carbon8 destroy` deletes no CSI
   // volume before this runs; it deletes them after, once the droplets are
   // gone (cleanupOrphanedVolumes in src/destroy.js).
 
@@ -1778,7 +1778,7 @@ export class K3sTokenProbeError extends Error {
   constructor(stackName, cause) {
     super(
       `Couldn't read your k3s join token for ${stackName} from its Pulumi state: ${summarizePulumiError(cause).replace(/\.$/, '')}. ` +
-        'vibecarbon stopped before creating or changing any of its servers, because a different token would leave new nodes unable to join your cluster. ' +
+        'carbon8 stopped before creating or changing any of its servers, because a different token would leave new nodes unable to join your cluster. ' +
         'You can run this again safely.',
       { cause },
     );

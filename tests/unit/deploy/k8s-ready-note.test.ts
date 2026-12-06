@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { k8sReadyNoteLines } from '../../../src/lib/deploy/orchestrator.js';
 
 const projectDir = '/project';
-const kubeconfig = (stack: string) => join(projectDir, '.vibecarbon', `kubeconfig-${stack}`);
+const kubeconfig = (stack: string) => join(projectDir, '.carbon8', `kubeconfig-${stack}`);
 
 describe('the k8s deploy note', () => {
   it('a single cluster names its one kubeconfig', () => {
@@ -44,7 +44,7 @@ describe('the k8s deploy note', () => {
   it('the CI/CD line says Flux pulls, and nothing about GitHub Actions deploying', () => {
     for (const ha of [false, true]) {
       const lines = k8sReadyNoteLines({ projectDir, environment: 'prod', ha, masterIp: null });
-      const at = lines.indexOf('  vibecarbon configure cicd prod');
+      const at = lines.indexOf('  carbon8 configure cicd prod');
       expect(at, String(ha)).toBeGreaterThan(0);
       expect(lines[at - 1]).toBe(
         `# To let Flux pull your repo into ${ha ? 'both clusters' : 'the cluster'}:`,

@@ -31,7 +31,7 @@ export const GITHUB_REF_FILES = Object.freeze([
   'docker-compose.prod.yml',
   'k8s/base/app/deployment.yaml',
   'k8s/overlays/production/kustomization.yaml',
-  'k8s/flux/clusters/primary/vibecarbon.yaml',
+  'k8s/flux/clusters/primary/carbon8.yaml',
 ]);
 
 /** The add-on entries' file (`add` and `remove` edit its `resources:`). */
@@ -113,7 +113,7 @@ export function originGitHubRepo(cwd) {
 
 /**
  * Point the project's GitHub refs at `owner/repo` in `files`, and record the
- * pair in `.vibecarbon.json` (`github`) so upgrade makes the same edit on
+ * pair in `.carbon8.json` (`github`) so upgrade makes the same edit on
  * what it writes. Refs an earlier run pointed at the previously recorded pair
  * move too. The one writer for `configure cicd` and the GitOps deploy.
  *
@@ -149,7 +149,7 @@ export function writeGitHubRefs(cwd, { projectName, owner, repo, files = GITHUB_
  * Record the checksum of a template file a command other than `create` wrote
  * whole (the CI workflows `configure cicd` installs), as `create` and `add`
  * record theirs: without one, upgrade reads the file as yours forever and
- * never replaces it. Nothing to record into without a `.vibecarbon.json`.
+ * never replaces it. Nothing to record into without a `.carbon8.json`.
  *
  * @param {string} cwd
  * @param {string} rel

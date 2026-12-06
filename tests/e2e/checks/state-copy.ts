@@ -2,8 +2,8 @@
  * The project's state file has an equal copy in its state bucket.
  *
  * Once a deploy has created the state bucket, every command that works on a
- * deployed environment ends by sending `.vibecarbon/state.json` to
- * `vibecarbon/<project>/state.json` there, and `.vibecarbon.json` records
+ * deployed environment ends by sending `.carbon8/state.json` to
+ * `carbon8/<project>/state.json` there, and `.carbon8.json` records
  * where under `stateStore` (src/lib/state-copy.js, docs/decisions/2026-12-02-the-project-s-state-is-copied-to-its-state-bucket.md). A second machine finds the environments, and the failover and
  * scale journals, through that copy alone. This reads the object the way the
  * CLI does and compares it byte for byte with the file on this machine,

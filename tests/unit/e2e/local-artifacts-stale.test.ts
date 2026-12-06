@@ -32,7 +32,7 @@ describe('parseScratchProject', () => {
       projectName: 'testapp-k8s-1794105178279-9trgtn',
       createdAtMs: 1794105178279,
     });
-    expect(parseScratchProject('vibecarbon-local/testapp-k8s-1794105178279-9trgtn')).toEqual({
+    expect(parseScratchProject('carbon8-local/testapp-k8s-1794105178279-9trgtn')).toEqual({
       projectName: 'testapp-k8s-1794105178279-9trgtn',
       createdAtMs: 1794105178279,
     });
@@ -50,7 +50,7 @@ describe('parseScratchProject', () => {
   });
 
   it('returns null for names that are not a scratch project', () => {
-    for (const ref of ['vctest-postgres', 'vibecarbon-app', 'testapp1_grafana_data']) {
+    for (const ref of ['vctest-postgres', 'carbon8-app', 'testapp1_grafana_data']) {
       expect(parseScratchProject(ref)).toBeNull();
     }
   });
@@ -117,13 +117,13 @@ describe('reapStaleLocalArtifacts', () => {
     expect(calls.some((c) => c[0] === 'rmi' || c[1] === 'rm')).toBe(false);
   });
 
-  it('removes vibecarbon-e2e-* temp dirs and ca-bundle files older than 7 days and keeps newer ones', async () => {
+  it('removes carbon8-e2e-* temp dirs and ca-bundle files older than 7 days and keeps newer ones', async () => {
     const oldAt = (NOW - STALE_TEMP_MAX_AGE_MS - HOUR) / 1000;
     const newAt = (NOW - 2 * HOUR) / 1000;
-    const oldDir = join(tmpRoot, 'vibecarbon-e2e-old');
-    const newDir = join(tmpRoot, 'vibecarbon-e2e-new');
-    const oldPem = join(tmpRoot, 'vibecarbon-e2e-ca-bundle-1-aa.pem');
-    const newPem = join(tmpRoot, 'vibecarbon-e2e-ca-bundle-2-bb.pem');
+    const oldDir = join(tmpRoot, 'carbon8-e2e-old');
+    const newDir = join(tmpRoot, 'carbon8-e2e-new');
+    const oldPem = join(tmpRoot, 'carbon8-e2e-ca-bundle-1-aa.pem');
+    const newPem = join(tmpRoot, 'carbon8-e2e-ca-bundle-2-bb.pem');
     const other = join(tmpRoot, 'unrelated-old');
     for (const d of [oldDir, newDir, other]) mkdirSync(d);
     for (const f of [oldPem, newPem]) writeFileSync(f, 'x');
@@ -157,9 +157,9 @@ describe('reapStaleLocalArtifacts', () => {
 
   it("keeps the run temp dir that holds a kept rig's project, whatever its age", async () => {
     const oldAt = (NOW - STALE_TEMP_MAX_AGE_MS - HOUR) / 1000;
-    const holder = join(tmpRoot, 'vibecarbon-e2e-run1');
+    const holder = join(tmpRoot, 'carbon8-e2e-run1');
     const project = join(holder, 'testapp-k8s-1-abc123');
-    const unrelated = join(tmpRoot, 'vibecarbon-e2e-run2');
+    const unrelated = join(tmpRoot, 'carbon8-e2e-run2');
     mkdirSync(project, { recursive: true });
     mkdirSync(unrelated);
     for (const d of [holder, unrelated]) utimesSync(d, oldAt, oldAt);

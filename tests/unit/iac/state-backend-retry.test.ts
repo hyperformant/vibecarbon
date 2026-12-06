@@ -98,7 +98,7 @@ describe('withStateBackendRetry', () => {
     // now surfaces on the FIRST attempt.
     for (const msg of [
       'error: could not read bucket: NoSuchBucket: status code: 404',
-      'error: blob (key ".pulumi/locks/organization/vibecarbon/e1/x.json") (code=NotFound): NoSuchKey: status code: 404',
+      'error: blob (key ".pulumi/locks/organization/carbon8/e1/x.json") (code=NotFound): NoSuchKey: status code: 404',
       "error: no stack named 'e1' found",
     ]) {
       const fn = vi.fn().mockRejectedValue(new Error(msg));

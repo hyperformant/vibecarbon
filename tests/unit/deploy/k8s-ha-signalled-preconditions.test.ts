@@ -3,8 +3,8 @@
  * replication transport on SIGNALS, never on a timed poll.
  *
  * Each cluster's deployK3s calls `onInfraReady` once its nodes answer and
- * `onNamespaceReady` right after applyVibecarbonSecrets creates the
- * `vibecarbon` namespace. prepareReplicationTransport needs both clusters'
+ * `onNamespaceReady` right after applyCarbon8Secrets creates the
+ * `carbon8` namespace. prepareReplicationTransport needs both clusters'
  * infra and both namespaces, so it runs once all four have fired, and never
  * before. The bounded `waitForNamespace` poll (36 x 5 s) it replaces gave up
  * before a cold standby's namespace existed on every cold run since

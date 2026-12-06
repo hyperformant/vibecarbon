@@ -1,7 +1,7 @@
 /**
  * A clone of a deployed project, on a machine that never deployed it:
- * `.vibecarbon.json` from git (with `stateStore`), the storage keys, and no
- * `.vibecarbon/` folder, so no record of the servers and no deploy key.
+ * `.carbon8.json` from git (with `stateStore`), the storage keys, and no
+ * `.carbon8/` folder, so no record of the servers and no deploy key.
  *
  * The deploy key check (deploy-key.js) reads the record: without one it took
  * the environment for new, made a key, and on DigitalOcean the up replaced
@@ -58,7 +58,7 @@ const { syncProjectState } = await import('../../../src/lib/state-copy.js');
 const PROJECT = 'testapp';
 const ENV = 'prod';
 const BUCKET = 'testapp-ab12cd-storage-pulumi-state';
-const OBJECT = `${BUCKET}/vibecarbon/${PROJECT}/state.json`;
+const OBJECT = `${BUCKET}/carbon8/${PROJECT}/state.json`;
 
 /** What the machine that deployed left in the bucket. */
 const DEPLOYED = Buffer.from(
@@ -98,7 +98,7 @@ afterAll(async () => {
 beforeEach(() => {
   dir = createTempDir('deploy-key-clone-');
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     `${JSON.stringify(
       {
         projectName: PROJECT,
@@ -122,7 +122,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** The deploy as `vibecarbon deploy prod` starts it, on what this machine's files say. */
+/** The deploy as `carbon8 deploy prod` starts it, on what this machine's files say. */
 function deploy() {
   const projectConfig = loadProjectConfig();
   const { envConfig } = resolveEnvSeed(projectConfig, ENV);
@@ -138,7 +138,7 @@ function deploy() {
 const keyMade = () =>
   existsSync(sshKeyPathFor(ENV, dir)) || existsSync(`${sshKeyPathFor(ENV, dir)}.pub`);
 
-describe('a deploy on a clone with no .vibecarbon/ folder', () => {
+describe('a deploy on a clone with no .carbon8/ folder', () => {
   it('the record comes down first, and the deploy stops at the key check with nothing made', async () => {
     // What src/cli.js runs before the command.
     await syncProjectState(dir, { when: 'start', log: { info: () => {}, warn: () => {} } });

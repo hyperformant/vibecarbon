@@ -1,15 +1,15 @@
 /**
  * The project's state, copied to its state bucket.
  *
- * `.vibecarbon/state.json` is git-ignored, so once a deploy has a state bucket
- * it is copied there byte for byte as `vibecarbon/<project>/state.json`, and
- * `.vibecarbon.json` records where (`stateStore`). syncProjectState runs at a
+ * `.carbon8/state.json` is git-ignored, so once a deploy has a state bucket
+ * it is copied there byte for byte as `carbon8/<project>/state.json`, and
+ * `.carbon8.json` records where (`stateStore`). syncProjectState runs at a
  * command's start and end and when a deploy first has a bucket; with no
  * `stateStore` it makes no network call.
  *
  * Journals are written locally at once and reach the bucket at the command's
  * end: a failover must never need the bucket, which may be in the region that
- * is down. When both sides changed, neither wins: `.vibecarbon/state.synced`
+ * is down. When both sides changed, neither wins: `.carbon8/state.synced`
  * holds the last agreed copy, decideSync compares the three, and the operator
  * chooses.
  *
@@ -37,7 +37,7 @@ import { STATE_COPY_TIMEOUT_MS } from './s3-timeouts.js';
  * @param {string} projectName
  */
 export function stateCopyKey(projectName) {
-  return `vibecarbon/${projectName}/state.json`;
+  return `carbon8/${projectName}/state.json`;
 }
 
 /**
@@ -102,7 +102,7 @@ function docOf(bytes, what) {
 /** How an unreadable local document is named. A label, never a path. */
 const LOCAL = "this machine's state file";
 
-const markerPath = (cwd) => join(cwd, '.vibecarbon', 'state.synced');
+const markerPath = (cwd) => join(cwd, '.carbon8', 'state.synced');
 
 /** The marker, or null when there is none or it is for another bucket. */
 function readMarker(cwd, bucket) {
@@ -226,7 +226,7 @@ export async function syncProjectState(
     if (when === 'end') {
       return log.warn(
         `could not save this run's changes to the state bucket ${bucket} (${why}). They are ` +
-          'safe in .vibecarbon/state.json on this machine, and the next vibecarbon command sends them.',
+          'safe in .carbon8/state.json on this machine, and the next carbon8 command sends them.',
       );
     }
     if (vars) {
@@ -237,7 +237,7 @@ export async function syncProjectState(
         );
       }
       return log.warn(
-        `${vars} are not set, so vibecarbon could not check the state bucket ${bucket}. ` +
+        `${vars} are not set, so carbon8 could not check the state bucket ${bucket}. ` +
           'This run uses the copy on this machine.',
       );
     }
@@ -249,7 +249,7 @@ export async function syncProjectState(
     }
     return log.warn(
       `could not reach the state bucket ${bucket} (${why}), so this run uses the copy on this ` +
-        `machine, revision ${local.rev}. vibecarbon syncs the two the next time the bucket answers.`,
+        `machine, revision ${local.rev}. carbon8 syncs the two the next time the bucket answers.`,
     );
   };
 
@@ -292,7 +292,7 @@ export async function syncProjectState(
     if (when === 'end') {
       return log.warn(
         `the state bucket ${bucket} changed while this command ran, so this run's changes were ` +
-          'not sent. They are in .vibecarbon/state.json on this machine. Run vibecarbon status ' +
+          'not sent. They are in .carbon8/state.json on this machine. Run carbon8 status ' +
           'in a terminal to choose which copy to keep.',
       );
     }
@@ -304,7 +304,7 @@ export async function syncProjectState(
           `this project's state changed on this machine (revision ${local.rev}) and in the ` +
             `bucket ${bucket} (revision ${remote.rev}) since they last matched. To choose ` +
             'which copy to keep, run this in a terminal:',
-          '  vibecarbon status',
+          '  carbon8 status',
           ...(mine.length > 0 ? [`this machine's copy holds: ${mine.join(', ')}`] : []),
           ...(theirs.length > 0 ? [`the bucket's copy holds: ${theirs.join(', ')}`] : []),
         ].join('\n'),
@@ -342,11 +342,11 @@ export async function syncProjectState(
     throw new Error(
       [
         `the state bucket ${bucket} holds no copy of this project's environments, and this ` +
-          'machine has none either, so vibecarbon cannot tell whether servers already exist. ' +
+          'machine has none either, so carbon8 cannot tell whether servers already exist. ' +
           'Nothing was changed. If another machine deployed this project, run this there to ' +
           'send its copy, then run this again here:',
-        '  vibecarbon status',
-        'If this project has no environments left, remove "stateStore" from .vibecarbon.json, ' +
+        '  carbon8 status',
+        'If this project has no environments left, remove "stateStore" from .carbon8.json, ' +
           'then run this again.',
       ].join('\n'),
     );

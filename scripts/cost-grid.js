@@ -306,7 +306,7 @@ export function renderCostGrid({ providers, date, storage }) {
   }
 
   return [
-    'You pay your cloud provider directly, and vibecarbon starts every new project on the cheapest servers you can order today that fit the measured load. This is the monthly bill for one environment at those default sizes.',
+    'You pay your cloud provider directly, and carbon8 starts every new project on the cheapest servers you can order today that fit the measured load. This is the monthly bill for one environment at those default sizes.',
     '',
     '**What each mode runs**',
     '',
@@ -441,7 +441,7 @@ export function renderPricingDoc({ providers, date }) {
     `- **Servers:** the cheapest type that gives each server at least twice its measured peak RAM (compose at least ${ROLE_MIN_RAM_GB.compose} GB, ${OBSERVABILITY_COMPOSE_MIN_RAM_GB} GB with the observability add-on), in the cheapest location on the provider's home continent. HA pairs run the same CPU class on both sides when both locations sell one.`,
     '- **IPs:** one public IPv4 per server, billed separately on Hetzner and Scaleway and included in the server price elsewhere. k8s adds an ingress IP on Hetzner (floating IP) and Linode (reserved IP); DigitalOcean and Vultr point the domain at the master.',
     "- **Storage:** k8s keeps the database on a 10 GiB block volume per cluster. Scaleway bills each server's 40 GB root volume separately; the other providers include the disk in the server price. Object storage holds backups and uploads.",
-    '- **Load balancers:** none. vibecarbon routes traffic with Traefik on the servers, and HA failover moves DNS records to the standby.',
+    '- **Load balancers:** none. carbon8 routes traffic with Traefik on the servers, and HA failover moves DNS records to the standby.',
     "- **DNS:** the provider's own DNS, at no charge. Cloudflare DNS is an option on its own free plan; its health checks need a paid Cloudflare plan, and deploys skip them without one.",
     "- **Not included:** traffic beyond each plan's included transfer, snapshots, a domain registration, and the tax your account pays.",
     `- **est:** a price no API of the provider states, read from its docs, and every total that includes one: ${docSources.join('; ')}.`,

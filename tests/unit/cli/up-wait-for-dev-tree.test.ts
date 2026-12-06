@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitForDevTree } from '../../../src/up.js';
 
 /**
- * `vibecarbon up` is the shell's foreground job. If it exits on Ctrl+C before
+ * `carbon8 up` is the shell's foreground job. If it exits on Ctrl+C before
  * its `npm run dev:start` → dev.js child has finished shutting down, the
  * prompt comes back mid-shutdown and the API's last log lines print over it
  * (tsx's spinner even clears the line) — which reads as a hang and invites a

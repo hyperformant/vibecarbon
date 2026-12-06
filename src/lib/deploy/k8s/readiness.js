@@ -35,7 +35,7 @@ import { podWarningClause, readDbPodWarnings } from './db-pod-warning.js';
 export const CERT_MANAGER_ADMISSION_PROBE_MANIFEST = `apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: vibecarbon-admission-probe
+  name: carbon8-admission-probe
   namespace: cert-manager
 spec:
   selfSigned: {}
@@ -44,7 +44,7 @@ spec:
 const CONTROL_PLANE_PROBE_MANIFEST = `apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: vibecarbon-readiness-probe
+  name: carbon8-readiness-probe
   namespace: default
 data:
   probe: "server-dry-run"
@@ -364,7 +364,7 @@ export async function awaitCertManagerLeader({
 export async function awaitPostgresAccepting({
   env,
   dbPod,
-  namespace = 'vibecarbon',
+  namespace = 'carbon8',
   budgetMs = 180_000,
   exec = defaultExec,
   sleep = defaultSleep,
@@ -427,7 +427,7 @@ export async function awaitPostgresAccepting({
 export async function awaitDbPodReady({
   env,
   dbPod = DB_POD,
-  namespace = 'vibecarbon',
+  namespace = 'carbon8',
   budgetMs = 180_000,
   exec = defaultExec,
   sleep = defaultSleep,
@@ -493,7 +493,7 @@ export async function awaitPostgresPromoted({
   env,
   dbPod,
   dbContainer,
-  namespace = 'vibecarbon',
+  namespace = 'carbon8',
   budgetMs = 300_000,
   exec = defaultExec,
   sleep = defaultSleep,
@@ -548,7 +548,7 @@ export async function awaitPostgresPromoted({
  */
 export async function awaitAppAdminReady({
   env,
-  namespace = 'vibecarbon',
+  namespace = 'carbon8',
   budgetMs = 180_000,
   exec = defaultExec,
   sleep = defaultSleep,
@@ -606,7 +606,7 @@ export async function awaitAppAdminReady({
 }
 
 /** The app Deployment's pod selector (k8s/base/app/deployment.yaml). */
-export const APP_POD_SELECTOR = 'app=vibecarbon-app';
+export const APP_POD_SELECTOR = 'app=carbon8-app';
 
 /**
  * The newest pod of the app Deployment's CURRENT ReplicaSet, or null while
@@ -703,7 +703,7 @@ export function failedMigrateExitCode(pod) {
 export async function watchAppMigrationFailure({
   env,
   signal,
-  namespace = 'vibecarbon',
+  namespace = 'carbon8',
   intervalMs = 5_000,
   exec = defaultExec,
   sleep = defaultSleep,

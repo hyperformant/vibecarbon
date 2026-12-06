@@ -2,7 +2,7 @@
  * The transient classifier judges what the failure SAID, never the command
  * line runCommandAsync echoes into err.message (`Command failed: <argv>`).
  *
- * Every scp and ssh vibecarbon runs passes `-o ConnectTimeout=10`, and the
+ * Every scp and ssh carbon8 runs passes `-o ConnectTimeout=10`, and the
  * classifier's /timed out|timeout/i matched that echo, so EVERY failed copy
  * read as transient and retried three times with 5s and 15s waits, a missing
  * file included (found 2026-11-04 by the kubectl-compression work, whose tests

@@ -2,7 +2,7 @@
  * deliverImage stages a full `docker save` under a host-side work dir and
  * removes it in a finally, which a killed run (SIGKILL, OOM, a closed laptop)
  * never reaches. The work dirs live in a private per-user directory
- * (`<tmpdir>/vibecarbon-<uid>`, mode 0700, owned by this user: anything else
+ * (`<tmpdir>/carbon8-<uid>`, mode 0700, owned by this user: anything else
  * is refused), and a deploy or scale sweeps the leftovers there at its start.
  * A dir goes when its owner process is dead or it is past a safe age; this
  * run's dirs and a live run's young ones stay. The sweep never leaves the
@@ -66,9 +66,9 @@ function stage(
 }
 
 describe('deltaWorkRoot: a private per-user directory', () => {
-  it('is <base>/vibecarbon-<uid>, a real dir, mode 0700, owned by this user', () => {
+  it('is <base>/carbon8-<uid>, a real dir, mode 0700, owned by this user', () => {
     const { base, root } = makeRoot();
-    expect(root).toBe(join(base, `vibecarbon-${UID}`));
+    expect(root).toBe(join(base, `carbon8-${UID}`));
     const st = lstatSync(root);
     expect(st.isDirectory()).toBe(true);
     expect(st.mode & 0o777).toBe(0o700);
@@ -78,7 +78,7 @@ describe('deltaWorkRoot: a private per-user directory', () => {
   it('refuses an existing dir with group or other permission bits', () => {
     const { base, root } = makeRoot();
     chmodSync(root, 0o755);
-    expect(() => deltaWorkRoot({ base })).toThrow(/vibecarbon-\d+.*0700/);
+    expect(() => deltaWorkRoot({ base })).toThrow(/carbon8-\d+.*0700/);
   });
 
   it('refuses a symlink in its place', () => {
@@ -86,7 +86,7 @@ describe('deltaWorkRoot: a private per-user directory', () => {
     bases.push(base);
     const elsewhere = join(base, 'elsewhere');
     mkdirSync(elsewhere, { mode: 0o700 });
-    symlinkSync(elsewhere, join(base, `vibecarbon-${UID}`));
+    symlinkSync(elsewhere, join(base, `carbon8-${UID}`));
     expect(() => deltaWorkRoot({ base })).toThrow(/not a real directory/);
   });
 
@@ -125,7 +125,7 @@ describe('deltaWorkRoot: every refusal says what to do', () => {
       bases.push(base);
       const elsewhere = join(base, 'elsewhere');
       mkdirSync(elsewhere, { mode: 0o700 });
-      const root = join(base, `vibecarbon-${UID}`);
+      const root = join(base, `carbon8-${UID}`);
       symlinkSync(elsewhere, root);
       cases.push(() => expect(() => deltaWorkRoot({ base })).toThrow(remedy(root)));
     }
@@ -216,7 +216,7 @@ describe('sweepStaleDeltaDirs', () => {
 
   it('never looks outside the private dir', () => {
     const { base } = makeRoot();
-    const outside = join(base, 'vibecarbon-delta-shared');
+    const outside = join(base, 'carbon8-delta-shared');
     mkdirSync(outside);
     writeFileSync(join(outside, DELTA_OWNER_FILE), JSON.stringify({ pid: DEAD, startedAt: 0 }));
     expect(sweepStaleDeltaDirs({ base, now: NOW })).toEqual([]);
@@ -225,7 +225,7 @@ describe('sweepStaleDeltaDirs', () => {
 });
 
 describe('deliverImage works inside the private dir and marks its owner', () => {
-  it('writes the pid before the save starts, under <base>/vibecarbon-<uid>', async () => {
+  it('writes the pid before the save starts, under <base>/carbon8-<uid>', async () => {
     const { base, root } = makeRoot();
     let owner: { pid: number; startedAt: number } | null = null;
     let work = '';

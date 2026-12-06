@@ -1,5 +1,5 @@
 # =============================================================================
-# VIBECARBON REPLICATION GATEWAY (HA k8s only)
+# CARBON8 REPLICATION GATEWAY (HA k8s only)
 # =============================================================================
 # Cross-cluster PostgreSQL streaming replication runs over a point-to-point
 # WireGuard tunnel between the two clusters' database nodes (wg0, UDP 51821).
@@ -36,7 +36,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: repl-gateway
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
     app: repl-gateway
 spec:
@@ -109,11 +109,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-db-repl-gateway-egress
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-db
+      app: carbon8-db
   policyTypes:
     - Egress
   egress:

@@ -102,7 +102,7 @@ export function installUnsettledExitGuard(options = {}) {
       ? 'Something the command was waiting on can never finish.'
       : 'stdin is not a TTY, so an interactive prompt opened here could never be answered.';
     stderr.write(
-      '\nvibecarbon exited without completing: the command never completed, and node ran ' +
+      '\ncarbon8 exited without completing: the command never completed, and node ran ' +
         `out of work while it was still in flight.\n${hint}\n` +
         'Nothing here should be treated as a successful run.\n',
     );

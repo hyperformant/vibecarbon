@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dispatchDiagnose } from '../../../src/diagnose.js';
 
-// `vibecarbon diagnose` historically only knew how to inspect k8s clusters
-// (kubectl against .vibecarbon/kubeconfig-<env>). Run against a compose /
+// `carbon8 diagnose` historically only knew how to inspect k8s clusters
+// (kubectl against .carbon8/kubeconfig-<env>). Run against a compose /
 // compose-ha env it produced a wall of kubectl errors. The dispatcher must
 // route by the env's deploy mode: compose tiers go to the SSH-based compose
 // collector, k8s tiers to the kubectl collector. Collectors are injected so

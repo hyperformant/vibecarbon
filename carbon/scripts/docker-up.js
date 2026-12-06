@@ -104,14 +104,14 @@ if (args.help) {
 Usage: node scripts/docker-up.js [options]
 
 Options:
-  --all       Include all optional services (ignores .vibecarbon.json)
+  --all       Include all optional services (ignores .carbon8.json)
   --prod      Include production overlay (docker-compose.prod.yml)
   --dry-run   Print the command without executing it
   -v          Verbose output
   -h, --help  Show this help message
 
 Examples:
-  node scripts/docker-up.js              # Start services from .vibecarbon.json
+  node scripts/docker-up.js              # Start services from .carbon8.json
   node scripts/docker-up.js --all        # Start ALL optional services
   node scripts/docker-up.js --prod       # Start with production config
   npm run docker:up                      # Via package.json script
@@ -238,7 +238,7 @@ function diagnoseFailure() {
 │  This happens when you recreate a project without        │
 │  removing the old Docker volumes.                        │
 │                                                          │
-│  Fix:  vibecarbon reset                                 │
+│  Fix:  carbon8 reset                                    │
 │                                                          │
 │  This will remove volumes and reinitialize the database. │
 │  ⚠  All local database data will be lost.                │

@@ -25,7 +25,7 @@ import { readProjectConfigFile } from '../../../src/lib/config.js';
 import { swapHaRoles } from '../../../src/lib/deploy/failover-guard.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
-const SCALE_UP_LIST = [{ name: 'app', namespace: 'vibecarbon', replicas: 2 }];
+const SCALE_UP_LIST = [{ name: 'app', namespace: 'carbon8', replicas: 2 }];
 
 const k8sHa = () => ({
   deployMode: 'kubernetes',
@@ -73,7 +73,7 @@ describe('swapHaRoles', () => {
   const seed = (envs: Record<string, unknown>) => {
     dir = createTempDir('vc-swap-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'app', environments: envs }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -132,7 +132,7 @@ describe('swapHaRoles', () => {
 
   it('throws on an environment that is not on record (the compose copy did; k8s only warned)', () => {
     seed({ other: composeHa() });
-    expect(() => swapHaRoles('e4')).toThrow(/e4 is not in \.vibecarbon\/state\.json/);
+    expect(() => swapHaRoles('e4')).toThrow(/e4 is not in \.carbon8\/state\.json/);
   });
 
   it('compose-ha: regions come from the sides; no type is written', () => {

@@ -21,7 +21,7 @@ function tier(over: Partial<CatalogTier>): CatalogTier {
   };
 }
 
-// An unsorted snapshot, as `vibecarbon configure` could write one.
+// An unsorted snapshot, as `carbon8 configure` could write one.
 vi.mock('@shared/billing-catalog', () => ({
   billingCatalog: {
     provider: 'stripe',

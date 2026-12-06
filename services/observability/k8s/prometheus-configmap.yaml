@@ -8,7 +8,7 @@ kind: ConfigMap
 metadata:
   name: prometheus-config
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 data:
   prometheus.yml: |
@@ -56,7 +56,7 @@ data:
           - role: pod
             namespaces:
               names:
-                - vibecarbon
+                - carbon8
         relabel_configs:
           - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
             action: keep

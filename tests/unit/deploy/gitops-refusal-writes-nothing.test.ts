@@ -1,6 +1,6 @@
 /**
  * A refused `configure cicd` changes nothing on any cluster, and nothing at
- * GitHub once the lock on vibecarbon/deploy is in place.
+ * GitHub once the lock on carbon8/deploy is in place.
  *
  * Proof run 2 (2026-12-01) on a k8s-ha pair: each refused run rotated the
  * write key and the first side's Flux read key (re-keying its flux-system
@@ -83,9 +83,9 @@ vi.mock('../../../src/lib/deploy/k8s/k3s.js', async (orig) => ({
       h.events.push(`read: flux on ${side}`);
       return cluster.flux ? 'customresourcedefinition.apiextensions.k8s.io/kustomizations\n' : '';
     }
-    // The source vibecarbon-base reads, and the branch that source follows.
+    // The source carbon8-base reads, and the branch that source follows.
     if (argv.some((a) => a.startsWith('jsonpath={.spec.sourceRef'))) {
-      return cluster.flux ? 'GitRepository//vibecarbon' : '';
+      return cluster.flux ? 'GitRepository//carbon8' : '';
     }
     if (argv.some((a) => a === 'gitrepositories.source.toolkit.fluxcd.io')) return cluster.branch;
     if (argv.some((a) => a === 'kustomizations.kustomize.toolkit.fluxcd.io')) {
@@ -113,9 +113,9 @@ vi.mock('../../../src/lib/deploy/k8s/flux-bootstrap.js', async (orig) => ({
   awaitFluxReconcile: async ({ env }: { env: NodeJS.ProcessEnv }) => {
     h.events.push(`write: flux sync on ${sideOf(env)}`);
     h.clusters[sideOf(env)].flux = true;
-    h.clusters[sideOf(env)].branch = 'vibecarbon/deploy';
+    h.clusters[sideOf(env)].branch = 'carbon8/deploy';
     if (h.failAt?.step === 'sync' && h.failAt.side === sideOf(env)) {
-      throw new Error('flux did not finish applying vibecarbon/deploy');
+      throw new Error('flux did not finish applying carbon8/deploy');
     }
   },
 }));
@@ -152,16 +152,16 @@ vi.mock('../../../src/lib/deploy/k8s/deploy-branch-guard.js', async (orig) => {
       if (h.github.notAdmin) {
         throw Object.assign(
           new Error(
-            "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds " +
+            "keeping carbon8/deploy to main's builds needs admin rights on acme/shop: it adds " +
               'a deploy key, an environment and a ruleset there. ask an admin to give you admin, ' +
-              `or to run vibecarbon configure cicd ${environment}`,
+              `or to run carbon8 configure cicd ${environment}`,
           ),
           { code: real.NOT_ADMIN },
         );
       }
       if (h.github.lockReadFails) {
         throw Object.assign(
-          new Error(`github could not say whether VIBECARBON_GITOPS is set on acme/shop (x)`),
+          new Error(`github could not say whether CARBON8_GITOPS is set on acme/shop (x)`),
           { code: real.GUARD_UNKNOWN },
         );
       }
@@ -200,7 +200,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   runCommandAsync: async (argv: string[]) => {
     const path = String(argv[2] ?? '');
-    if (path.endsWith('/git/ref/heads/vibecarbon/deploy')) {
+    if (path.endsWith('/git/ref/heads/carbon8/deploy')) {
       h.events.push('read: branch');
       if (!h.github.branch) {
         throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
@@ -208,7 +208,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
       return `${'b'.repeat(40)}\n`;
     }
     if (path.includes('/git/commits/')) {
-      return `deploy\n\nVibecarbon-Source: ${h.github.source}\nVibecarbon-Image: ghcr.io/acme/shop@${DIGEST}\n`;
+      return `deploy\n\nCarbon8-Source: ${h.github.source}\nCarbon8-Image: ghcr.io/acme/shop@${DIGEST}\n`;
     }
     if (path.includes('/compare/')) {
       h.events.push('read: branch source');
@@ -350,10 +350,10 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     // Flux already runs both sides from the first run, and keeps doing so.
     expect(state).toBe(
       'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
-        'an earlier handover and keeps following vibecarbon/deploy there.',
+        'an earlier handover and keeps following carbon8/deploy there.',
     );
-    expect(reason).toMatch(/^the vibecarbon\/deploy branch was built from ccccccc, not from /);
-    expect(reason).toMatch(/then run this again: vibecarbon configure cicd prod$/);
+    expect(reason).toMatch(/^the carbon8\/deploy branch was built from ccccccc, not from /);
+    expect(reason).toMatch(/then run this again: carbon8 configure cicd prod$/);
     expect(writes()).toEqual([]);
     expect(originMain(origin)).toBe(head);
     // Both clusters were read, then the branch, and nothing after it.
@@ -375,13 +375,13 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     const err = await run(project);
     expect(String(err?.message).split('\n')[0]).toBe(
       'nothing on either cluster changed: flux already runs prod-primary from an earlier ' +
-        'handover and keeps following vibecarbon/deploy there, and prod-standby is not handed ' +
+        'handover and keeps following carbon8/deploy there, and prod-standby is not handed ' +
         'to flux yet.',
     );
     expect(writes()).toEqual([]);
   });
 
-  it('a cluster an older vibecarbon handed over is named with the branch its flux follows', async () => {
+  it('a cluster an older carbon8 handed over is named with the branch its flux follows', async () => {
     const { project } = await handedOver();
     // v0.54.1's deploy workflow pointed Flux at main.
     h.clusters['prod-primary'].branch = 'main';
@@ -390,7 +390,7 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(String(err?.message).split('\n')[0]).toBe(
       'nothing on either cluster changed: flux already runs prod-primary from an earlier ' +
         'handover and keeps following main there, and flux already runs prod-standby from an ' +
-        'earlier handover and keeps following vibecarbon/deploy there.',
+        'earlier handover and keeps following carbon8/deploy there.',
     );
     expect(writes()).toEqual([]);
   });
@@ -402,7 +402,7 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     const err = await run(project);
     expect(tree(project)).toEqual(before);
     expect(String(err?.message).split('\n')[1]).toMatch(
-      /^the image vibecarbon\/deploy pins, ghcr\.io\/acme\/shop@sha256:d1d1.*, is not in ghcr\.io/,
+      /^the image carbon8\/deploy pins, ghcr\.io\/acme\/shop@sha256:d1d1.*, is not in ghcr\.io/,
     );
     expect(writes()).toEqual([]);
     expect(h.events.filter((e) => e === 'read: pull credential')).toHaveLength(1);
@@ -414,7 +414,7 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     h.github.lockInPlace = false;
     const err = await run(project);
     expect(String(err?.message).split('\n')[1]).toMatch(
-      /^acme\/shop has no vibecarbon\/deploy branch yet/,
+      /^acme\/shop has no carbon8\/deploy branch yet/,
     );
     expect(writes()).toEqual(['write: lock and write key']);
   });
@@ -427,11 +427,11 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     const [state, reason] = String(err?.message).split('\n');
     expect(state).toBe(
       'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
-        'an earlier handover and keeps following vibecarbon/deploy there.',
+        'an earlier handover and keeps following carbon8/deploy there.',
     );
     expect(reason).toBe(
-      'github could not say whether VIBECARBON_GITOPS is set on acme/shop (x), so nothing ' +
-        'changed at github either. try again in a minute: vibecarbon configure cicd prod',
+      'github could not say whether CARBON8_GITOPS is set on acme/shop (x), so nothing ' +
+        'changed at github either. try again in a minute: carbon8 configure cicd prod',
     );
     expect(writes()).toEqual([]);
     expect(h.events).not.toContain('read: branch');
@@ -445,10 +445,10 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     const err = await run(project);
     expect(String(err?.message).split('\n')).toEqual([
       'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
-        'an earlier handover and keeps following vibecarbon/deploy there.',
-      "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds a " +
+        'an earlier handover and keeps following carbon8/deploy there.',
+      "keeping carbon8/deploy to main's builds needs admin rights on acme/shop: it adds a " +
         'deploy key, an environment and a ruleset there. ask an admin to give you admin, or to ' +
-        'run vibecarbon configure cicd prod',
+        'run carbon8 configure cicd prod',
     ]);
     expect(writes()).toEqual([]);
     expect(h.events).not.toContain('read: branch');
@@ -461,9 +461,9 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     h.github.lockFails = 'adding a deploy key to acme/shop needs admin rights on the repo.';
     const err = await run(project);
     const lines = String(err?.message).split('\n');
-    expect(lines[1]).toMatch(/^acme\/shop has no vibecarbon\/deploy branch yet/);
+    expect(lines[1]).toMatch(/^acme\/shop has no carbon8\/deploy branch yet/);
     expect(lines.at(-1)).toBe(
-      'the lock on vibecarbon/deploy that the build needs for that stopped too: adding a deploy ' +
+      'the lock on carbon8/deploy that the build needs for that stopped too: adding a deploy ' +
         'key to acme/shop needs admin rights on the repo.',
     );
     expect(writes()).toEqual([]);
@@ -473,15 +473,15 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     const { project, origin } = await handedOver();
     const head = originMain(origin);
     h.github.lockFails =
-      'github would not set up the vibecarbon-deploy environment on acme/shop (gh: Server Error ' +
+      'github would not set up the carbon8-deploy environment on acme/shop (gh: Server Error ' +
       "(HTTP 502)), which keeps the build's key from every branch but main, so nothing was " +
       'handed to flux, and the key the build had still works. try again in a minute: ' +
-      'vibecarbon configure cicd prod';
+      'carbon8 configure cicd prod';
     h.github.lockKept = [];
     const err = await run(project);
     expect(String(err?.message).split('\n')).toEqual([
       'nothing on either cluster changed: flux already runs prod-primary and prod-standby from ' +
-        'an earlier handover and keeps following vibecarbon/deploy there.',
+        'an earlier handover and keeps following carbon8/deploy there.',
       h.github.lockFails,
     ]);
     // Every check before it ran, and it is the main lock, keeping the key in place.
@@ -502,7 +502,7 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
     expect(state).toBe(
       'nothing on either cluster changed: prod-primary and prod-standby are not handed to flux yet.',
     );
-    expect(reason).toMatch(/^the vibecarbon\/deploy branch was built from ccccccc/);
+    expect(reason).toMatch(/^the carbon8\/deploy branch was built from ccccccc/);
     // The branch can only be read once the push's build has run: this is
     // the one check after GitHub changed, and it is still before any cluster.
     expect(writes()).toEqual(['write: lock and write key', 'write: push to main']);
@@ -534,11 +534,11 @@ describe('a refused k8s-ha handover writes nothing to either cluster', () => {
       const err = await run(project);
       expect(String(err?.message).split('\n')).toEqual([
         'nothing on either cluster changed: flux already runs prod-primary and prod-standby ' +
-          'from an earlier handover and keeps following vibecarbon/deploy there.',
+          'from an earlier handover and keeps following carbon8/deploy there.',
         "origin's main has commits this checkout does not, so the push of the k8s/ tree would " +
           'be refused. pull them first, then run this again:',
         'git pull --rebase origin main',
-        'vibecarbon configure cicd prod',
+        'carbon8 configure cicd prod',
       ]);
       expect(writes()).toEqual([]);
       expect(originMain(origin)).toBe(head);
@@ -650,9 +650,9 @@ describe('a handover that stops part way says what each side holds', () => {
     h.failAt = { step: 'sync', side: 'prod-standby' };
     const err = await run(project);
     expect(String(err?.message).split('\n')).toEqual([
-      'flux has prod-primary and runs vibecarbon/deploy there. flux on prod-standby has its new ' +
-        'key and follows vibecarbon/deploy, but has not finished applying it.',
-      'flux did not finish applying vibecarbon/deploy',
+      'flux has prod-primary and runs carbon8/deploy there. flux on prod-standby has its new ' +
+        'key and follows carbon8/deploy, but has not finished applying it.',
+      'flux did not finish applying carbon8/deploy',
     ]);
     // The sides done before the stop, for configure cicd's record.
     expect((err as { handed?: string[] }).handed).toEqual(['prod-primary']);
@@ -663,8 +663,8 @@ describe('a handover that stops part way says what each side holds', () => {
     h.failAt = { step: 'install', side: 'prod-primary' };
     const err = await run(project);
     expect(String(err?.message).split('\n')).toEqual([
-      'flux on prod-primary keeps following vibecarbon/deploy with the key it had. ' +
-        'prod-standby was not touched: flux keeps following vibecarbon/deploy there.',
+      'flux on prod-primary keeps following carbon8/deploy with the key it had. ' +
+        'prod-standby was not touched: flux keeps following carbon8/deploy there.',
       'flux controllers did not come up',
     ]);
     expect(writes().filter((w) => w.endsWith('prod-standby'))).toEqual([]);

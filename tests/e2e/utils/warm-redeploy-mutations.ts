@@ -11,7 +11,7 @@
  * missing: a mutation that quietly no-ops would make the step assert nothing.
  *
  *   - ConfigMap (`k8s/base/config/configmap.yaml`): an additive key on
- *     `vibecarbon-config`, which nothing reconciles away; read with one
+ *     `carbon8-config`, which nothing reconciles away; read with one
  *     jsonpath. Not `spec.replicas`: the HPA owns that field.
  *   - App source (`src/server/routes/health.ts`): an additive Hono route whose
  *     body is the marker, checked with one HTTP GET.
@@ -23,7 +23,7 @@
 export const WARM_REDEPLOY_CONFIGMAP_KEY = 'E2E_WARM_REDEPLOY_MARKER';
 
 /** ConfigMap object the key is added to (base/config/configmap.yaml). */
-export const WARM_REDEPLOY_CONFIGMAP_NAME = 'vibecarbon-config';
+export const WARM_REDEPLOY_CONFIGMAP_NAME = 'carbon8-config';
 
 /** Route path appended to the health router; served at /api/health<this>. */
 const WARM_REDEPLOY_ROUTE_PATH = '/e2e-warm-marker';

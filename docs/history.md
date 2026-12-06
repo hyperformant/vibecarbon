@@ -1,6 +1,6 @@
 # Project history
 
-This is the record of how vibecarbon got to its current shape: the design and
+This is the record of how carbon8 got to its current shape: the design and
 architecture decisions, the features added along the way, and the incidents
 that forced a decision. It exists so that nobody undoes a decision because the
 reason for it was forgotten.
@@ -155,7 +155,7 @@ comments and docs that were already in the tree.
   are refused everywhere. The one arm64 image is the database image, for
   local development.
 - **Package managers differ by side** (2026-07-30). The CLI uses pnpm, the
-  template and every generated project use npm, because running vibecarbon
+  template and every generated project use npm, because running carbon8
   already requires `npx`. A `packageManager` pin in the template would bring
   the extra dependency back.
 - **The Node floor is computed, and CI runs it** (2026-07-31). `engines.node`

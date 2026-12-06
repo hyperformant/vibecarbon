@@ -28,7 +28,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
     // The lost slot: nothing streams from the primary.
     if (cmd.includes('pg_stat_replication')) return '';
     // The primary db StatefulSet, created with its replication hostPort.
-    if (cmd.includes('get statefulset db -n vibecarbon -o json')) {
+    if (cmd.includes('get statefulset db -n carbon8 -o json')) {
       return JSON.stringify({
         spec: {
           template: {
@@ -56,13 +56,13 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
               command: ['sh', '/usr/local/bin/db-guard.sh'],
               volumeMounts: [
                 { name: 'w', mountPath: '/usr/local/bin/db-guard.sh', subPath: 'db-guard.sh' },
-                { name: 'data', mountPath: '/var/lib/vibecarbon/role', subPath: 'vibecarbon-role' },
+                { name: 'data', mountPath: '/var/lib/carbon8/role', subPath: 'carbon8-role' },
               ],
               env: [
                 {
                   name: 'VC_WALG_ROLE_INTENT',
                   valueFrom: {
-                    configMapKeyRef: { name: 'vibecarbon-db-role', key: 'VC_WALG_ROLE_INTENT' },
+                    configMapKeyRef: { name: 'carbon8-db-role', key: 'VC_WALG_ROLE_INTENT' },
                   },
                 },
               ],
@@ -71,7 +71,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
         },
       });
     }
-    if (cmd.includes('configmap vibecarbon-db-role')) {
+    if (cmd.includes('configmap carbon8-db-role')) {
       return target === 'root@10.1.0.1' ? 'primary' : 'standby';
     }
     if (cmd.includes('vc-reseed-protocol') && cmd.includes('grep -c'))
@@ -155,7 +155,7 @@ describe('k8s-ha: a lost slot reseeds through the probe', () => {
     expect(init).toBeGreaterThan(-1);
     expect(probe).toBeGreaterThan(init);
     expect(stage).toBeGreaterThan(probe);
-    expect(calls[stage].cmd).toContain('kubectl -n vibecarbon exec -i db-0 -c db -- sh');
+    expect(calls[stage].cmd).toContain('kubectl -n carbon8 exec -i db-0 -c db -- sh');
   });
 });
 

@@ -146,7 +146,7 @@ describe.runIf(hasPulumi || process.env.CI)(
       mkdirSync(projectDir);
       mkdirSync(shimDir);
       writeFileSync(
-        join(projectDir, '.vibecarbon.json'),
+        join(projectDir, '.carbon8.json'),
         `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
       );
       // No reserved IP yet: the first up's assignment fails after the server.
@@ -169,7 +169,7 @@ describe.runIf(hasPulumi || process.env.CI)(
       process.env.PULUMI_BACKEND_URL = `file://${backend}`;
       process.env.FAKECLOUD_FILE = cloudFile;
       process.env.PATH = `${shimDir}:${PLUGIN_DIR}:${process.env.PATH}`;
-      process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+      process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
       delete process.env.PULUMI_CONFIG_PASSPHRASE;
       delete process.env.PULUMI_CONFIG_PASSPHRASE_FILE;
       __resetStatePassphraseForTests();
@@ -252,8 +252,8 @@ describe.runIf(hasPulumi || process.env.CI)(
       // the shim saw the ups, the backend holds the stack.
       const argv = readFileSync(argvLog, 'utf8');
       expect(argv).toMatch(/^up\b/m);
-      const ledgerFiles = existsSync(join(projectDir, '.vibecarbon'))
-        ? filesUnder(join(projectDir, '.vibecarbon'))
+      const ledgerFiles = existsSync(join(projectDir, '.carbon8'))
+        ? filesUnder(join(projectDir, '.carbon8'))
         : [];
       const backendFiles = filesUnder(backend);
       expect(backendFiles.map(([f]) => f)).toContain(`.pulumi/stacks/${PROJECT}/${STACK}.json`);

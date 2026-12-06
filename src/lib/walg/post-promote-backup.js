@@ -25,7 +25,7 @@ import * as p from '@clack/prompts';
  * @returns {string}
  */
 export function postPromoteBackupFailedMessage(cause, envName) {
-  return `promoted, but the first base backup on the new timeline failed: ${cause}; run vibecarbon backup ${envName} now`;
+  return `promoted, but the first base backup on the new timeline failed: ${cause}; run carbon8 backup ${envName} now`;
 }
 
 /** A post-promotion push that did not land a base. */

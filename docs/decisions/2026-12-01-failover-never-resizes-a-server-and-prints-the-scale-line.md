@@ -5,7 +5,7 @@ converge it reads each standby server's role and size from the standby
 stack's state, after the same refresh an up runs first
 (`readStackServerSizes` in `src/lib/iac/index.js`, by the new `sizeInput`
 of each server class in `create-timeout.js`). The master and the database
-server keep what they run; what runs wins over `.vibecarbon.json`, and one
+server keep what they run; what runs wins over `.carbon8.json`, and one
 line says so where they differ. The workers come up on `-server-type`, else
 `ha.standbyWorkerSpec`. Workers already up on another size (a rerun, a
 changed `-server-type`, drift, or more than one size) are removed first by
@@ -35,15 +35,15 @@ server's size before the up (`ServerResizeRefusedError` in
 `converge-cluster.js`). That refusal should never fire, so it calls itself
 a bug, asks for a report with the log, says what changed (nothing, or only
 the drained workers), and ends on the same failover's rerun line; it never
-points at `vibecarbon scale`, which converges the primary first and refuses
+points at `carbon8 scale`, which converges the primary first and refuses
 while a failover is in flight. After a failover whose DNS moved, each role
 the promoted side runs on a smaller server than the old primary did
 (fewer vCPU or less RAM, and more of neither, by the provider's catalog) is
-listed with both sizes, and the `vibecarbon scale` line that sizes it up:
+listed with both sizes, and the `carbon8 scale` line that sizes it up:
 `-type <id> -y` when that one type is what every role of both clusters
 should run, else the bare command, which asks. It never suggests a
 downsize, leaves out workers `-server-type` chose, and says nothing about a
-type whose specs are unknown. It says to run scale once `vibecarbon deploy
+type whose specs are unknown. It says to run scale once `carbon8 deploy
 <env>` has rebuilt the old primary, since scale waits for that, and that
 sizing the database server restarts it once. A type the promoted region
 does not sell (read from the live catalog when it can be) is said plainly
@@ -68,7 +68,7 @@ after the stop is in the state only after a refresh, and the up refreshes
 before it plans while the preview does not; and `swapHaRoles` recorded
 `-server-type` as the promoted workers' type even where the failover kept
 another, so the next deploy would have resized them. The #643 review then
-found that pointing a refusal at `vibecarbon scale` was a dead end mid
+found that pointing a refusal at `carbon8 scale` was a dead end mid
 failover, and that the end report could suggest a downsize.
 
 **Do not undo:** do not read the standby's sizes from the record, or from

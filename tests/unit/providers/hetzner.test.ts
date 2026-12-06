@@ -159,7 +159,7 @@ describe('HetznerProvider', () => {
     });
 
     it('rescues ARM (cax) to the current x86 generation in EVERY region', () => {
-      // vibecarbon is amd64-only. A `cax` type can now only arrive from an
+      // carbon8 is amd64-only. A `cax` type can now only arrive from an
       // environment provisioned before that standardization, so the resolver
       // treats it as a rescue: map to the size-preserving x86 SKU regardless of
       // whether ARM happens to exist in the target region (it does in
@@ -453,7 +453,7 @@ describe('HetznerProvider', () => {
     it('SERVER_TYPES lists all server types', () => {
       const types = HetznerProvider.SERVER_TYPES;
       // 4 cx*3 + 4 cx*2 (legacy) + 6 cpx*2 + 5 cpx*1 (legacy) + 6 ccx = 25.
-      // No cax (ARM) SKUs — dropped when vibecarbon standardized on x86-64.
+      // No cax (ARM) SKUs — dropped when carbon8 standardized on x86-64.
       expect(Object.keys(types)).toHaveLength(25);
       expect(types.cpx11).toBeDefined();
       expect(types.cx23).toBeDefined();
@@ -548,7 +548,7 @@ describe('HetznerProvider', () => {
         json: async () => ({ server: { id: 42, status: 'initializing' } }),
       } as Response);
 
-      const cloudInit = '#cloud-config\nruncmd:\n  - [touch, /var/lib/vibecarbon/ready]\n';
+      const cloudInit = '#cloud-config\nruncmd:\n  - [touch, /var/lib/carbon8/ready]\n';
       await provider.createServer({
         name: 'test-server',
         serverType: 'cpx11',

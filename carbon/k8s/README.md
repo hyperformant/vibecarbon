@@ -1,8 +1,8 @@
-# Vibecarbon Kubernetes Deployment
+# Carbon8 Kubernetes Deployment
 
 > **Note**: For the full deployment flow and provider options, see the [deployment guide](../content/docs/deployment.mdx) (rendered at `/docs/deployment`).
 
-This directory contains Kubernetes manifests for deploying Vibecarbon with enterprise-grade autoscaling and high availability.
+This directory contains Kubernetes manifests for deploying Carbon8 with enterprise-grade autoscaling and high availability.
 
 ## Architecture Overview
 
@@ -31,7 +31,7 @@ k8s/
 │   ├── network-policy.yaml        # Default-deny NetworkPolicy
 │   ├── secrets/                   # Secrets and ConfigMaps
 │   ├── db/                       # PostgreSQL StatefulSet (deploy-time placeholders)
-│   ├── app/                      # Vibecarbon application
+│   ├── app/                      # Carbon8 application
 │   │   ├── deployment.yaml
 │   │   ├── local-registry.yaml   # Local OCI registry for k3s image distribution
 │   │   └── rbac.yaml             # ServiceAccount for pod listing
@@ -40,9 +40,9 @@ k8s/
 │   └── cert-manager-resources/   # ClusterIssuers for TLS certificates
 ├── overlays/
 │   └── production/               # Example overlay on top of base (nothing applies it)
-└── flux/                          # GitOps configuration (vibecarbon configure cicd)
+└── flux/                          # GitOps configuration (carbon8 configure cicd)
     └── clusters/
-        ├── primary/              # One Flux Kustomization, vibecarbon-base, at ./k8s/base
+        ├── primary/              # One Flux Kustomization, carbon8-base, at ./k8s/base
         └── standby/
 ```
 
@@ -52,31 +52,31 @@ k8s/
 2. **Cloudflare Account** with API token and domain
 3. **kubectl** installed locally
 4. **kustomize** installed (or use `kubectl -k`)
-5. Nothing extra for GitOps: `vibecarbon configure cicd <env>` installs Flux with `kubectl`, so you don't need the `flux` CLI
+5. Nothing extra for GitOps: `carbon8 configure cicd <env>` installs Flux with `kubectl`, so you don't need the `flux` CLI
 
 ## Deployment Steps
 
 ### Step 1: Provision Infrastructure
 
-`vibecarbon deploy <env>` provisions the Hetzner servers, network, firewall,
+`carbon8 deploy <env>` provisions the Hetzner servers, network, firewall,
 and floating IP via Pulumi (Automation API; no Pulumi CLI required). Stack
 state is stored in your Hetzner S3 bucket. There are no `.tf` files or
 local state to manage.
 
 ```bash
-vibecarbon deploy production
+carbon8 deploy production
 ```
 
 For HA (two regions), pass `--ha`. The command writes the resulting
-kubeconfig(s) to `~/.vibecarbon/kubeconfig-<env>-<region>.yaml`.
+kubeconfig(s) to `~/.carbon8/kubeconfig-<env>-<region>.yaml`.
 
 ### Step 2: Get Kubeconfig
 
 ```bash
-export KUBECONFIG=~/.vibecarbon/kubeconfig-production-nbg1.yaml
+export KUBECONFIG=~/.carbon8/kubeconfig-production-nbg1.yaml
 
 # For HA, the standby kubeconfig is alongside it:
-# ~/.vibecarbon/kubeconfig-production-hel1.yaml
+# ~/.carbon8/kubeconfig-production-hel1.yaml
 ```
 
 ### Step 3: Deploy Secrets
@@ -85,30 +85,30 @@ Before deploying, update the secrets with real values:
 
 ```bash
 # Create secrets manually (recommended for initial setup)
-kubectl create secret generic vibecarbon-infra-secrets \
-  --namespace=vibecarbon \
+kubectl create secret generic carbon8-infra-secrets \
+  --namespace=carbon8 \
   --from-literal=DB_PASSWORD=<your-password>
 
 # The app's own keys (BETTER_AUTH_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, ...)
-kubectl create secret generic vibecarbon-app-secrets \
-  --namespace=vibecarbon \
+kubectl create secret generic carbon8-app-secrets \
+  --namespace=carbon8 \
   --from-literal=BETTER_AUTH_SECRET=<64 random characters>
 ```
 
-Your cloud provider's API token needs no Secret from you. `vibecarbon deploy`
+Your cloud provider's API token needs no Secret from you. `carbon8 deploy`
 hands it to the cluster on every deploy (kube-system/hcloud on Hetzner) and
 restarts what reads it when it changes, so a rotated token takes effect on
 your next deploy.
 
 ### Step 4: Apply the Manifests
 
-`vibecarbon deploy` (Step 1) already applied `k8s/base` to the cluster, and
+`carbon8 deploy` (Step 1) already applied `k8s/base` to the cluster, and
 for HA to the standby cluster too. It fills in the deploy-time values first
 (the domain, images, storage class and more), so run it again after you change
 a manifest:
 
 ```bash
-vibecarbon deploy production
+carbon8 deploy production
 ```
 
 A plain `kubectl apply -k` of `base/` or `overlays/production/` would apply
@@ -118,16 +118,16 @@ those values unfilled.
 
 ```bash
 # Check pods
-kubectl get pods -n vibecarbon
+kubectl get pods -n carbon8
 
 # Check HPA
-kubectl get hpa -n vibecarbon
+kubectl get hpa -n carbon8
 
 # Check services
-kubectl get svc -n vibecarbon
+kubectl get svc -n carbon8
 
 # Check ingress/load balancer
-kubectl get svc traefik -n vibecarbon
+kubectl get svc traefik -n carbon8
 ```
 
 ## GitOps (optional)
@@ -135,14 +135,14 @@ kubectl get svc traefik -n vibecarbon
 Once the cluster is up, let it deploy itself from your repo:
 
 ```bash
-vibecarbon configure cicd production
+carbon8 configure cicd production
 ```
 
 From your machine, the command installs Flux on each cluster (a k8s-ha standby
 too), gives it a read-only deploy key of its own on your repo, adds the app
 image's pull Secret when the image is private, applies
-`flux/clusters/primary/vibecarbon.yaml`, and waits for the first sync. From
-then on the cluster pulls the `vibecarbon/deploy` branch, which the build
+`flux/clusters/primary/carbon8.yaml`, and waits for the first sync. From
+then on the cluster pulls the `carbon8/deploy` branch, which the build
 workflow moves to each green build of `main` with the app image pinned to
 that build, and applies `k8s/base` itself, so nothing at GitHub ever connects
 to it. Deploy each cluster once with this version before you hand it over:
@@ -151,7 +151,7 @@ yet. It also waits for the build of what it pushed: until that build is
 green, the branch still carries `main`'s older `k8s/`, so it stops and asks
 you to run it again. Flux leaves your secrets, the database, the TLS
 certificate, the backup schedule and the Traefik and registry Deployments to
-`vibecarbon deploy`, so run it again after you change a secret. See
+`carbon8 deploy`, so run it again after you change a secret. See
 [flux/README.md](flux/README.md) for the details.
 
 ## Autoscaling
@@ -164,7 +164,7 @@ The following services have HPA configured:
 |---------|--------------|--------------|------------|
 | app     | 2            | 10           | 70%        |
 
-Worker VMs are provisioned at deploy time; the interactive deploy prompt asks for the worker bounds (default `min=1, max=3`) and persists them in the environment's config (`.vibecarbon/state.json`). The static floor is Pulumi-managed; cluster-autoscaler spawns and reaps additional workers (up to `max - min`) based on pending-pod pressure. See the Cluster Autoscaler section below.
+Worker VMs are provisioned at deploy time; the interactive deploy prompt asks for the worker bounds (default `min=1, max=3`) and persists them in the environment's config (`.carbon8/state.json`). The static floor is Pulumi-managed; cluster-autoscaler spawns and reaps additional workers (up to `max - min`) based on pending-pod pressure. See the Cluster Autoscaler section below.
 
 ### Cluster Autoscaler (VPS-level)
 
@@ -178,7 +178,7 @@ VPS-level autoscaling is on by default with a bounded ceiling: every k8s deploy 
 
 ```bash
 # The interactive deploy prompt asks for worker bounds (persisted per env)
-vibecarbon deploy prod -mode k8s
+carbon8 deploy prod -mode k8s
 ```
 
 **Re-tuning bounds without a full deploy**
@@ -186,7 +186,7 @@ vibecarbon deploy prod -mode k8s
 ```bash
 # The interactive scale flow re-tunes the CA bounds, no Pulumi run needed
 # for the CA-managed pool
-vibecarbon scale prod
+carbon8 scale prod
 ```
 
 **Static floor + CA-on-top model**
@@ -219,7 +219,7 @@ kubectl logs -n kube-system -l app=cluster-autoscaler --tail=200 | grep -i 'perm
 Cloudflare DNS health checks monitor both regions every 60 seconds. When the primary region fails, initiate failover with one command:
 
 ```bash
-vibecarbon failover prod
+carbon8 failover prod
 ```
 
 This promotes the standby database to primary, scales up services in the standby region, switches the promoted cluster's TLS certificate onto the real ACME issuer, and updates DNS to point to the new primary.
@@ -232,7 +232,7 @@ To failover manually with kubectl:
 # Scale up standby. Written under the field manager Flux leaves alone: on a
 # cluster Flux runs, it takes over a plain `kubectl scale` and removes it.
 export KUBECONFIG=kubeconfig-hel1.yaml
-kubectl -n vibecarbon patch deployment/app --type=merge -p '{"spec":{"replicas":2}}' --field-manager=flux-client-side-apply
+kubectl -n carbon8 patch deployment/app --type=merge -p '{"spec":{"replicas":2}}' --field-manager=flux-client-side-apply
 ```
 
 ## Monitoring (Optional)
@@ -248,14 +248,14 @@ kubectl apply -k base/monitoring/  # If monitoring manifests exist
 ### Pods not starting
 
 ```bash
-kubectl describe pod <pod-name> -n vibecarbon
-kubectl logs <pod-name> -n vibecarbon
+kubectl describe pod <pod-name> -n carbon8
+kubectl logs <pod-name> -n carbon8
 ```
 
 ### Load Balancer not created
 
 ```bash
-kubectl describe svc traefik -n vibecarbon
+kubectl describe svc traefik -n carbon8
 kubectl logs -l app=hcloud-cloud-controller-manager -n kube-system
 ```
 

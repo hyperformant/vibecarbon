@@ -195,7 +195,7 @@ describe('armComposeAcme / disarmComposeAcme', () => {
     const said = String(warn.mock.calls[0][0]);
     expect(said).toContain('ran on the live node and may have left Traefik stopped');
     expect(said).toContain("ssh root@10.0.0.2 'cd /opt/demo && sh vc-compose ps traefik'");
-    expect(said).toContain('`vibecarbon deploy <env>`');
+    expect(said).toContain('`carbon8 deploy <env>`');
   });
 
   it('both are best-effort: failures warn and return false, never throw (DR path)', async () => {

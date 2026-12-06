@@ -12,7 +12,7 @@
 services:
   # Dev stacks cap restarts and don't come back on their own after a reboot:
   # a project folder deleted or moved while its stack existed otherwise
-  # crash-loops forever. Run `vibecarbon up` after a reboot. Prod keeps
+  # crash-loops forever. Run `carbon8 up` after a reboot. Prod keeps
   # unless-stopped (this file is never deployed).
   db:
     restart: on-failure:5
@@ -55,7 +55,7 @@ services:
   # --single-node assigns the one-node layout when none is stored, and
   # --default-bucket imports the fixed dev key below and creates the bucket
   # with read/write/owner for it, skipping whatever already exists. The key
-  # and bucket must match the S3_* values dev-init.js and `vibecarbon create`
+  # and bucket must match the S3_* values dev-init.js and `carbon8 create`
   # write (tests/unit/template/dev-s3-credentials-agree.test.ts). The bucket
   # gets a global alias this way, which Garage needs to apply the bucket's
   # CORS to browser preflights; scripts/ensure-dev-bucket.js (run from
@@ -76,7 +76,7 @@ services:
       - ./volumes/s3/garage.toml:/etc/garage.toml:ro
       - s3_data:/var/lib/garage
     networks:
-      - vibecarbon-network
+      - carbon8-network
 
 volumes:
   s3_data:

@@ -52,7 +52,7 @@ const PGDATA_REF = /\$\{?PGDATA(?::\?)?\}?/;
 // Inside the staging dir, also the source database's WAL gap record (a
 // restored database does not share its gap): still never the live cluster.
 const ALLOWED_RM_TARGET =
-  /^"\$\{?PGDATA(?::\?)?\}?\/(\.vc-restore|\.vc-prev|\.vc-discard|\.vc-restore-in-progress|\.vc-reseed|\.vc-reseed-ready(?:\.tmp)?|\.vc-reseed-in-progress(?:\.tmp)?|\.vc-restore\/vibecarbon-wal-gap(?:\.clearing)?)"$/;
+  /^"\$\{?PGDATA(?::\?)?\}?\/(\.vc-restore|\.vc-prev|\.vc-discard|\.vc-restore-in-progress|\.vc-reseed|\.vc-reseed-ready(?:\.tmp)?|\.vc-reseed-in-progress(?:\.tmp)?|\.vc-restore\/carbon8-wal-gap(?:\.clearing)?)"$/;
 // The staged tree's .vc-* entries go by glob, inside staging only: a list
 // misses the next marker a later release adds (C1: .vc-reseed*).
 const STAGED_VC_DROP =
@@ -164,7 +164,7 @@ for (const [label, build] of SCRIPTS) {
         expect(l, l).not.toMatch(/"\$PGDATA\/\.vc-restore\/\.vc-/);
       }
       expect(lines[drop + 1]).toBe(
-        'rm -rf "$PGDATA/.vc-restore/vibecarbon-wal-gap" "$PGDATA/.vc-restore/vibecarbon-wal-gap.clearing"',
+        'rm -rf "$PGDATA/.vc-restore/carbon8-wal-gap" "$PGDATA/.vc-restore/carbon8-wal-gap.clearing"',
       );
     });
 

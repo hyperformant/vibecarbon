@@ -1,5 +1,5 @@
 /**
- * vibecarbon status — runs against a real project. Read-only; no exec
+ * carbon8 status — runs against a real project. Read-only; no exec
  * stubs needed for the basic shape, no cloud calls when status hits a
  * not-deployed env.
  */
@@ -15,7 +15,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon status', () => {
+describe('carbon8 status', () => {
   let project: string;
   beforeEach(() => {
     project = realProject({ envs: ['prod', 'staging'] });
@@ -52,7 +52,7 @@ describe('vibecarbon status', () => {
   });
 
   it('<env> as a positional filters like -env (proof run 3 typed `status e4`)', () => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     // Nothing deployed: no server for status to reach.
     config.environments = {
@@ -75,7 +75,7 @@ describe('vibecarbon status', () => {
   it('-json includes remote container health, "no ssh key" without a deploy key', () => {
     destroyRealProject(project);
     project = realProject({ envs: ['prod'] });
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.environments = {
       prod: {
@@ -121,7 +121,7 @@ describe('vibecarbon status', () => {
     destroyRealProject(project);
     project = realProject({ envs: ['prod'] });
 
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.environments = {
       prod: {

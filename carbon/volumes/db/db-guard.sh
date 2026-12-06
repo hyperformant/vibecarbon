@@ -8,7 +8,7 @@
 # Line 2 is the reseed protocol marker: the CLI greps it in the RUNNING pod's
 # mounted copy before it stops postgres for an in-place reseed.
 #
-# `vibecarbon restore` fetches the backup into a staging dir inside PGDATA and
+# `carbon8 restore` fetches the backup into a staging dir inside PGDATA and
 # only then swaps it in, with .vc-restore-in-progress in PGDATA for the length
 # of the swap. A boot that finds the marker would start postgres on a half
 # moved data directory, or initdb an empty one over it. So it stops and says
@@ -18,7 +18,7 @@
 # Invoked as `sh /usr/local/bin/db-guard.sh` (carbon/docker-compose.yml, and
 # the db StatefulSet's `command`, k8s/base/db/statefulset.yaml), so the file
 # mode of the scaffold copy or the ConfigMap mount does not matter. The k8s
-# copy is the `db-guard.sh` key of the vibecarbon-wal-archive ConfigMap
+# copy is the `db-guard.sh` key of the carbon8-wal-archive ConfigMap
 # (k8s/base/backup/configmap-walg.yaml), byte-identical to this file
 # (tests/unit/deploy/walg-archive-script-parity.test.ts).
 set -eu
@@ -26,14 +26,14 @@ set -eu
 PGDATA="${PGDATA:-/var/lib/postgresql/data}"
 
 if [ -z "${RESTORE_BACKUP:-}" ] && [ -e "$PGDATA/.vc-restore-in-progress" ]; then
-  echo "restore interrupted; rerun vibecarbon restore" >&2
+  echo "restore interrupted; rerun carbon8 restore" >&2
   exit 1
 fi
 
-# k8s wal-g role intent (ConfigMap vibecarbon-db-role, src/lib/deploy/walg-role.js).
+# k8s wal-g role intent (ConfigMap carbon8-db-role, src/lib/deploy/walg-role.js).
 # Compose never sets it. Applied on every container start, so a db pod the CLI
 # could not reach comes back with the role the CLI last recorded.
-VC_ROLE_DIR="${VC_WALG_ROLE_DIR:-/var/lib/vibecarbon/role}"
+VC_ROLE_DIR="${VC_WALG_ROLE_DIR:-/var/lib/carbon8/role}"
 if [ -n "${VC_WALG_ROLE_INTENT:-}" ] && [ -d "$VC_ROLE_DIR" ] && [ ! -L "$VC_ROLE_DIR" ]; then
   chown 0:0 "$VC_ROLE_DIR" 2>/dev/null || true
   chmod 0755 "$VC_ROLE_DIR"
@@ -77,7 +77,7 @@ if [ -e "$R_MARK" ] || [ -e "$R_READY" ] || [ -L "$R_MARK" ] || [ -L "$R_READY" 
     state="$(cat "$R_MARK")"
     case "$state" in
       "out "?*|"in "?*) ;;
-      *) echo "db-guard: $R_MARK holds an unknown reseed state '$state'; refusing to boot (no tree is moved). The old cluster is in $PGDATA or $R_DISC: run vibecarbon restore, or move $R_DISC's entries back into $PGDATA and remove $R_MARK, $R_READY and $R_STAGE" >&2; exit 1 ;;
+      *) echo "db-guard: $R_MARK holds an unknown reseed state '$state'; refusing to boot (no tree is moved). The old cluster is in $PGDATA or $R_DISC: run carbon8 restore, or move $R_DISC's entries back into $PGDATA and remove $R_MARK, $R_READY and $R_STAGE" >&2; exit 1 ;;
     esac
   fi
   if [ -z "$state" ]; then
@@ -130,7 +130,7 @@ if [ -e "$R_MARK" ] || [ -e "$R_READY" ] || [ -L "$R_MARK" ] || [ -L "$R_READY" 
         rm -rf "$R_STAGE"
       fi
       if [ ! -f "$PGDATA/PG_VERSION" ]; then
-        echo "db-guard: reseed $id moved in no PG_VERSION; refusing to boot. The old cluster is in $R_DISC: run vibecarbon restore, or replace what the reseed moved into $PGDATA with $R_DISC's entries and remove $R_MARK and $R_READY" >&2
+        echo "db-guard: reseed $id moved in no PG_VERSION; refusing to boot. The old cluster is in $R_DISC: run carbon8 restore, or replace what the reseed moved into $PGDATA with $R_DISC's entries and remove $R_MARK and $R_READY" >&2
         exit 1
       fi
       vc_put "$R_DONE" "$id"

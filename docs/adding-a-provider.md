@@ -1,7 +1,7 @@
 # Adding a Cloud Provider
 
 The canonical checklist for bringing a new provider (compute + object
-storage) into vibecarbon. It supersedes the 4-step comment in
+storage) into carbon8. It supersedes the 4-step comment in
 `src/lib/providers/base.js`: that comment understates the real surface. The
 DigitalOcean provider (`src/lib/providers/digitalocean.js`) is the worked
 reference implementation for every step here.

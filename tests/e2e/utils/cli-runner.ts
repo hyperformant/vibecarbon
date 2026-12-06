@@ -1,7 +1,7 @@
 /**
  * CLI runner utility for e2e tests.
  *
- * Wraps vibecarbon CLI command execution with timing, output capture,
+ * Wraps carbon8 CLI command execution with timing, output capture,
  * and structured result objects for the e2e test suite.
  *
  * SECURITY: This module uses execSync with shell expansion intentionally.
@@ -48,7 +48,7 @@ export const scenarioContext = new AsyncLocalStorage<{
   recordPerfSubsteps?: (timings: Array<{ name: string; ms: number; note?: string }>) => void;
 }>();
 
-// Resolve the vibecarbon repo root from this file's location:
+// Resolve the carbon8 repo root from this file's location:
 // tests/e2e/utils/cli-runner.ts -> repo root is 3 dirs up
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..', '..');
@@ -78,7 +78,7 @@ export interface RunOptions {
 }
 
 /**
- * Run a vibecarbon CLI command and capture output + timing.
+ * Run a carbon8 CLI command and capture output + timing.
  *
  * Uses `spawn` (async) with piped stdio so:
  *   - stdout/stderr are collected into CliResult (back-compat)
@@ -144,7 +144,7 @@ async function runCliArgv(argv: string[], shown: string, options: RunOptions): P
  *
  * Spawned with `detached: true` so the child becomes a process-group leader;
  * timeout's SIGKILL is delivered to the entire group via `process.kill(-pid)`
- * so grandchildren (e.g. `pnpm install` spawned by `vibecarbon create`) are
+ * so grandchildren (e.g. `pnpm install` spawned by `carbon8 create`) are
  * also terminated. Resolves on `'exit'`, not `'close'` — `close` waits for
  * stdio FDs to drain, which an orphaned grandchild can hold open forever
  * (observed: pnpm install reparented to PID 1 kept stdout/stderr live for
@@ -234,7 +234,7 @@ export async function spawnAndCapture(
       clearTimeout(timer);
       const durationMs = Math.round(performance.now() - opts.start);
       const timings = parsePerfLines(`${stdout}\n${stderr}`);
-      logPerfBreakdown('cli', `vibecarbon ${opts.commandLabel}`, timings);
+      logPerfBreakdown('cli', `carbon8 ${opts.commandLabel}`, timings);
       const ctx = scenarioContext.getStore();
       if (ctx?.recordPerfSubsteps && timings.length > 0) {
         try {
@@ -268,7 +268,7 @@ export async function spawnAndCapture(
 }
 
 /**
- * Run vibecarbon create command. Creates project in the parent of cwd.
+ * Run carbon8 create command. Creates project in the parent of cwd.
  *
  * Passes admin credentials and -y for non-interactive execution. The admin
  * password goes to the CLI as its own argument and is printed as `<hidden>`:
@@ -291,7 +291,7 @@ export function runCreate(
 }
 
 /**
- * Run vibecarbon add with one or more features.
+ * Run carbon8 add with one or more features.
  *
  * Features are passed as space-separated arguments after `add`.
  */
@@ -301,9 +301,9 @@ export function runAddFeatures(features: string[], options: RunOptions): Promise
 }
 
 /**
- * Run vibecarbon deploy. Deploy takes only `-y`, `-mode`, `-region` and
+ * Run carbon8 deploy. Deploy takes only `-y`, `-mode`, `-region` and
  * `-full`; everything else (domain, dnsProvider, serverType, secondaryRegion)
- * lives in `.vibecarbon.json` envConfig, seeded here so `-y` never prompts.
+ * lives in `.carbon8.json` envConfig, seeded here so `-y` never prompts.
  * Build mode resolves to `local` (docker present) or `direct`, since e2e never
  * enables CI/CD. Autoscale bounds are on no deploy surface, so asking for
  * expanded bounds throws rather than silently testing the (1, 3) default.
@@ -343,7 +343,7 @@ export function runDeploy(
   }
 
   // Seed envConfig BEFORE invoking the CLI. Under -y, gatherDeploymentConfig
-  // reads these from .vibecarbon.json and never prompts.
+  // reads these from .carbon8.json and never prompts.
   seedDeployEnvConfig(options.cwd, env, {
     region: options.region,
     secondaryRegion: options.secondaryRegion,
@@ -368,7 +368,7 @@ export function runDeploy(
 
 /**
  * Write deploy-time settings into the environment's record (the project's
- * `.vibecarbon/state.json`, through the CLI's own writer) so the
+ * `.carbon8/state.json`, through the CLI's own writer) so the
  * interactive-default deploy CLI has every value it would otherwise
  * prompt for. Idempotent — merges into any existing config rather than
  * overwriting (so the redeploy-after-restore step inherits the original
@@ -395,7 +395,7 @@ export function seedDeployEnvConfig(
     [k: string]: unknown;
   };
   // Through the CLI's own writer: the environment is state, and a deploy
-  // has saved it to .vibecarbon/state.json by the time a scenario re-seeds.
+  // has saved it to .carbon8/state.json by the time a scenario re-seeds.
   writeProjectConfig<ProjectConfig>(projectDir, (config) => {
     config.environments = config.environments ?? {};
     config.environments[envName] = config.environments[envName] ?? {};
@@ -417,7 +417,7 @@ export function seedDeployEnvConfig(
 }
 
 /**
- * Run vibecarbon scale.
+ * Run carbon8 scale.
  */
 export function runScale(
   env: string,
@@ -428,14 +428,14 @@ export function runScale(
 }
 
 /**
- * Run vibecarbon update: the plan and the run as one JSON object on stdout.
+ * Run carbon8 update: the plan and the run as one JSON object on stdout.
  */
 export function runUpdate(env: string, options: RunOptions): Promise<CliResult> {
   return runCli(`update ${env} -y -json`, options);
 }
 
 /**
- * Run vibecarbon backup. E2E always wants the create action; PR 2's
+ * Run carbon8 backup. E2E always wants the create action; PR 2's
  * interactive-default backup CLI requires `-action <create|list>`
  * (or `-l`) under `-y` so the off-TTY guard can name exactly which flag
  * is missing.
@@ -445,7 +445,7 @@ export function runBackup(env: string, options: RunOptions): Promise<CliResult> 
 }
 
 /**
- * Run vibecarbon destroy — used MID-LIFECYCLE (between backup and restore)
+ * Run carbon8 destroy — used MID-LIFECYCLE (between backup and restore)
  * to validate the disaster-recovery flow: backup → destroy → restore-from-S3.
  *
  * -orphans is safe in the e2e harness because each scenario runs
@@ -455,7 +455,7 @@ export function runBackup(env: string, options: RunOptions): Promise<CliResult> 
  * an explicit opt-in for human users (PR 1S) to prevent cross-project
  * blast when a stale local file:// backend is shared. That risk doesn't
  * apply here, and without it the lifecycle's final-destroy can't clean up
- * after a deploy that failed before .vibecarbon.json was saved — leaving
+ * after a deploy that failed before .carbon8.json was saved — leaving
  * Pulumi-managed FloatingIps + Networks to leak (observed 2026-04-26
  * matrix run #2).
  *
@@ -468,7 +468,7 @@ export function runDestroy(env: string, options: RunOptions): Promise<CliResult>
 }
 
 /**
- * Run vibecarbon destroy as the LIFECYCLE'S FINAL CLEANUP STEP.
+ * Run carbon8 destroy as the LIFECYCLE'S FINAL CLEANUP STEP.
  *
  * Same as runDestroy, plus -purge so the backup S3 bucket is also deleted.
  * Production users want backups preserved across destroy/redeploy for
@@ -482,7 +482,7 @@ export function runFinalDestroy(env: string, options: RunOptions): Promise<CliRe
 }
 
 /**
- * `vibecarbon destroy` exit codes.
+ * `carbon8 destroy` exit codes.
  *
  * 1 vs 2 is load-bearing for BOTH e2e destroy sites, which is why destroy
  * splits them rather than emitting a single non-zero:
@@ -519,7 +519,7 @@ export function extractLeakReport(result: CliResult): string {
 }
 
 /**
- * Run vibecarbon restore. Restore's TTY guard insists on `-source` (or `-l`)
+ * Run carbon8 restore. Restore's TTY guard insists on `-source` (or `-l`)
  * under `-y`. The lifecycle passes the base backup name its backup step
  * reported (`base backup pushed: base_…`), so verify-restore proves THAT base
  * restores, not whatever is newest (destroy -y takes its own pre-backup).
@@ -530,7 +530,7 @@ export function runRestore(env: string, source: string, options: RunOptions): Pr
 }
 
 /**
- * Run vibecarbon failover.
+ * Run carbon8 failover.
  */
 export function runFailover(env: string, options: RunOptions): Promise<CliResult> {
   return runCli(`failover ${env} -y`, options);

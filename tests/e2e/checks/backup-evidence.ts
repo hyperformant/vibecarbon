@@ -10,7 +10,7 @@
  * segment but saves waiting up to archive_timeout (15 min). When nothing lands,
  * the archiver is read before teardown, to tell a failing push from a segment
  * the listing cannot see. Bucket, region and credentials come from the
- * project's `.vibecarbon.json` and getObjectStorageProvider, so every provider
+ * project's `.carbon8.json` and getObjectStorageProvider, so every provider
  * runs the same path.
  */
 
@@ -85,7 +85,7 @@ export interface BackupS3Target {
 }
 
 /**
- * Read `environments.<env>.backupS3` out of the project's `.vibecarbon.json`
+ * Read `environments.<env>.backupS3` out of the project's `.carbon8.json`
  * through the product's one reader (backupsTargetOf). That block is written by
  * the deploy orchestrator and is the record `restore`/`backup`/`destroy` read
  * the same way, so the check can never drift onto a different bucket, region
@@ -258,7 +258,7 @@ export function buildWalSwitchRemoteCommand(projectName: string, isCompose: bool
     return `cd /opt/${projectName} && docker compose exec -T db bash -c '${probe}'`;
   }
   return (
-    'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vibecarbon exec ' +
+    'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n carbon8 exec ' +
     `${DB_POD} -c ${DB_CONTAINER} -- bash -c '${probe}'`
   );
 }
@@ -285,8 +285,8 @@ export function buildArchiverEvidenceCommand(projectName: string, isCompose: boo
   }
   return (
     'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; ' +
-    `kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} -- ${psql}; ` +
-    `kubectl -n vibecarbon logs ${DB_POD} -c ${DB_CONTAINER} --tail=400 ${logLines}`
+    `kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} -- ${psql}; ` +
+    `kubectl -n carbon8 logs ${DB_POD} -c ${DB_CONTAINER} --tail=400 ${logLines}`
   );
 }
 
@@ -394,9 +394,9 @@ export async function runBackupEvidenceChecks(
     // That is a legitimate shape (backups can be off), and the in-container
     // probe reports the same thing from the other side.
     return [
-      skip('backup_walg_wal_archived', { skipped: 'no backupS3 in .vibecarbon/state.json' }),
+      skip('backup_walg_wal_archived', { skipped: 'no backupS3 in .carbon8/state.json' }),
       skip('backup_walg_canonical_prefix', {
-        skipped: 'no backupS3 in .vibecarbon/state.json',
+        skipped: 'no backupS3 in .carbon8/state.json',
       }),
     ];
   }

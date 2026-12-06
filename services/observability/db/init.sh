@@ -23,7 +23,7 @@ set -e
 # NOTE (operational): like every other /docker-entrypoint-initdb.d/zz-*-init.sh
 # script (metabase, n8n), this runs only on FIRST database init (empty PGDATA).
 # Adding observability to a project whose db volume already exists requires a
-# `vibecarbon reset` (or manual role creation) before Grafana/exporter can
+# `carbon8 reset` (or manual role creation) before Grafana/exporter can
 # authenticate as observability_ro.
 
 # Create role if it doesn't exist, then (idempotently) grant monitoring access.

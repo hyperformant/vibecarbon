@@ -188,7 +188,7 @@ function k8sBackend(o: Scenario) {
     deps: {
       preflight: async () => ({
         workerSpec: { count: 2, serverType: 'cx23' },
-        scaleUpList: [{ name: 'app', namespace: 'vibecarbon', replicas: 2 }],
+        scaleUpList: [{ name: 'app', namespace: 'carbon8', replicas: 2 }],
         creds: {},
       }),
       assertStandbyImage: async () => 'sha256:aa',
@@ -198,7 +198,7 @@ function k8sBackend(o: Scenario) {
       readPrimaryState: async () => primaryState(),
       scale: async (_ip: string, _k: string, _l: unknown, _r: unknown, label: string) =>
         /^scale-down old primary/.test(label) && o.oldPrimaryStops === false
-          ? { reached: false, failed: ['vibecarbon/app'] }
+          ? { reached: false, failed: ['carbon8/app'] }
           : { reached: true, failed: [] },
       psql: () => async () => '',
       confirmQuiesced: async () => ({ ok: true }),

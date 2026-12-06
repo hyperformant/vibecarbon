@@ -6,7 +6,7 @@
  * (fenceDatabaseWrites), and a WAL switch is archived; then the final base is
  * pushed and the new server restores exactly it. The fence is recorded before
  * it is applied (write-fence.js), so a killed scale leaves a record
- * `vibecarbon deploy` lifts. Any failure before the DNS flip rolls back (C19);
+ * `carbon8 deploy` lifts. Any failure before the DNS flip rolls back (C19);
  * the wal-g role is demoted only after the flip, so a rollback never re-arms
  * it. compose-ha: a replaced standby is reseeded from the primary over the
  * tunnel (rejoinComposeStandby), never restored from the bucket (split-brain).
@@ -202,7 +202,7 @@ async function unfenceComposePrimary({
     clearMarker({ environment });
   } else {
     problems.push(
-      `the database on ${ip} is still write-fenced (vibecarbon deploy lifts it); ` +
+      `the database on ${ip} is still write-fenced (carbon8 deploy lifts it); ` +
         `or run this in its db container: ${UNFENCE_SQL_HINT}`,
     );
   }
@@ -288,7 +288,7 @@ export async function rollbackComposeCutover({
       await setupCron(ip, sshKeyPath, projectName, backupConfig, { domain });
     } catch (err) {
       problems.push(
-        `the backup cron on ${ip} is not back (${errorFirstLine(err)}); run vibecarbon deploy to reinstall it`,
+        `the backup cron on ${ip} is not back (${errorFirstLine(err)}); run carbon8 deploy to reinstall it`,
       );
     }
   }

@@ -19,7 +19,7 @@ const SKIPPED = dockerTierSkip('host-reporter-ubuntu', 'Docker');
 
 const NAME = `vctest-hostrep-ubuntu-${process.pid}`;
 const LONG = 240_000;
-const STATE = '/run/vibecarbon-host/state.json';
+const STATE = '/run/carbon8-host/state.json';
 
 const { run } = dockerRunner({ timeoutMs: LONG });
 const sh = (script: string) => run('docker', ['exec', NAME, 'sh', '-c', script]);
@@ -79,7 +79,7 @@ describe.skipIf(SKIPPED)('the host reporter on Ubuntu 26.04 (compose mode)', () 
   });
 
   it('on a k3s node without its kubeconfig it fails and writes no compose state (systemd retries)', () => {
-    sh(`rm -rf /run/vibecarbon-host /var/lib/rancher/k3s/agent/kubelet.kubeconfig`);
+    sh(`rm -rf /run/carbon8-host /var/lib/rancher/k3s/agent/kubelet.kubeconfig`);
     sh('printf "#!/bin/sh\\nexit 0\\n" > /usr/local/bin/k3s && chmod 755 /usr/local/bin/k3s');
     try {
       const r = sh('sh /tmp/host-reporter.sh');

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { k8sBootScripts } from '../../_shared/k3s-boot-scripts.js';
 
 const WRITE =
-  "printf 'updates:\\n  network:\\n    when: [boot-new-instance, hotplug]\\n' > /etc/cloud/cloud.cfg.d/99-vibecarbon-network-once.cfg";
+  "printf 'updates:\\n  network:\\n    when: [boot-new-instance, hotplug]\\n' > /etc/cloud/cloud.cfg.d/99-carbon8-network-once.cfg";
 
 describe('cloud-init reads a Hetzner node network settings once', () => {
   it('on every Hetzner node role, before k3s installs, and on no other provider', async () => {

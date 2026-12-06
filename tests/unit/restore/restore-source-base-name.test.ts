@@ -1,7 +1,7 @@
 /**
  * `-source <base backup name>` restores that exact base, replaying all WAL.
  *
- * The e2e lifecycle restores the base `vibecarbon backup` reported pushed
+ * The e2e lifecycle restores the base `carbon8 backup` reported pushed
  * (`base backup pushed: base_…`). With `-source latest` the restore picked
  * whatever was newest, which after a destroy -y (now backing up by default)
  * is destroy's own pre-backup, so verify-restore proved nothing about the

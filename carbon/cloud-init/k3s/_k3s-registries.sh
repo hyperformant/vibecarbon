@@ -23,7 +23,7 @@ mirrors:
   # Never mirror docker.io here: namespace confusion. Why, and the rules for
   # this file (no shell-expandable characters): K3S_SYSTEM_IMAGE_MIRRORS in
   # src/lib/images.js.
-  "vibecarbon-system.invalid":
+  "carbon8-system.invalid":
     endpoint:
       - "https://ghcr.io"
     rewrite:

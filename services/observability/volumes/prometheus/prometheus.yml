@@ -1,4 +1,4 @@
-# Prometheus Configuration for Vibecarbon
+# Prometheus Configuration for Carbon8
 # Scrapes metrics from all stack components
 
 global:

@@ -1,5 +1,5 @@
 /**
- * The operator's kubeconfig: one per cluster, `<project>/.vibecarbon/kubeconfig-<stack>`.
+ * The operator's kubeconfig: one per cluster, `<project>/.carbon8/kubeconfig-<stack>`.
  *
  * Only the deploy writes it (fetchKubeconfig through installOperatorKubeconfig,
  * and upgradeKubeconfig on resume), always atomically; readers resolve it with
@@ -94,7 +94,7 @@ export function operatorKubeconfigText(k3sYaml, masterIp) {
  * @returns {string}
  */
 export function localKubeconfigPath(projectDir, stack) {
-  return join(projectDir, '.vibecarbon', `kubeconfig-${stack}`);
+  return join(projectDir, '.carbon8', `kubeconfig-${stack}`);
 }
 
 /**

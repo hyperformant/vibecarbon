@@ -1,4 +1,4 @@
-# Vibecarbon Design Guide
+# Carbon8 Design Guide
 
 Business vision and brand design guidelines.
 
@@ -6,11 +6,11 @@ Business vision and brand design guidelines.
 
 ## Brand Identity & Positioning
 
-- **Project Name:** Vibecarbon
+- **Project Name:** Carbon8
 - **Primary Tagline:** "Professional Grade Vibecoding"
 - **Subhead:** "Full-stack, Security hardened, Auto-everything Apps in less than 5 minutes."
 - **Vision:** Sovereign, agnostic, grounded, agentic software architectures and tooling for developers and vibecoders: own it, move freely, stand on something real, build with agents.
-- **Mission:** Eliminate the tradeoff between easy-to-start managed platforms and the control/cost-savings of self-hosting. Vibecarbon allows developers to own their infrastructure without needing a DevOps team or deep technical expertise.
+- **Mission:** Eliminate the tradeoff between easy-to-start managed platforms and the control/cost-savings of self-hosting. Carbon8 allows developers to own their infrastructure without needing a DevOps team or deep technical expertise.
 - **Values**
     - Self-contained, Cloud agnostic, Portable
     - Fully automated: CICD, Scaling, Failover, Backups
@@ -57,11 +57,11 @@ Business vision and brand design guidelines.
 
 ```bash
 # Create a new project
-npx vibecarbon@latest create [app-name]
+npx carbon8@latest create [app-name]
 
 # Run locally
 npm run dev:start
 
 # Deploy to production
-vibecarbon deploy
+carbon8 deploy
 ```

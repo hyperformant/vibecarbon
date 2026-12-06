@@ -84,7 +84,7 @@ export function judgeServerVersions(ip, output, { sshKeyPath, warn = progressLog
 
 /**
  * The same check for a server with no database step ahead of it: the new server
- * `vibecarbon scale` builds. One command on the SSH connection the boot wait
+ * `carbon8 scale` builds. One command on the SSH connection the boot wait
  * already opened. A failed read warns, for the same reason an unreadable version
  * does.
  *

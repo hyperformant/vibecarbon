@@ -65,7 +65,7 @@ describe('sweep listScopedResources — pagination', () => {
     // explicit per_page — never the API's silent 25 default.
     expect(urls).toHaveLength(4);
     expect(urls.every((u) => u.includes('per_page=50'))).toBe(true);
-    expect(urls.filter((u) => u.includes('label_selector=managed-by=vibecarbon'))).toHaveLength(2);
+    expect(urls.filter((u) => u.includes('label_selector=managed-by=carbon8'))).toHaveLength(2);
   });
 
   it('reports incomplete when a page fails, so an empty result cannot certify clean', async () => {

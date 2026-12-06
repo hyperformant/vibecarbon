@@ -16,15 +16,15 @@ describe('resolveBuildMode (post-PR-5: collapsed flag soup)', () => {
     mkdirSync(join(cwdWithWorkflow, '.github', 'workflows'), { recursive: true });
     mkdirSync(cwdWithoutWorkflow, { recursive: true });
     writeFileSync(
-      join(cwdWithWorkflow, '.github', 'workflows', 'vibecarbon-build.yml'),
+      join(cwdWithWorkflow, '.github', 'workflows', 'carbon8-build.yml'),
       'name: build\n',
     );
-    // ciAvailable() reads .vibecarbon.json{cicdEnabled} as authoritative.
-    // NOTE the leading dot: these fixtures wrote `vibecarbon.json` until
+    // ciAvailable() reads .carbon8.json{cicdEnabled} as authoritative.
+    // NOTE the leading dot: these fixtures wrote `carbon8.json` until
     // 2026-08-13 and passed, because the implementation read the same wrong
     // name. The test agreed with the code instead of with the file `create`
     // actually writes, so neither noticed.
-    writeFileSync(join(cwdWithWorkflow, '.vibecarbon.json'), JSON.stringify({ cicdEnabled: true }));
+    writeFileSync(join(cwdWithWorkflow, '.carbon8.json'), JSON.stringify({ cicdEnabled: true }));
   });
 
   describe('k8s mode is always local-first', () => {
@@ -33,7 +33,7 @@ describe('resolveBuildMode (post-PR-5: collapsed flag soup)', () => {
       // both k8s tiers: the deploy passes the recorded deployMode.
       // The k3s pivot (2026-04-25) made k8s local-first by default.
       // PR 5 removed the --gitops flag that used to opt into the push path —
-      // GitOps now layers on top via `vibecarbon configure cicd <env>`.
+      // GitOps now layers on top via `carbon8 configure cicd <env>`.
       expect(resolveBuildMode({}, cwdWithWorkflow, 'kubernetes')).toBe('local');
       expect(resolveBuildMode({}, cwdWithoutWorkflow, 'kubernetes')).toBe('local');
     });
@@ -99,20 +99,20 @@ describe('ciAvailable', () => {
     expect(ciAvailable(ghost)).toBe(false);
   });
 
-  it('returns true when .vibecarbon.json has cicdEnabled=true (no gh roundtrip)', () => {
-    // This is the happy path after `vibecarbon configure` → CI/CD: the flag
+  it('returns true when .carbon8.json has cicdEnabled=true (no gh roundtrip)', () => {
+    // This is the happy path after `carbon8 configure` → CI/CD: the flag
     // is authoritative, so we don't even touch gh repo view.
-    writeFileSync(join(tmpDir, '.vibecarbon.json'), JSON.stringify({ cicdEnabled: true }));
+    writeFileSync(join(tmpDir, '.carbon8.json'), JSON.stringify({ cicdEnabled: true }));
     expect(ciAvailable(tmpDir)).toBe(true);
   });
 
-  it('ignores malformed .vibecarbon.json and falls through to workflow-file check', () => {
-    writeFileSync(join(tmpDir, '.vibecarbon.json'), '{ not valid json ');
+  it('ignores malformed .carbon8.json and falls through to workflow-file check', () => {
+    writeFileSync(join(tmpDir, '.carbon8.json'), '{ not valid json ');
     expect(ciAvailable(tmpDir)).toBe(false);
   });
 
-  it('returns false when .vibecarbon.json has cicdEnabled=false and no workflow file', () => {
-    writeFileSync(join(tmpDir, '.vibecarbon.json'), JSON.stringify({ cicdEnabled: false }));
+  it('returns false when .carbon8.json has cicdEnabled=false and no workflow file', () => {
+    writeFileSync(join(tmpDir, '.carbon8.json'), JSON.stringify({ cicdEnabled: false }));
     expect(ciAvailable(tmpDir)).toBe(false);
   });
 });

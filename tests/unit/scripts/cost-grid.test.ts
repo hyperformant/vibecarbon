@@ -479,7 +479,7 @@ describe('billed lines', () => {
     );
   });
 
-  it('every Scaleway volume vibecarbon creates takes the default 5,000 IOPS, the class the grid prices', () => {
+  it('every Scaleway volume carbon8 creates takes the default 5,000 IOPS, the class the grid prices', () => {
     // Volume Low Latency 5K is the SKU of an SBS volume at 5,000 IOPS, the
     // default for both: a root `sbs_volume` that names no IOPS, and a CSI
     // volume from a StorageClass with no parameters. Asking for 15,000
@@ -500,7 +500,7 @@ describe('billed lines', () => {
     // The StorageClass the k3s master applies: the heredoc kubectl reads.
     const init = loadCloudInit('scaleway-master-init.sh');
     const storageClass = init.match(/<< SCEOF\n([\s\S]*?)\nSCEOF/)?.[1] ?? '';
-    expect(storageClass).toMatch(/name: scaleway-block-vibecarbon/);
+    expect(storageClass).toMatch(/name: scaleway-block-carbon8/);
     expect(storageClass).toMatch(/provisioner: csi\.scaleway\.com/);
     expect(storageClass).not.toMatch(/parameters|iops/i);
   });

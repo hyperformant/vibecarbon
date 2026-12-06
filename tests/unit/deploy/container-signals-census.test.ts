@@ -50,7 +50,7 @@ describe('container signals: every k3s node lifts the unconfined restriction bef
     // A reboot re-reads /usr/lib/sysctl.d/10-apparmor.conf (=1); a later-sorting
     // /etc/sysctl.d file wins, so the node keeps working after a kernel update.
     expect(SNIPPET).toContain(
-      "printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\\n' > /etc/sysctl.d/99-vibecarbon-container-signals.conf",
+      "printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\\n' > /etc/sysctl.d/99-carbon8-container-signals.conf",
     );
     expect(SNIPPET).toContain(SYSCTL_WRITE);
     // No `|| true`: a key that exists but cannot be set fails the boot loudly

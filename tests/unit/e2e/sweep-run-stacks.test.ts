@@ -330,11 +330,11 @@ describe('sweepRunStacks', () => {
 });
 
 // A project's state file has a copy in the same bucket
-// (vibecarbon/<project>/state.json, src/lib/state-copy.js). A clean final
+// (carbon8/<project>/state.json, src/lib/state-copy.js). A clean final
 // destroy deletes it; a run that died before then leaves it.
 describe('the state copy goes with the project last stack', () => {
-  const COPY = 'vibecarbon/p/state.json';
-  const LIVE_COPY = 'vibecarbon/live/state.json';
+  const COPY = 'carbon8/p/state.json';
+  const LIVE_COPY = 'carbon8/live/state.json';
   const ownsBoth = (p: string) => p === 'p' || p === 'live';
 
   it("a stale project's copy is removed with its stacks, and a live project's is left", async () => {
@@ -362,15 +362,15 @@ describe('the state copy goes with the project last stack', () => {
   });
 
   it("another project's copy is never touched", async () => {
-    const f = fake({ [STACK]: stackFile([]), 'vibecarbon/other/state.json': { rev: 1 } });
+    const f = fake({ [STACK]: stackFile([]), 'carbon8/other/state.json': { rev: 1 } });
     await sweepRunStacks('[t]', owns, f.store, allGone);
-    expect(f.removed).not.toContain('vibecarbon/other/state.json');
+    expect(f.removed).not.toContain('carbon8/other/state.json');
   });
 
   it("a sweep of one project lists only that project's copy", async () => {
     const f = fake({ [STACK]: stackFile([]), [COPY]: { rev: 1 } });
     await sweepRunStacks('[t]', owns, f.store, allGone, '.pulumi/stacks/p/');
-    expect(f.calls).toContain('list vibecarbon/p/');
+    expect(f.calls).toContain('list carbon8/p/');
     expect(f.removed).toContain(COPY);
   });
 

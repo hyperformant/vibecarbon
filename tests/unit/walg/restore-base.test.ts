@@ -267,10 +267,10 @@ describe('resolveS3Config reads the backups bucket through its one resolver', ()
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** Write `.vibecarbon.json` with one environment, and resolve it. */
+  /** Write `.carbon8.json` with one environment, and resolve it. */
   async function resolve(prod: Record<string, unknown>, isCompose: boolean) {
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'myapp', environments: { prod } }),
     );
     return resolveS3Config({
@@ -345,7 +345,7 @@ describe('resolveS3Config reads the backups bucket through its one resolver', ()
         true,
       ),
     ).rejects.toThrow(
-      "prod's backups bucket myapp-abc123-backups is on record in xyz9, a region with no known object-storage endpoint, and no endpoint, so the CLI cannot tell which host holds it. Deploy prod again to record it, or add its endpoint to the prod entry in .vibecarbon/state.json.",
+      "prod's backups bucket myapp-abc123-backups is on record in xyz9, a region with no known object-storage endpoint, and no endpoint, so the CLI cannot tell which host holds it. Deploy prod again to record it, or add its endpoint to the prod entry in .carbon8/state.json.",
     );
   });
 

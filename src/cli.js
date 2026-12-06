@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 
 /**
- * Vibecarbon CLI
+ * Carbon8 CLI
  *
- * A unified CLI for creating and managing Vibecarbon applications.
+ * A unified CLI for creating and managing Carbon8 applications.
  *
  * Usage:
- *   vibecarbon create [app-name]      # Create new project
- *   vibecarbon deploy                 # Deploy to cloud
- *   vibecarbon destroy                # Tear down environment
- *   vibecarbon -h                     # Show help
+ *   carbon8 create [app-name]      # Create new project
+ *   carbon8 deploy                 # Deploy to cloud
+ *   carbon8 destroy                # Tear down environment
+ *   carbon8 -h                     # Show help
  */
 
 import { existsSync, realpathSync } from 'node:fs';
@@ -50,14 +50,14 @@ delete process.env.DISPLAY;
 
 /**
  * Guard against unsupported platforms. Native Windows is not supported —
- * users should run vibecarbon inside WSL2, which provides a full Linux
+ * users should run carbon8 inside WSL2, which provides a full Linux
  * environment including Docker, SSH, and rsync.
  *
  * @param {NodeJS.Platform} platform - Defaults to process.platform; injectable for testing
  */
 export function checkPlatform(platform = process.platform) {
   if (platform === 'win32') {
-    console.error('Windows native is not supported. Please run vibecarbon inside WSL2.');
+    console.error('Windows native is not supported. Please run carbon8 inside WSL2.');
     console.error(
       `See: ${link('https://learn.microsoft.com/en-us/windows/wsl/install', undefined, { stream: process.stderr })}`,
     );
@@ -66,7 +66,7 @@ export function checkPlatform(platform = process.platform) {
 }
 
 /**
- * A malformed VIBECARBON_DB_IMAGE stops the CLI before any command runs, with
+ * A malformed CARBON8_DB_IMAGE stops the CLI before any command runs, with
  * one line saying what is wrong and how to fix it, instead of a throw from
  * deep inside create/upgrade/deploy. A good one routes the resolver's
  * "using dev db image" warning through the clack logger. All of it goes to
@@ -83,14 +83,14 @@ export function checkDbImageOverride(env = process.env) {
   const problem = dbImageOverrideProblem(env);
   if (!problem) return;
   p.log.error(problem, toStderr);
-  p.log.info('fix the ref, or unset VIBECARBON_DB_IMAGE to use the release db image', toStderr);
+  p.log.info('fix the ref, or unset CARBON8_DB_IMAGE to use the release db image', toStderr);
   process.exit(1);
 }
 
 /**
  * Whether a command's own flags ask for its help or version (`-h` / `-v`).
  * Only the command's flags count: everything after `--` belongs to whatever
- * the command passes it to (`vibecarbon shell -- psql -v ON_ERROR_STOP=1`).
+ * the command passes it to (`carbon8 shell -- psql -v ON_ERROR_STOP=1`).
  *
  * @param {string[]} args - the command's arguments (after the command name)
  * @returns {boolean}
@@ -118,7 +118,7 @@ export function checkNodeVersion(
   const cur = parseVersion(current);
   if (!cur) return;
   if (compareVersions(cur, floor) < 0) {
-    console.error(`vibecarbon requires Node.js ${floor} or newer; you are running ${current}.`);
+    console.error(`carbon8 requires Node.js ${floor} or newer; you are running ${current}.`);
     console.error(
       `Upgrade Node (e.g. \`nvm install 24 && nvm use 24\`) or see ${link('https://nodejs.org', undefined, { stream: process.stderr })}.`,
     );
@@ -157,15 +157,15 @@ export const KNOWN_COMMANDS = [
 ];
 
 const GLOBAL_EXAMPLES = [
-  { description: 'Not sure what to do next?', commands: ['vibecarbon ?'] },
-  { description: 'Create a new project', commands: ['vibecarbon create my-app', 'cd my-app'] },
-  { description: 'Local development', commands: ['vibecarbon up'] },
-  { description: 'Add features', commands: ['vibecarbon add observability'] },
-  { description: 'Wire up external services', commands: ['vibecarbon configure'] },
-  { description: 'Deploy to production', commands: ['vibecarbon deploy prod'] },
+  { description: 'Not sure what to do next?', commands: ['carbon8 ?'] },
+  { description: 'Create a new project', commands: ['carbon8 create my-app', 'cd my-app'] },
+  { description: 'Local development', commands: ['carbon8 up'] },
+  { description: 'Add features', commands: ['carbon8 add observability'] },
+  { description: 'Wire up external services', commands: ['carbon8 configure'] },
+  { description: 'Deploy to production', commands: ['carbon8 deploy prod'] },
   {
     description: 'Backup and restore',
-    commands: ['vibecarbon backup prod -l', 'vibecarbon restore prod'],
+    commands: ['carbon8 backup prod -l', 'carbon8 restore prod'],
   },
 ];
 
@@ -175,10 +175,10 @@ async function showHelp() {
     summary: spec.summary,
   }));
   console.log(`
-${c.bold('Vibecarbon CLI')} ${c.dim(`v${VERSION}`)}
+${c.bold('Carbon8 CLI')} ${c.dim(`v${VERSION}`)}
 
 ${c.bold('USAGE')}
-  ${c.info('vibecarbon')} <command> [flags]
+  ${c.info('carbon8')} <command> [flags]
 
 ${renderCommandList(rows)}
 
@@ -186,13 +186,13 @@ ${c.bold('GLOBAL FLAGS')}
   ${c.dim('-h')}    Show help for a command
   ${c.dim('-v')}    Show version number
 
-  ${c.dim('Vibecarbon uses single-dash flags only; --version is the one exception.')}
+  ${c.dim('Carbon8 uses single-dash flags only; --version is the one exception.')}
   ${c.dim('Run any command with -h to see its specific flags.')}
 
 ${c.bold('EXAMPLES')}
 ${formatExamples(GLOBAL_EXAMPLES).join('\n')}
 ${c.bold('DOCUMENTATION')}
-  ${link('https://github.com/hyperformant/vibecarbon')}
+  ${link('https://github.com/hyperformant/carbon8')}
 `);
 }
 
@@ -204,7 +204,7 @@ async function askWhichStateCopy(question) {
 }
 
 function showVersion() {
-  console.log(`vibecarbon v${VERSION}`);
+  console.log(`carbon8 v${VERSION}`);
 }
 
 async function main() {
@@ -247,13 +247,13 @@ async function main() {
     process.exit(0);
   }
 
-  // After help/version: a bad VIBECARBON_DB_IMAGE must never hide them, at
-  // the top level or for one command (`vibecarbon up -h`).
+  // After help/version: a bad CARBON8_DB_IMAGE must never hide them, at
+  // the top level or for one command (`carbon8 up -h`).
   const subcommandArgs = args.slice(1);
   if (!asksHelpOrVersion(subcommandArgs)) checkDbImageOverride();
 
   // Route to subcommands. Every command's total wall-clock is logged as
-  // `[perf] cli.<command>.total <ms>ms` when VIBECARBON_PERF=1 is set — the
+  // `[perf] cli.<command>.total <ms>ms` when CARBON8_PERF=1 is set: the
   // e2e runner forces it on so we always have total + sub-step
   // breakdowns per CLI invocation.
 
@@ -293,7 +293,7 @@ async function main() {
 
   // Anonymous usage event + async update-check refresh. Both are
   // fire-and-forget, throw-proof, and disabled in CI — see
-  // src/lib/telemetry/ and https://vibecarbon.com/docs/telemetry
+  // src/lib/telemetry/ and https://carbon8.dev/docs/telemetry
   if (command !== 'telemetry') recordCommandStart(command);
   refreshUpdateCache();
 
@@ -442,10 +442,10 @@ async function main() {
         // arrives here as that file name, which reads as a baffling error.
         if (command.length === 1 && existsSync(join(process.cwd(), command))) {
           console.log(
-            "Your shell may have expanded ? to a file name. Quote it (vibecarbon '?') or run vibecarbon next instead",
+            "Your shell may have expanded ? to a file name. Quote it (carbon8 '?') or run carbon8 next instead",
           );
         }
-        console.log(`\nRun ${c.info('vibecarbon -h')} for usage information.`);
+        console.log(`\nRun ${c.info('carbon8 -h')} for usage information.`);
         process.exit(1);
       }
     }
@@ -473,7 +473,7 @@ async function main() {
     await settlePendingTelemetry();
     commandTimer.end();
     // After the total, so it never counts toward it: read back the first-boot
-    // timing of any node this command provisioned (VIBECARBON_PERF only, one
+    // timing of any node this command provisioned (CARBON8_PERF only, one
     // bounded budget, never throws; a no-op when nothing was queued).
     if (perfEnabled()) {
       const { flushBootTiming } = await import('./lib/deploy/boot-timing.js');
@@ -483,7 +483,7 @@ async function main() {
 }
 
 // Only run when executed directly (not when imported by tests).
-// realpathSync resolves symlinks on both sides so `vibecarbon` works
+// realpathSync resolves symlinks on both sides so `carbon8` works
 // even though process.argv[1] points to the bin symlink, not cli.js itself.
 const isEntryPoint = (() => {
   try {

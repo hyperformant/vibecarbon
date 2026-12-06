@@ -148,7 +148,7 @@ export function logStepComplete(
 }
 
 /**
- * Parse [perf] lines emitted by VIBECARBON_PERF=1 out of a CLI run's
+ * Parse [perf] lines emitted by CARBON8_PERF=1 out of a CLI run's
  * combined stdout+stderr. Each line has the form:
  *
  *   [perf] <name> <ms>ms [<note>]
@@ -497,7 +497,7 @@ export const PERF_TABLE_ROWS: PerfRow[] = [
 /**
  * Steps that verify but do not measure: excluded from every duration sum
  * so the published grid and the scenario totals describe only what a
- * customer would wait on. verify-status polls `vibecarbon status`.
+ * customer would wait on. verify-status polls `carbon8 status`.
  */
 export const NON_PERF_STEPS: ReadonlySet<string> = new Set(['verify-status', 'update']);
 

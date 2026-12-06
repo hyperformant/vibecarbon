@@ -10,7 +10,7 @@ const LINEAGE = '7699032860122738725';
  * The archive-recovery settings a restore writes into the fetched cluster's
  * postgresql.auto.conf. One builder for both tiers: compose embeds the
  * rendered text in its restore script, k8s receives the same text through
- * RESTORE_RECOVERY_CONF on vibecarbon-infra-secrets (M2: they had drifted
+ * RESTORE_RECOVERY_CONF on carbon8-infra-secrets (M2: they had drifted
  * before, as two hand-written copies).
  */
 describe('buildRecoveryConfig', () => {

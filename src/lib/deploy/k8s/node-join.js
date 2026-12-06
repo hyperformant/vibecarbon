@@ -243,18 +243,18 @@ export function nodesNeverJoinedNextStep({ providerName, env }) {
       lines.push(
         `look at the server that never registered in the ${providerName} console. If it never came up, ` +
           'delete it there and deploy from scratch, which builds a new one in its place:',
-        `  vibecarbon deploy ${env} -full`,
+        `  carbon8 deploy ${env} -full`,
       );
     }
     if (registered.length > 0) {
       lines.push(
         'a node that registered and stopped answering is a server that still exists, and no deploy replaces it. ' +
           `Restart it in the ${providerName} console if it is stopped or hung, then deploy again:`,
-        `  vibecarbon deploy ${env}`,
+        `  carbon8 deploy ${env}`,
         'to replace it instead, delete the server in the console and its node from the cluster ' +
-          '(from `vibecarbon shell`), then deploy from scratch:',
+          '(from `carbon8 shell`), then deploy from scratch:',
         `  kubectl delete node ${registered.join(' ')}`,
-        `  vibecarbon deploy ${env} -full`,
+        `  carbon8 deploy ${env} -full`,
       );
     }
     return lines.join('\n');

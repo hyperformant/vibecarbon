@@ -57,15 +57,15 @@ describe('sanitizeText', () => {
 });
 
 describe('sanitizeError', () => {
-  const opts = { homeDir: '/home/alice', packageRoot: '/home/alice/.nvm/lib/vibecarbon' };
+  const opts = { homeDir: '/home/alice', packageRoot: '/home/alice/.nvm/lib/carbon8' };
 
   const makeError = () => {
     const err = new Error('boom at /home/alice/proj with 10.0.0.5');
     err.name = 'DeployError';
     err.stack = [
       'DeployError: boom at /home/alice/proj with 10.0.0.5',
-      '    at deployK8s (/home/alice/.nvm/lib/vibecarbon/src/deploy.js:120:5)',
-      '    at retry (/home/alice/.nvm/lib/vibecarbon/src/lib/retry.js:10:3)',
+      '    at deployK8s (/home/alice/.nvm/lib/carbon8/src/deploy.js:120:5)',
+      '    at retry (/home/alice/.nvm/lib/carbon8/src/lib/retry.js:10:3)',
       '    at userland (/home/alice/proj/node_modules/other/index.js:1:1)',
       '    at processTicksAndRejections (node:internal/process/task_queues:95:5)',
     ].join('\n');
@@ -86,7 +86,7 @@ describe('sanitizeError', () => {
     err.message = 'x'.repeat(600);
     err.stack = `DeployError: x\n${Array.from(
       { length: 30 },
-      (_, i) => `    at f${i} (/home/alice/.nvm/lib/vibecarbon/src/f.js:${i}:1)`,
+      (_, i) => `    at f${i} (/home/alice/.nvm/lib/carbon8/src/f.js:${i}:1)`,
     ).join('\n')}`;
     const out = sanitizeError(err, opts);
     expect(out.message.length).toBe(500);
@@ -118,14 +118,14 @@ describe('sanitizeError', () => {
   it('keeps in-package frames when packageRoot itself lives under node_modules (npm/pnpm installs)', () => {
     const npmOpts = {
       homeDir: '/home/alice',
-      packageRoot: '/home/alice/project/node_modules/vibecarbon',
+      packageRoot: '/home/alice/project/node_modules/carbon8',
     };
     const err = new Error('boom');
     err.name = 'DeployError';
     err.stack = [
       'DeployError: boom',
-      '    at run (/home/alice/project/node_modules/vibecarbon/src/cli.js:10:2)',
-      '    at dep (/home/alice/project/node_modules/vibecarbon/node_modules/dep/index.js:5:1)',
+      '    at run (/home/alice/project/node_modules/carbon8/src/cli.js:10:2)',
+      '    at dep (/home/alice/project/node_modules/carbon8/node_modules/dep/index.js:5:1)',
     ].join('\n');
     const out = sanitizeError(err, npmOpts);
     expect(out.stack).toBe('at run (src/cli.js:10:2)');

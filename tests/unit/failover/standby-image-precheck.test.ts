@@ -38,7 +38,7 @@ describe('assertStandbyHasAppImage', () => {
       (e) => e,
     );
     expect(err.message).toBe(
-      'standby registry lacks the app image 10.0.1.1:5000/quorum:t1; redeploy (vibecarbon deploy) while the primary is up',
+      'standby registry lacks the app image 10.0.1.1:5000/quorum:t1; redeploy (carbon8 deploy) while the primary is up',
     );
     expect(err.standbyImage).toEqual({ state: 'missing', ref: '10.0.1.1:5000/quorum:t1' });
   });
@@ -146,7 +146,7 @@ describe('buildStandbyImageCheckScript (executed against stub kubectl and curl)'
 const SYSID = '7412345678901234567';
 const MISSING = Object.assign(
   new Error(
-    'standby registry lacks the app image 10.0.1.9:5000/quorum:t1; redeploy (vibecarbon deploy) while the primary is up',
+    'standby registry lacks the app image 10.0.1.9:5000/quorum:t1; redeploy (carbon8 deploy) while the primary is up',
   ),
   { standbyImage: { state: 'missing', ref: '10.0.1.9:5000/quorum:t1' } },
 );
@@ -209,7 +209,7 @@ async function runFailover({
       order.push('preflight');
       return {
         workerSpec: { count: 2, serverType: 'cx23' },
-        scaleUpList: [{ name: 'app', namespace: 'vibecarbon', replicas: 2 }],
+        scaleUpList: [{ name: 'app', namespace: 'carbon8', replicas: 2 }],
         standbyStack: 'e4-standby',
         creds: { apiToken: 't' },
       };
@@ -334,7 +334,7 @@ describe('failoverHA: the live standby image check', () => {
     expect(touched(order)).toEqual([]);
     // The command ends the message on its own line, so it copies cleanly.
     expect(errors.join('\n')).toMatch(
-      /^Failover refused: .*10\.0\.1\.9:5000\/quorum:t1.*run this to copy it, then fail over:\n {2}vibecarbon deploy e4$/,
+      /^Failover refused: .*10\.0\.1\.9:5000\/quorum:t1.*run this to copy it, then fail over:\n {2}carbon8 deploy e4$/,
     );
   });
 
@@ -348,7 +348,7 @@ describe('failoverHA: the live standby image check', () => {
         'ssh/kubectl access to the standby master, then fail over again.',
     );
     // A deploy does not fix an unreachable standby master.
-    expect(errors.join('\n')).not.toMatch(/vibecarbon deploy/);
+    expect(errors.join('\n')).not.toMatch(/carbon8 deploy/);
   });
 
   it('unplanned without -force-unproven, image missing: exits 1 naming the flag, not a deploy', async () => {
@@ -358,7 +358,7 @@ describe('failoverHA: the live standby image check', () => {
     expect(errors.join('\n')).toMatch(
       /primary is unreachable, so no deploy can copy it there now.*-force-unproven/,
     );
-    expect(errors.join('\n')).not.toMatch(/run vibecarbon deploy/);
+    expect(errors.join('\n')).not.toMatch(/run carbon8 deploy/);
   });
 
   it('unplanned without -force-unproven, registry unreadable: names the cause and the flag', async () => {
@@ -369,7 +369,7 @@ describe('failoverHA: the live standby image check', () => {
     expect(msg).toMatch(/^Failover refused: could not read the standby app image \(ssh: connect/);
     expect(msg).toMatch(/Fix ssh\/kubectl access to the standby master.*-force-unproven/);
     expect(msg).not.toMatch(/no deploy can copy it/);
-    expect(msg).not.toMatch(/vibecarbon deploy/);
+    expect(msg).not.toMatch(/carbon8 deploy/);
   });
 
   it('unplanned with -force-unproven: promotes, warning once with the command on its own line', async () => {
@@ -382,7 +382,7 @@ describe('failoverHA: the live standby image check', () => {
     expect(order).toContain('promote');
     const imageWarns = warns.filter((w) => /app image/.test(w));
     expect(imageWarns).toHaveLength(1);
-    expect(imageWarns[0].split('\n')).toContain('  vibecarbon deploy e4');
+    expect(imageWarns[0].split('\n')).toContain('  carbon8 deploy e4');
     expect(imageWarns[0]).toMatch(/the promoted standby has no app image; it serves nothing until/);
   });
 
@@ -435,7 +435,7 @@ describe('failoverHA: the live standby image check', () => {
     expect(imageWarns).toHaveLength(1);
     expect(imageWarns[0].split('\n')).toEqual([
       'the promoted standby may have no app image; if it has none it serves nothing until',
-      '  vibecarbon deploy e4',
+      '  carbon8 deploy e4',
       'builds it there',
     ]);
   });

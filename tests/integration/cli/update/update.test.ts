@@ -1,10 +1,10 @@
 /**
- * vibecarbon update: help, registry placement. Never reaches a server.
+ * carbon8 update: help, registry placement. Never reaches a server.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { assertSuccess, destroyRealProject, realProject, runCli } from '../../_harness/index.js';
 
-describe('vibecarbon update', () => {
+describe('carbon8 update', () => {
   let project: string;
   beforeEach(() => {
     project = realProject({ deployMode: 'compose', envs: ['prod'], withDeployedState: true });
@@ -16,7 +16,7 @@ describe('vibecarbon update', () => {
   it('upgrade help points back at update', () => {
     const r = runCli('upgrade', ['-h'], { cwd: project });
     assertSuccess(r);
-    expect(r.stdout).toContain('Looking for vibecarbon update?');
+    expect(r.stdout).toContain('Looking for carbon8 update?');
   });
 
   it('lists update [env] after scale [env] in the deploy commands', () => {

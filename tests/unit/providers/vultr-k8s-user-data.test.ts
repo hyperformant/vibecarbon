@@ -221,9 +221,9 @@ describe('VultrProvider k8s user-data statics', () => {
     const db = await VultrProvider.getK8sDbUserData(agentVars);
     expect(db).toContain('--node-label="dedicated=db"');
     expect(db).toContain('--node-taint="dedicated=db:NoSchedule"');
-    expect(db).not.toContain('vibecarbon-host-reporter.path');
+    expect(db).not.toContain('carbon8-host-reporter.path');
     const worker = await VultrProvider.getK8sWorkerUserData(agentVars);
-    expect(worker).toContain('vibecarbon-host-reporter.path');
+    expect(worker).toContain('carbon8-host-reporter.path');
     expect(worker).not.toContain('--node-label="dedicated=db"');
   });
 

@@ -30,7 +30,7 @@ function reconcile({
   status,
 }: {
   deferred: string[];
-  /** The node's wal-g role file (.vibecarbon-role/walg-role); none when unset. */
+  /** The node's wal-g role file (.carbon8-role/walg-role); none when unset. */
   role?: string;
   isFast?: boolean;
   status?: string;
@@ -49,8 +49,8 @@ function reconcile({
     writeFileSync(join(dir, '.vc-addons', 'status'), status);
   }
   if (role) {
-    mkdirSync(join(dir, '.vibecarbon-role'));
-    writeFileSync(join(dir, '.vibecarbon-role', 'walg-role'), role);
+    mkdirSync(join(dir, '.carbon8-role'));
+    writeFileSync(join(dir, '.carbon8-role', 'walg-role'), role);
   }
   writeFileSync(
     join(dir, 'docker'),

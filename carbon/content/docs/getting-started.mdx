@@ -12,15 +12,15 @@ order: 1
 ## 1. Install the CLI
 
 ```bash
-npm install -g vibecarbon
+npm install -g carbon8
 ```
 
-Installing globally puts the `vibecarbon` command on your PATH, so every command below runs natively. No `npx` prefix needed.
+Installing globally puts the `carbon8` command on your PATH, so every command below runs natively. No `npx` prefix needed.
 
 ## 2. Create Your Project
 
 ```bash
-vibecarbon create my-app
+carbon8 create my-app
 ```
 
 This scaffolds a complete full-stack application. You'll be prompted for an admin email and password. These become your first sign-in credentials.
@@ -36,14 +36,14 @@ Behind the scenes, `create` generates secure secrets, copies the template, insta
 | Admin | Super admin panel, user/org management, impersonation, notifications, jobs, contact, newsletter |
 | Content | MDX blog, changelog, docs (with search), legal pages (privacy, terms) |
 | Engagement | Contact form, newsletter (double opt-in), analytics (Plausible) |
-| Languages | Internationalized throughout. English ships; add more with `vibecarbon configure globalization` |
+| Languages | Internationalized throughout. English ships; add more with `carbon8 configure globalization` |
 | Infrastructure | File uploads, background jobs (pg_cron), onboarding wizard, rate limiting |
 
 ## 3. Start Developing
 
 ```bash
 cd my-app
-vibecarbon up
+carbon8 up
 ```
 
 This single command boots your entire development environment:
@@ -52,7 +52,7 @@ This single command boots your entire development environment:
 2. **Runs database migrations**: creates tables, security policies, and your admin user
 3. **Launches dev servers**: Hono API on port 3000 and Vite on port 5173 with hot reloading
 
-Local services don't start by themselves after a reboot (so a deleted or moved project can't crash-loop in the background). Run `vibecarbon up` again when you come back.
+Local services don't start by themselves after a reboot (so a deleted or moved project can't crash-loop in the background). Run `carbon8 up` again when you come back.
 
 Open [http://app.localhost](http://app.localhost) and sign in with the credentials you chose during creation. You'll be guided through onboarding to set up your profile, create an organization, and choose a plan.
 
@@ -74,7 +74,7 @@ Before deploying, configure `DOMAIN` in `.env.local` to match your production do
 
 ## 4. Deploy to Production
 
-Vibecarbon deploys in the mode that fits what you are building. You pay your cloud provider directly for the servers.
+Carbon8 deploys in the mode that fits what you are building. You pay your cloud provider directly for the servers.
 
 | Goal | Tagline | What it is for | Deploy mode |
 |------|---------|-----------------|--------------|
@@ -87,7 +87,7 @@ Each environment picks its mode at first deploy, and the same app deploys in any
 Run `deploy` from inside this project's directory:
 
 ```bash
-vibecarbon deploy
+carbon8 deploy
 ```
 
 The bare `deploy` command opens a guided prompt that walks you through environment selection, mode (`compose`, `k8s`, or `k8s-ha`), region, and other settings. Behind the scenes it builds your app, pushes container images, and applies your infrastructure configuration. Traefik handles SSL certificates automatically via Let's Encrypt.

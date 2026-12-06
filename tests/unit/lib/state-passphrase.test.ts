@@ -20,7 +20,7 @@ vi.mock('../../../src/lib/config.js', async (importActual) => {
   };
 });
 
-// What git's HEAD holds for .vibecarbon.json (lib/git-head.js, which the
+// What git's HEAD holds for .carbon8.json (lib/git-head.js, which the
 // integration tier runs against real repositories).
 const gitHead = vi.hoisted(() => ({
   read: vi.fn((_dir: string): unknown => ({ state: 'no-git' })),
@@ -46,7 +46,7 @@ import {
 } from '../../../src/lib/state-passphrase.js';
 import { sanitizeError } from '../../../src/lib/telemetry/sanitize.js';
 
-const KEY = 'VIBECARBON_STATE_PASSPHRASE';
+const KEY = 'CARBON8_STATE_PASSPHRASE';
 
 describe('state passphrase', () => {
   let dir: string;
@@ -69,10 +69,10 @@ describe('state passphrase', () => {
     else process.env[KEY] = savedEnv;
   });
 
-  const manifest = () => JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+  const manifest = () => JSON.parse(readFileSync(join(dir, '.carbon8.json'), 'utf-8'));
   const writeManifest = (fp: string) =>
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ stateEncryption: { fingerprint: fp } }),
     );
 
@@ -92,8 +92,8 @@ describe('state passphrase', () => {
     const v = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
 
     it('matches the pinned value: scrypt N=2^15 r=8 p=1 over the v1 domain salt, 8 bytes as hex', () => {
-      expect(statePassphraseFingerprint(v)).toBe('scrypt:c89ab9e13026e761');
-      const derived = scryptSync(v, 'vibecarbon-state-passphrase-fingerprint-v1', 8, {
+      expect(statePassphraseFingerprint(v)).toBe('scrypt:27b7c97a22a94ad7');
+      const derived = scryptSync(v, 'carbon8-state-passphrase-fingerprint-v1', 8, {
         N: 2 ** 15,
         r: 8,
         p: 1,
@@ -104,7 +104,7 @@ describe('state passphrase', () => {
 
     it('is not the plain or the domain-separated sha256 of the passphrase', () => {
       const hex = statePassphraseFingerprint(v).split(':')[1];
-      for (const input of [v, `vibecarbon-state-passphrase\0${v}`]) {
+      for (const input of [v, `carbon8-state-passphrase\0${v}`]) {
         expect(createHash('sha256').update(input).digest('hex')).not.toContain(hex);
       }
     });
@@ -133,14 +133,14 @@ describe('state passphrase', () => {
   });
 
   describe('case 2 says what it recorded, and never the value', () => {
-    const RECORDED = "Recorded your state passphrase's fingerprint in .vibecarbon.json. Commit it.";
+    const RECORDED = "Recorded your state passphrase's fingerprint in .carbon8.json. Commit it.";
     const SHELL_ONLY = `${RECORDED} The passphrase itself is only in your shell: add it to .env.local too.`;
     const said = () => vi.mocked(p.log.info).mock.calls.map((c) => String(c[0]));
 
     it('a value only the shell has: add it to .env.local too', async () => {
       const v = generateStatePassphrase();
       process.env[KEY] = v;
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       await ensureStatePassphrase(dir);
       expect(said()).toEqual([SHELL_ONLY]);
       expect(said().join('\n')).not.toContain(v);
@@ -148,7 +148,7 @@ describe('state passphrase', () => {
 
     it('a value .env.local holds: commit the fingerprint, nothing more', async () => {
       const v = generateStatePassphrase();
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       writeFileSync(join(dir, '.env.local'), `${KEY}=${v}\n`);
       // The shell has it too, as the CLI's startup fold puts it there.
       process.env[KEY] = v;
@@ -159,7 +159,7 @@ describe('state passphrase', () => {
     it('.env.local holding only spaces beside a valid shell value is still shell only', async () => {
       const v = generateStatePassphrase();
       process.env[KEY] = v;
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       writeFileSync(join(dir, '.env.local'), `${KEY}="   "\n`);
       await ensureStatePassphrase(dir);
       expect(said()).toEqual([SHELL_ONLY]);
@@ -168,7 +168,7 @@ describe('state passphrase', () => {
     it('.env.local holding the value with stray spaces is read the way the look reads it: it holds it', async () => {
       const v = generateStatePassphrase();
       process.env[KEY] = v;
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       writeFileSync(join(dir, '.env.local'), `${KEY}="  ${v}  "\n`);
       await ensureStatePassphrase(dir);
       expect(said()).toEqual([RECORDED]);
@@ -178,7 +178,7 @@ describe('state passphrase', () => {
   describe('case 2 trusts the record the config lock found, not its own look', () => {
     /** Another process records `fp` between this one's look and its lock. */
     const racedBy = (fp: string) => {
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       const real = vi.mocked(configModule.updateProjectConfig).getMockImplementation();
       vi.mocked(configModule.updateProjectConfig).mockImplementationOnce((...args) => {
         writeManifest(fp);
@@ -224,7 +224,7 @@ describe('state passphrase', () => {
     expect(err).toBeInstanceOf(StatePassphraseError);
     expect(err.reason).toBe('mismatch');
     expect(err.message).toContain(
-      "doesn't match the fingerprint .vibecarbon.json records for this project",
+      "doesn't match the fingerprint .carbon8.json records for this project",
     );
     // An error's message reaches crash telemetry, and a fingerprint is
     // derived from a passphrase: neither the recorded one nor the value's.
@@ -259,13 +259,13 @@ describe('state passphrase', () => {
       'Copy it into .env.local from where you saved it (a teammate who deployed this project has it too), then run this again.',
     );
     expect(err.message).toContain(
-      "If it's lost for good, first run `vibecarbon backup` for each environment you deployed with it, to keep a copy of its database. Then delete the `stateEncryption` entry from .vibecarbon.json; vibecarbon makes a new passphrase the next time it needs one.",
+      "If it's lost for good, first run `carbon8 backup` for each environment you deployed with it, to keep a copy of its database. Then delete the `stateEncryption` entry from .carbon8.json; carbon8 makes a new passphrase the next time it needs one.",
     );
     expect(err.message).toContain(
-      "Run `vibecarbon destroy` (once more if it asks) and deploy again for each of those environments: their state can't be read any more, so destroy removes the record.",
+      "Run `carbon8 destroy` (once more if it asks) and deploy again for each of those environments: their state can't be read any more, so destroy removes the record.",
     );
-    expect(err.message.indexOf('vibecarbon backup')).toBeLessThan(
-      err.message.indexOf('vibecarbon destroy'),
+    expect(err.message.indexOf('carbon8 backup')).toBeLessThan(
+      err.message.indexOf('carbon8 destroy'),
     );
     expect(err.message).not.toContain('—');
   });
@@ -285,7 +285,7 @@ describe('state passphrase', () => {
   describe('an empty exported value counts as unset', () => {
     const stored = 'S'.repeat(43);
     const withStored = () => {
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       writeFileSync(join(dir, '.env.local'), `${KEY}=${stored}\n`);
       process.env[KEY] = '';
     };
@@ -297,7 +297,7 @@ describe('state passphrase', () => {
       expect(manifest().stateEncryption.fingerprint).toBe(statePassphraseFingerprint(stored));
       // It made nothing; it says it recorded the stored value's fingerprint.
       expect(p.log.info).toHaveBeenCalledWith(
-        "Recorded your state passphrase's fingerprint in .vibecarbon.json. Commit it.",
+        "Recorded your state passphrase's fingerprint in .carbon8.json. Commit it.",
       );
       expect(p.log.info).toHaveBeenCalledTimes(1);
     });
@@ -310,7 +310,7 @@ describe('state passphrase', () => {
     });
 
     it('a value of only spaces is not stored: a fresh passphrase and its fingerprint replace it', async () => {
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       writeFileSync(join(dir, '.env.local'), `${KEY}="   "\n`);
       const made = await ensureStatePassphrase(dir);
       expect(made).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -320,7 +320,7 @@ describe('state passphrase', () => {
 
     describe('a writer landing .env.local between the look and the config lock', () => {
       const race = (line: string) => {
-        writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+        writeFileSync(join(dir, '.carbon8.json'), '{}\n');
         const real = vi.mocked(configModule.updateProjectConfig).getMockImplementation();
         vi.mocked(configModule.updateProjectConfig).mockImplementationOnce((...args) => {
           writeFileSync(join(dir, '.env.local'), `${line}\n`);
@@ -352,7 +352,7 @@ describe('state passphrase', () => {
     });
 
     it('with nothing stored it still makes one', async () => {
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{}\n');
       process.env[KEY] = '';
       const made = await ensureStatePassphrase(dir);
       expect(made).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -386,7 +386,7 @@ describe('state passphrase', () => {
     const other = createTempDir('vc-state-pass-');
     try {
       writeFileSync(
-        join(other, '.vibecarbon.json'),
+        join(other, '.carbon8.json'),
         JSON.stringify({ stateEncryption: { fingerprint: 'scrypt:1111111111111111' } }),
       );
       await expect(ensureStatePassphrase(other)).rejects.toMatchObject({ reason: 'mismatch' });
@@ -587,7 +587,7 @@ console.log('RESULT ' + v);
       expect(err.reason).toBe('invalid');
       expect(err.message).toContain(STATE_PASSPHRASE_KEY);
       expect(err.message).not.toContain(weak);
-      expect(existsSync(join(dir, '.vibecarbon.json'))).toBe(false);
+      expect(existsSync(join(dir, '.carbon8.json'))).toBe(false);
     });
 
     it('a blank value counts as not set', () => {
@@ -601,8 +601,8 @@ console.log('RESULT ' + v);
   // must never generate one or record a fingerprint on the way.
   describe('findStatePassphraseProblem: the same verdict, read-only', () => {
     const files = () => ({
-      manifest: existsSync(join(dir, '.vibecarbon.json'))
-        ? readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')
+      manifest: existsSync(join(dir, '.carbon8.json'))
+        ? readFileSync(join(dir, '.carbon8.json'), 'utf-8')
         : null,
       envLocal: existsSync(join(dir, '.env.local'))
         ? readFileSync(join(dir, '.env.local'), 'utf-8')
@@ -616,7 +616,7 @@ console.log('RESULT ' + v);
     });
 
     it('null for a value without a fingerprint, and it records nothing', () => {
-      writeFileSync(join(dir, '.vibecarbon.json'), '{}');
+      writeFileSync(join(dir, '.carbon8.json'), '{}');
       process.env[KEY] = generateStatePassphrase();
       expect(findStatePassphraseProblem(dir)).toBeNull();
       expect(manifest()).toEqual({});

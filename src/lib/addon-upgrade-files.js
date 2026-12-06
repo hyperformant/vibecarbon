@@ -1,13 +1,13 @@
 /**
- * The files `vibecarbon upgrade` refreshes for the add-ons a project
- * installed. `vibecarbon add` copies each add-on from the CLI's bundled
+ * The files `carbon8 upgrade` refreshes for the add-ons a project
+ * installed. `carbon8 add` copies each add-on from the CLI's bundled
  * `services/<name>/` through the add-on's manifest `files` map (a key ending
  * in `/` is a directory, copied file by file); upgrade reads the same map,
  * so an add-on's compose, k8s and volume files move with the CLI the way the
  * template's own files do, under the same safe / merge / never policy
  * (./upgrade-policy.js).
  *
- * Containment. The add-on names come from the project's `.vibecarbon.json`,
+ * Containment. The add-on names come from the project's `.carbon8.json`,
  * which a cloned project controls, and the manifest's paths are joined into
  * file paths. So a name counts only when it is a directory in the listing of
  * the bundled services/ dir, every manifest source must resolve inside that
@@ -98,7 +98,7 @@ function filesUnder(dir, prefix = '') {
 }
 
 /**
- * The installed add-ons: the services `.vibecarbon.json` records whose name
+ * The installed add-ons: the services `.carbon8.json` records whose name
  * is a directory in the bundled services/ listing and ships a manifest (a
  * record such as `cicd` is configuration, not an add-on). Sorted.
  *
@@ -191,7 +191,7 @@ export function addonUpgradeEntries({ installed, servicesDir, projectRoot, onRej
  * @returns {Set<string>}
  */
 export function addonOwnedPaths(servicesDir) {
-  const root = resolve(servicesDir, '..', '.vibecarbon-owned-paths-root');
+  const root = resolve(servicesDir, '..', '.carbon8-owned-paths-root');
   return new Set(
     [...bundledAddonNames(servicesDir)].flatMap((n) =>
       addonEntries(n, servicesDir, root, () => {}).map((e) => e.relPath),

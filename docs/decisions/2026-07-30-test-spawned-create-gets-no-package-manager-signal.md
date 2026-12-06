@@ -1,12 +1,12 @@
 # 2026-07-30: Test-spawned `create` gets no package-manager signal
 
 Decided before the first public commit (2026-08-22). Every test that spawns
-`vibecarbon create` takes its environment from `pmScrubbedEnv`
+`carbon8 create` takes its environment from `pmScrubbedEnv`
 (`tests/_shared/pm-env.js`), which drops `npm_config_user_agent` and nothing
 else.
 
 **Why:** `create` reads `npm_config_user_agent` on purpose, so `pnpm dlx
-vibecarbon` and `bunx vibecarbon` make a project in the manager that ran them.
+carbon8` and `bunx carbon8` make a project in the manager that ran them.
 Every package manager sets it for the scripts it runs, including
 `pnpm test:integration` and `pnpm test:e2e`. A fixture that inherits it tests
 how the run was started, not the default: it came out pnpm-based under the

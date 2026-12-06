@@ -1,12 +1,12 @@
 /**
  * One definition of the SSH key path.
  *
- * Single-cluster k8s once wrote `.vibecarbon/ssh-<env>` while every other mode
- * wrote `.vibecarbon/deploy_key_<env>`, and a dozen readers each built one of
- * the two names by hand. `vibecarbon destroy` on a k8s env then stopped before
+ * Single-cluster k8s once wrote `.carbon8/ssh-<env>` while every other mode
+ * wrote `.carbon8/deploy_key_<env>`, and a dozen readers each built one of
+ * the two names by hand. `carbon8 destroy` on a k8s env then stopped before
  * deleting anything (DigitalOcean, 2026-11-04). The path now has one owner,
  * sshKeyPathFor in src/lib/ssh.js; this census fails any other file in src/ or
- * tests/e2e that joins a key name under `.vibecarbon`.
+ * tests/e2e that joins a key name under `.carbon8`.
  */
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -31,7 +31,7 @@ function handBuiltKeyPaths(files: Record<string, string>): string[] {
 }
 
 describe('ssh key path census', () => {
-  it('no file in src/ or tests/e2e builds a .vibecarbon key path by hand', () => {
+  it('no file in src/ or tests/e2e builds a .carbon8 key path by hand', () => {
     const files: Record<string, string> = {};
     for (const dir of ['src', 'tests/e2e']) {
       for (const f of sourceFiles(join(REPO_ROOT, dir), {
@@ -47,9 +47,9 @@ describe('ssh key path census', () => {
   it('fails on a planted hand-built path', () => {
     const d = '$'; // keeps the template text below out of the lint's way
     const planted = {
-      'src/new-thing.js': `const k = join(cwd, '.vibecarbon', \`deploy_key_${d}{env}\`);`,
-      'tests/e2e/x.ts': `const k = join(dir, '.vibecarbon', \`ssh-${d}{env}\`);`,
-      [OWNER]: `return join(cwd, '.vibecarbon', \`deploy_key_${d}{baseEnv}\`);`,
+      'src/new-thing.js': `const k = join(cwd, '.carbon8', \`deploy_key_${d}{env}\`);`,
+      'tests/e2e/x.ts': `const k = join(dir, '.carbon8', \`ssh-${d}{env}\`);`,
+      [OWNER]: `return join(cwd, '.carbon8', \`deploy_key_${d}{baseEnv}\`);`,
     };
     expect(handBuiltKeyPaths(planted)).toEqual(['src/new-thing.js:1', 'tests/e2e/x.ts:1']);
   });
@@ -58,6 +58,6 @@ describe('ssh key path census', () => {
     for (const f of ['src/shell.js', 'src/diagnose.js']) {
       expect(readRepoFile(f)).toMatch(/sshKeyPathFor\(envName, cwd\)/);
     }
-    expect(readRepoFile('src/shell.js')).toContain('<cwd>/.vibecarbon/deploy_key_<env>');
+    expect(readRepoFile('src/shell.js')).toContain('<cwd>/.carbon8/deploy_key_<env>');
   });
 });

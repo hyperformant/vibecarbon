@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A k8s-ha side's cloud firewall keeps the WireGuard replication rule (UDP 51821 from the peer database node) through `vibecarbon scale`, `vibecarbon failover` and every other Pulumi up, on every provider whose k8s program declares firewall rules inline (Hetzner, DigitalOcean, Linode; Scaleway in Part C).
+**Goal:** A k8s-ha side's cloud firewall keeps the WireGuard replication rule (UDP 51821 from the peer database node) through `carbon8 scale`, `carbon8 failover` and every other Pulumi up, on every provider whose k8s program declares firewall rules inline (Hetzner, DigitalOcean, Linode; Scaleway in Part C).
 
 **Architecture:** The mechanism that already keeps the operator rules (22, 6443) through an up, applied to 51821. One input helper returns the other HA side's recorded database IP; both program builders pass it; each inline-rule k8s program appends a rule identical to its provider's REST `buildPeerRule`, last. The REST write stays as the bootstrap (first deploy, a replaced database node) and is a no-op otherwise. Vultr is unchanged: REST is its only writer (ruling RV5).
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- The finding (investigation sections 1 and 2): Hetzner (`hetzner-k8s.js` ~175-225, `replaceOnChanges: ['*']`), DigitalOcean (`digitalocean-k8s.js` ~234-251) and Linode (`linode-k8s.js` ~178-218) declare inbound rules inline without 51821. Every up refreshes first (`src/lib/iac/index.js` ~1209), so the up resets the live firewall to the declared list. `vibecarbon scale` (`src/scale.js` ~3013, ~3028, through `convergeClusterInfra`) drops 51821 on both sides and `vibecarbon failover` (`src/failover.js` ~1624) on the standby; neither re-opens it. Hetzner replaces both firewalls on every k8s-ha up (a brief window with no firewall, and a new firewall id).
+- The finding (investigation sections 1 and 2): Hetzner (`hetzner-k8s.js` ~175-225, `replaceOnChanges: ['*']`), DigitalOcean (`digitalocean-k8s.js` ~234-251) and Linode (`linode-k8s.js` ~178-218) declare inbound rules inline without 51821. Every up refreshes first (`src/lib/iac/index.js` ~1209), so the up resets the live firewall to the declared list. `carbon8 scale` (`src/scale.js` ~3013, ~3028, through `convergeClusterInfra`) drops 51821 on both sides and `carbon8 failover` (`src/failover.js` ~1624) on the standby; neither re-opens it. Hetzner replaces both firewalls on every k8s-ha up (a brief window with no firewall, and a new firewall id).
 - Traffic today (investigation section 3): established tunnels kept working (Hetzner documents that rule changes affect only new connections; both peers keep alive every 25 s). A database node reboot or a wg0 rebuild after the rule is gone has to re-form the tunnel with no allow rule: unmeasured, and the reason this is a fix, not a note.
 - The declared rule equals each provider's `buildPeerRule` field for field (Hetzner's has no `description`), and goes last, where `replaceWireguardPeerRules` (`src/lib/providers/base.js` ~1974-1980) appends it. Linode's list is ordered.
 - The peer is keyed by stack, not by role: failover swaps `ha.primary`/`ha.standby`, so the helper reads the other stack's recorded `dbIp` (`haStacksFrom`).
@@ -30,7 +30,7 @@
 2. After a failover (roles swapped), each side's program declares the OTHER stack's `dbIp`, not the role-named one. Test in Task 1.
 3. A non-HA k8s environment never gets a 51821 rule. Test in Task 1.
 4. A `dbType` scale that replaces the standby's database node ends with both firewalls admitting the NEW address. Test in Task 1.
-5. A recorded `dbIp` that is not a valid IPv4 address (hand-edited `.vibecarbon.json`) is refused before any up, in the same voice as `requireOperatorCidrs`. Test in Task 1.
+5. A recorded `dbIp` that is not a valid IPv4 address (hand-edited `.carbon8.json`) is refused before any up, in the same voice as `requireOperatorCidrs`. Test in Task 1.
 
 ---
 

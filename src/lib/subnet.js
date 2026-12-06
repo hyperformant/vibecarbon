@@ -1,7 +1,7 @@
 /**
- * vibecarbon-network subnet collision handling.
+ * carbon8-network subnet collision handling.
  *
- * Every generated project pins vibecarbon-network's IPAM subnet (default
+ * Every generated project pins carbon8-network's IPAM subnet (default
  * ${DEV_SUBNET_PREFIX:-172.30.0}.0/24 in the base compose file) so all
  * compose overlay subsets resolve one identical network definition. The flip
  * side: two projects on one Docker daemon would claim the same pool, and the
@@ -37,7 +37,7 @@ export function cidrsOverlap(a, b) {
 /**
  * Parse `docker network inspect` JSON into { name, project, subnets } rows.
  * `project` is the compose project label (null for non-compose networks like
- * `bridge`). IPv6 pools are dropped — the vibecarbon-network pin is IPv4-only.
+ * `bridge`). IPv6 pools are dropped: the carbon8-network pin is IPv4-only.
  */
 export function parseNetworkInspect(jsonText) {
   const parsed = JSON.parse(jsonText);

@@ -113,7 +113,7 @@ describe('csrfProtection', () => {
 
   it.each([
     '/api/_internal/services/status/restart',
-    '/api/_internal/services/status/restart/vibecarbon-db',
+    '/api/_internal/services/status/restart/carbon8-db',
     '/api/_internal/verify-role-lookalike',
   ])('checks session-cookie mutators under /api/_internal (%s)', async (path) => {
     expect((await send(path, { origin: EVIL })).status).toBe(403);

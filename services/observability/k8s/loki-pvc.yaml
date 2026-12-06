@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: loki-pvc
   labels:
-    app: vibecarbon-loki
+    app: carbon8-loki
     component: observability
 spec:
   accessModes:

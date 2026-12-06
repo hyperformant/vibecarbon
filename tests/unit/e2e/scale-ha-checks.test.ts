@@ -213,7 +213,7 @@ describe('checkScaleUpsKeptReplicationRule', () => {
       standby: { stack: 'e-standby', dbIp: '203.0.113.20' },
     },
   };
-  // What a k8s-ha scale prints with VIBECARBON_PERF=1: each side's converge
+  // What a k8s-ha scale prints with CARBON8_PERF=1: each side's converge
   // naming the peer its program declares the rule from, its up timer, its
   // first engine event, and one line per resource it changed.
   const notices = [

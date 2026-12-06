@@ -5,7 +5,7 @@
  * operator's own ~/.ssh/known_hosts: a provider that recycled the IP left a
  * stale personal entry that failed the probe, and every probe added one. The
  * rest of the CLI, the compose branch of this command included, pins against
- * the environment's own file (`.vibecarbon/known_hosts_<env>`, derived from
+ * the environment's own file (`.carbon8/known_hosts_<env>`, derived from
  * the deploy key by buildHostKeyOpts). The k8s probes use the same options.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -38,10 +38,10 @@ function stubReport() {
 
 async function sshCalls() {
   const dir = createTempDir('vc-diag-hostkey-');
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
   const kubeconfig = join(dir, 'kubeconfig');
   writeFileSync(kubeconfig, 'apiVersion: v1\n');
-  const sshKey = join(dir, '.vibecarbon', 'deploy_key_prod');
+  const sshKey = join(dir, '.carbon8', 'deploy_key_prod');
   writeFileSync(sshKey, 'not a real key\n');
   await diagnoseK8s({
     report: stubReport(),
@@ -84,7 +84,7 @@ describe('diagnose k8s host probes pin host keys per environment', () => {
   it('never reads or writes the operator ~/.ssh/known_hosts', async () => {
     const { calls, dir } = await sshCalls();
     for (const args of calls) {
-      expect(args).toContain(`UserKnownHostsFile=${join(dir, '.vibecarbon', 'known_hosts_prod')}`);
+      expect(args).toContain(`UserKnownHostsFile=${join(dir, '.carbon8', 'known_hosts_prod')}`);
       expect(args).toContain('GlobalKnownHostsFile=/dev/null');
       expect(args.filter((a) => a.startsWith('StrictHostKeyChecking='))).toEqual([
         'StrictHostKeyChecking=accept-new',

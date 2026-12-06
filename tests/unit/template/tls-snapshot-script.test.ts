@@ -1,7 +1,7 @@
 /**
  * carbon/backup/tls-snapshot.sh: the compose server saves its TLS certificate
  * to the backups bucket, beside every base backup (compose-backup.sh runs it
- * after the push) and on demand (`vibecarbon deploy`, once TLS is trusted).
+ * after the push) and on demand (`carbon8 deploy`, once TLS is trusted).
  *
  * acme.json holds the private key, so the file is streamed from the traefik
  * container straight into the db container's `wal-g st put -s` (which already
@@ -77,7 +77,7 @@ type Fixture = {
   /** The `main` of the one certificate in acme.json. */
   acmeMain?: string;
   caServer?: string;
-  /** The host role file .vibecarbon-role/walg-role; null = no file. */
+  /** The host role file .carbon8-role/walg-role; null = no file. */
   hostRole?: string | null;
   retired?: boolean;
   traefikRunning?: boolean;
@@ -126,10 +126,10 @@ function run(f: Fixture = {}) {
   answer('prefix', prefix);
   answer('domain', domain);
   if (hostRole !== null) {
-    mkdirSync(join(dir, '.vibecarbon-role'));
-    writeFileSync(join(dir, '.vibecarbon-role', 'walg-role'), hostRole);
+    mkdirSync(join(dir, '.carbon8-role'));
+    writeFileSync(join(dir, '.carbon8-role', 'walg-role'), hostRole);
   }
-  if (retired) writeFileSync(join(dir, '.vibecarbon-retired'), '');
+  if (retired) writeFileSync(join(dir, '.carbon8-retired'), '');
   writeFileSync(
     join(bin, 'docker'),
     `#!/bin/bash
@@ -177,9 +177,7 @@ esac
     acme: readFileSync(join(fx, 'acme.json'), 'utf-8'),
     // What the script left in the project dir (vc-compose and the role dir are
     // the stand-in server's own).
-    projectFiles: readdirSync(dir).filter(
-      (f) => f !== VC_COMPOSE_SCRIPT && f !== '.vibecarbon-role',
-    ),
+    projectFiles: readdirSync(dir).filter((f) => f !== VC_COMPOSE_SCRIPT && f !== '.carbon8-role'),
   };
 }
 
@@ -349,7 +347,7 @@ describe('the snapshot prefix and apex reach the servers as data', () => {
     expect(fn.match(/pickIssuerName\(/g)).toBeNull();
   });
 
-  it('the backup Role can read the vibecarbon-tls Secret and no other', async () => {
+  it('the backup Role can read the carbon8-tls Secret and no other', async () => {
     const { loadAll } = await import('js-yaml');
     const role = (
       loadAll(read('carbon/k8s/base/backup/rbac.yaml')) as Array<{
@@ -363,7 +361,7 @@ describe('the snapshot prefix and apex reach the servers as data', () => {
         apiGroups: [''],
         resources: ['secrets'],
         verbs: ['get'],
-        resourceNames: ['vibecarbon-tls'],
+        resourceNames: ['carbon8-tls'],
       },
     ]);
   });

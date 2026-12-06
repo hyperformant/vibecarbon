@@ -7,7 +7,7 @@
  * leaves a serving primary that refuses every write. So the fence is recorded
  * first, `envConfig.ha.writeFence = { node, ip, at }`, through the same atomic
  * save as the journal. Cleared when lifted or by a completed failover's role
- * swap; with a journal present it is left to `vibecarbon failover`.
+ * swap; with a journal present it is left to `carbon8 failover`.
  * failover and deploy lift a stranded fence (marker, no journal); deploy also
  * probes the role primary; status shows a fenced primary.
  */
@@ -29,9 +29,7 @@ export function writeWriteFenceMarker(ctx, { node, ip, source }) {
   updateProjectConfig((config) => {
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
-      throw new Error(
-        `write fence: environment ${ctx.environment} is not in .vibecarbon/state.json`,
-      );
+      throw new Error(`write fence: environment ${ctx.environment} is not in .carbon8/state.json`);
     }
     envConfig.ha = {
       ...(envConfig.ha ?? {}),
@@ -69,14 +67,14 @@ const fenceSource = (marker) =>
  * @returns {string}
  */
 export function scaleCutoverNextStep(environment) {
-  return `rerun \`vibecarbon scale ${environment}\` to finish it, or roll it back if DNS never moved`;
+  return `rerun \`carbon8 scale ${environment}\` to finish it, or roll it back if DNS never moved`;
 }
 
 /**
  * Journal a compose scale's cutover on its write-fence marker, BEFORE the DNS
  * flip starts: from here the database may serve from the new server, so the
  * old one must never be lifted by a deploy (two writable primaries in one
- * lineage). `vibecarbon scale` resumes from it; `done` lists the post-flip
+ * lineage). `carbon8 scale` resumes from it; `done` lists the post-flip
  * steps already run.
  *
  * @param {{ environment: string }} ctx
@@ -237,7 +235,7 @@ export async function assertRolePrimaryWritable({ environment, envConfig, exec, 
   if (!(await unfence(exec))) {
     throw new Error(
       `the primary is write-fenced and could not be lifted; run this in its db container, ` +
-        `then rerun vibecarbon deploy ${environment} (the SQL: ${UNFENCE_SQL_HINT})`,
+        `then rerun carbon8 deploy ${environment} (the SQL: ${UNFENCE_SQL_HINT})`,
     );
   }
   clearMarker({ environment });

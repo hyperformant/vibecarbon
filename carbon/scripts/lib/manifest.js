@@ -1,17 +1,17 @@
 /**
- * Shared manifest utilities for Vibecarbon scripts
- * Reads .vibecarbon.json to determine which services are enabled
+ * Shared manifest utilities for Carbon8 scripts
+ * Reads .carbon8.json to determine which services are enabled
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Load the vibecarbon manifest from the current directory
+ * Load the carbon8 manifest from the current directory
  * @returns {Object} The manifest object with its services
  */
 export function loadManifest() {
-  const path = join(process.cwd(), '.vibecarbon.json');
+  const path = join(process.cwd(), '.carbon8.json');
   if (!existsSync(path)) {
     return { services: {} };
   }
@@ -20,7 +20,7 @@ export function loadManifest() {
 
 /**
  * Get list of enabled service names from manifest
- * @param {Object} manifest - The vibecarbon manifest
+ * @param {Object} manifest - The carbon8 manifest
  * @returns {string[]} Array of service names
  */
 export function getEnabledServices(manifest) {
@@ -61,7 +61,7 @@ export function discoverOptionalServices() {
 
 /**
  * Get list of Docker Compose files to use based on enabled services
- * @param {Object} manifest - The vibecarbon manifest
+ * @param {Object} manifest - The carbon8 manifest
  * @param {Object} options - Options for file selection
  * @param {boolean} options.prod - Include production overlay
  * @param {boolean} options.all - Include all optional services (ignores manifest)
@@ -120,7 +120,7 @@ export function getComposeFiles(manifest, options = {}) {
 
 /**
  * Check if a specific service is enabled
- * @param {Object} manifest - The vibecarbon manifest
+ * @param {Object} manifest - The carbon8 manifest
  * @param {string} serviceName - Name of the service to check
  * @returns {boolean} True if service is enabled
  */
@@ -137,7 +137,7 @@ export function isServiceEnabled(manifest, serviceName) {
  * literal argument, not as a command line a shell expands.
  *
  * @param {string[]} action - The compose action and its flags, e.g. ['up', '-d', '--wait']
- * @param {Object} manifest - The vibecarbon manifest
+ * @param {Object} manifest - The carbon8 manifest
  * @param {Object} options - Options for file selection
  * @param {boolean} options.prod - Use production config
  * @param {boolean} options.all - Include all optional services

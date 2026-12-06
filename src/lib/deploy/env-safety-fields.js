@@ -2,7 +2,7 @@
  * The safety records an environment entry carries, and the one way a writer
  * that rebuilds a whole env entry keeps them.
  *
- * These are written mid-run, straight to .vibecarbon.json, by the step that
+ * These are written mid-run, straight to .carbon8.json, by the step that
  * owns each one (the failover journal, the write-fence marker and a scale's
  * cutover journal, a standby's proof or its loss, a pending Pulumi state
  * sync, an unrestored backup lineage). A deploy or scale that builds its env

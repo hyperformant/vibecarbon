@@ -22,8 +22,8 @@ import * as ssh from '../../../src/lib/ssh.js';
 import { assertSshRunArgv } from '../../_shared/ssh-contract.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
-const KEY = '/etc/wireguard/vibecarbon-wg0.key';
-const OLD_KEY = '/etc/vibecarbon-wg.key';
+const KEY = '/etc/wireguard/carbon8-wg0.key';
+const OLD_KEY = '/etc/carbon8-wg.key';
 
 describe('wireguard constants', () => {
   it('uses a port distinct from flannel-wg (51820)', () => {
@@ -153,7 +153,7 @@ describe('reboot persistence (item I-1)', () => {
       // NOT started — wg0 is already up live; only needed on next boot.
       expect(install).not.toContain('systemctl start');
       // The encoded payload round-trips to the real content.
-      const b64 = install.match(/echo (\S+) \| base64 -d > \/etc\/vibecarbon-wg0-up\.sh/)?.[1];
+      const b64 = install.match(/echo (\S+) \| base64 -d > \/etc\/carbon8-wg0-up\.sh/)?.[1];
       expect(Buffer.from(b64 ?? '', 'base64').toString('utf8')).toBe(bootScript);
     });
   });

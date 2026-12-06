@@ -1,5 +1,5 @@
 /**
- * Vibecarbon Configure Command
+ * Carbon8 Configure Command
  * Interactive wizard for configuring external services (billing, OAuth, SMTP, etc.)
  *
  * Guides the user through selecting which features to enable and entering
@@ -7,15 +7,15 @@
  * .env.local only — every other feature writes both .env.local and .env.
  *
  * Usage:
- *   vibecarbon configure                    # Interactive configuration wizard
- *   vibecarbon configure <feature> [provider]
+ *   carbon8 configure                    # Interactive configuration wizard
+ *   carbon8 configure <feature> [provider]
  *                                           # Configure one feature directly, skipping the menu
- *                                           #   e.g. vibecarbon configure email resend
- *                                           #        vibecarbon configure payments stripe
- *                                           #        vibecarbon configure oauth google
- *   vibecarbon configure cicd               # Install the GitHub Actions build workflow
- *   vibecarbon configure cicd <env>         # ...then let <env>'s k8s cluster pull from your repo
- *   vibecarbon configure -h                 # Show help
+ *                                           #   e.g. carbon8 configure email resend
+ *                                           #        carbon8 configure payments stripe
+ *                                           #        carbon8 configure oauth google
+ *   carbon8 configure cicd               # Install the GitHub Actions build workflow
+ *   carbon8 configure cicd <env>         # ...then let <env>'s k8s cluster pull from your repo
+ *   carbon8 configure -h                 # Show help
  */
 
 import { existsSync } from 'node:fs';
@@ -60,16 +60,16 @@ export const SPEC = {
   summary:
     'Configure external services and settings: billing, OAuth, SMTP, CI/CD, globalization, and more',
   description: [
-    'Interactive wizard for configuring external services in your Vibecarbon',
+    'Interactive wizard for configuring external services in your Carbon8',
     'project. Walks you through enabling features and entering API keys.',
     'Provider credentials (Providers feature) go to .env.local only; every',
     'other feature writes both .env.local and .env.',
     '',
     'Configured credentials are deployed automatically when you run',
-    '`vibecarbon deploy`.',
+    '`carbon8 deploy`.',
     '',
     'DIRECT FEATURE SUBCOMMANDS',
-    '  Run `vibecarbon configure <feature> [provider]` to configure a single',
+    '  Run `carbon8 configure <feature> [provider]` to configure a single',
     '  feature without the interactive menu. An optional [provider] preselects',
     "  the feature's provider so you skip its provider-choice prompt:",
     '    email | smtp    <resend | postmark | sendgrid | smtp>',
@@ -84,14 +84,14 @@ export const SPEC = {
     '               to main builds your app image. Works in every deploy mode.',
     '  cicd <env>   The same, then hand <env> to Flux when it is a k8s or',
     '               k8s-ha cluster. Each green build of main pins its image',
-    '               on the vibecarbon/deploy branch, and the cluster pulls',
+    '               on the carbon8/deploy branch, and the cluster pulls',
     '               that branch with its own read-only deploy key, so a push',
     '               to main is the deploy and nothing at GitHub ever connects',
     '               to it. Only a build of main can move that branch: the run',
     '               locks it with a ruleset and a write key that only builds',
     '               of main can read. Run it again any time: each run rotates',
     '               the keys.',
-    '               Secrets stay with `vibecarbon deploy <env>`, which',
+    '               Secrets stay with `carbon8 deploy <env>`, which',
     '               applies them from .env.local and builds no image there.',
     '               A Compose env has no Flux step, so naming one installs',
     '               the workflow and stops there.',
@@ -99,7 +99,7 @@ export const SPEC = {
     'STORAGE SUBCOMMAND',
     "  storage <env> Paste a second Hetzner object storage key for <env>'s app.",
     '               The next deploy hands the app that key and fences it out',
-    '               of every other vibecarbon bucket. Optional: skip it and the',
+    '               of every other carbon8 bucket. Optional: skip it and the',
     '               app keeps sharing the deploy key. Linode and DigitalOcean',
     '               mint a per-env key on their own, so there is nothing to paste.',
     '  storage -forget <id>',
@@ -127,35 +127,35 @@ export const SPEC = {
   ],
   examples: [
     {
-      command: 'vibecarbon configure',
+      command: 'carbon8 configure',
       description: 'Configure a new project after creation (interactive menu)',
     },
     {
-      command: 'vibecarbon configure email resend',
+      command: 'carbon8 configure email resend',
       description: 'Configure transactional email via Resend, skipping the menu',
     },
     {
-      command: 'vibecarbon configure payments',
+      command: 'carbon8 configure payments',
       description: 'Configure Stripe payments directly',
     },
     {
-      command: 'vibecarbon configure oauth google',
+      command: 'carbon8 configure oauth google',
       description: 'Configure Google sign-in',
     },
     {
-      command: 'vibecarbon configure globalization',
+      command: 'carbon8 configure globalization',
       description: 'Choose which languages the app ships',
     },
     {
-      command: 'vibecarbon configure cicd',
+      command: 'carbon8 configure cicd',
       description: 'Install the GitHub Actions build workflow',
     },
     {
-      command: 'vibecarbon configure cicd prod',
+      command: 'carbon8 configure cicd prod',
       description: "The same, then let prod's cluster pull from your repo",
     },
     {
-      command: 'vibecarbon configure storage prod',
+      command: 'carbon8 configure storage prod',
       description: "Give prod's app its own Hetzner storage key",
     },
   ],
@@ -380,7 +380,7 @@ async function promptBilling(env, _ctx = {}, { provider: preselected } = {}) {
       // the CatalogTier shape the snapshot expects.
       const activeTiers = prices.filter((pr) => selected.includes(pr.priceId));
 
-      // Side effect (like promptCicd writing .vibecarbon.json): snapshot the
+      // Side effect (like promptCicd writing .carbon8.json): snapshot the
       // activated products into src/shared/billing-catalog.ts so the app renders
       // accurate pricing without hitting Stripe at runtime. Only write when at
       // least one product is activated; otherwise leave the shipped default.
@@ -794,7 +794,7 @@ async function promptSmtp(env, ctx = {}, { provider: preselected } = {}) {
   }
 
   // Suggest a sender address on the project's own domain when we know it, so
-  // Enter accepts e.g. support@vibecarbon.com instead of a generic placeholder.
+  // Enter accepts e.g. support@carbon8.dev instead of a generic placeholder.
   const domain = ctx.domain || 'yourdomain.com';
   const emailSuggestion = ctx.domain ? `support@${ctx.domain}` : undefined;
 
@@ -859,7 +859,7 @@ async function promptPlausible(env, ctx = {}) {
       ...domainLines,
       '',
       `   Plausible then shows an ${c.dim('"Install Plausible"')} screen with a`,
-      `   snippet ${c.dim('(e.g. pa-xxxx.js)')}. Ignore it: vibecarbon injects`,
+      `   snippet ${c.dim('(e.g. pa-xxxx.js)')}. Ignore it: carbon8 injects`,
       '   the snippet for you. Just come back here.',
       '',
       `${c.bold('2. Script URL')}`,
@@ -885,7 +885,7 @@ async function promptPlausible(env, ctx = {}) {
   if (scriptUrl === null) return null;
 
   p.log.info(
-    `Analytics loads on your next ${c.info('vibecarbon deploy')}. Then click ${c.dim('"Verify installation"')} in Plausible.`,
+    `Analytics loads on your next ${c.info('carbon8 deploy')}. Then click ${c.dim('"Verify installation"')} in Plausible.`,
   );
 
   return {
@@ -902,7 +902,7 @@ async function promptPlausible(env, ctx = {}) {
  * CI/CD setup: verify `gh`; take the owner from the origin remote, or prompt
  * and `gh repo create` (with `git init` and a first commit if needed);
  * rewrite ghcr.io / github.com image refs in compose and k8s manifests;
- * install `.github/workflows/vibecarbon-build.yml`; set `cicdEnabled: true`.
+ * install `.github/workflows/carbon8-build.yml`; set `cicdEnabled: true`.
  * Purely additive: deploys stay local-first, a compose deploy can ship the
  * image the workflow built, and k8s pulls via `configure cicd <env>`. No
  * secret or provider token ever goes to GitHub.
@@ -912,7 +912,7 @@ async function promptCicd() {
   p.log.info(c.bold('CI/CD (GitHub Actions)'));
   p.log.info(
     c.dim(
-      'Bootstraps the GitHub repo (if needed) and installs the build workflow, which builds your app image on every push to main. Optional in every mode, since deploys are local-first: a compose deploy in push mode ships the image the workflow built instead of building here, and `vibecarbon configure cicd <env>` lets a k8s cluster pull from your repo.',
+      'Bootstraps the GitHub repo (if needed) and installs the build workflow, which builds your app image on every push to main. Optional in every mode, since deploys are local-first: a compose deploy in push mode ships the image the workflow built instead of building here, and `carbon8 configure cicd <env>` lets a k8s cluster pull from your repo.',
     ),
   );
 
@@ -929,9 +929,7 @@ async function promptCicd() {
   try {
     runCommand(['gh', 'auth', 'status'], { cleanEnv: true, silent: true });
   } catch {
-    p.log.error(
-      '`gh` is not authenticated. Run `gh auth login` and re-run `vibecarbon configure`.',
-    );
+    p.log.error('`gh` is not authenticated. Run `gh auth login` and re-run `carbon8 configure`.');
     return null;
   }
 
@@ -939,7 +937,7 @@ async function promptCicd() {
   const projectConfig = loadProjectConfig(cwd);
   const projectName = projectConfig?.projectName;
   if (!projectName) {
-    p.log.error('.vibecarbon.json missing or has no projectName. Run `vibecarbon create` first.');
+    p.log.error('.carbon8.json missing or has no projectName. Run `carbon8 create` first.');
     return null;
   }
 
@@ -989,7 +987,7 @@ async function promptCicd() {
     if (!hasCommits) {
       s.start('Creating initial commit');
       runCommand(buildGitAddArgv(), { silent: true, ignoreError: true, cwd, cleanEnv: true });
-      runCommand(['git', 'commit', '-m', 'Initial commit - Vibecarbon project'], {
+      runCommand(['git', 'commit', '-m', 'Initial commit - Carbon8 project'], {
         silent: true,
         cwd,
         cleanEnv: true,
@@ -1020,7 +1018,7 @@ async function promptCicd() {
   s.stop('Image references updated');
 
   try {
-    s.start('Installing .github/workflows/vibecarbon-build.yml');
+    s.start('Installing .github/workflows/carbon8-build.yml');
     const installedBuild = installWorkflowFile(cwd);
     s.stop(installedBuild ? 'Build workflow installed' : 'Build workflow already present');
   } catch (err) {
@@ -1035,10 +1033,10 @@ async function promptCicd() {
     updateProjectConfig((config) => {
       config.cicdEnabled = true;
     }, cwd);
-    p.log.success('Marked CI/CD as enabled in .vibecarbon.json');
+    p.log.success('Marked CI/CD as enabled in .carbon8.json');
   } else {
     p.log.warn(
-      '.vibecarbon.json not found; the workflow is installed but the CI/CD flag could not be persisted. Re-run `vibecarbon configure cicd` after fixing the project config.',
+      '.carbon8.json not found; the workflow is installed but the CI/CD flag could not be persisted. Re-run `carbon8 configure cicd` after fixing the project config.',
     );
   }
 
@@ -1053,7 +1051,7 @@ const CICD_COMMIT_MESSAGE = 'chore: set up ci/cd';
 /**
  * Every file configure cicd may write, read before it writes any, so its end
  * can name the ones it changed (uncommitted-changes.js): the GitHub refs, the
- * build workflow and its .nvmrc, and .vibecarbon.json (cicdEnabled, the
+ * build workflow and its .nvmrc, and .carbon8.json (cicdEnabled, the
  * GitHub pair and the workflow's checksum). The cicd record it saves once
  * Flux has the cluster is in the git-ignored state file, so it is not one.
  * @param {string} cwd
@@ -1335,7 +1333,7 @@ export const FEATURES = [
 // ============================================================================
 
 // ----------------------------------------------------------------------------
-// Direct-feature subcommand routing (`vibecarbon configure <feature> [provider]`)
+// Direct-feature subcommand routing (`carbon8 configure <feature> [provider]`)
 // ----------------------------------------------------------------------------
 
 // Maps the subcommand token a user types to a FEATURES `value`. Accepts both
@@ -1453,7 +1451,7 @@ async function runFeature(feature, env, ctx, { provider } = {}) {
   if (writtenKeys.length === 0) {
     s.stop('No changes written, configuration unchanged.');
     p.outro(
-      `Run ${c.info('vibecarbon configure')} again for another feature, or ${c.info('vibecarbon deploy')} to push to production.`,
+      `Run ${c.info('carbon8 configure')} again for another feature, or ${c.info('carbon8 deploy')} to push to production.`,
     );
   } else {
     // Operator/provider credentials (Providers feature) go to .env.local only
@@ -1468,13 +1466,13 @@ async function runFeature(feature, env, ctx, { provider } = {}) {
     );
 
     p.outro(
-      `Configured ${c.bold(feature.label)}. Run ${c.info('vibecarbon configure')} again for another feature, or ${c.info('vibecarbon deploy')} to push to production.`,
+      `Configured ${c.bold(feature.label)}. Run ${c.info('carbon8 configure')} again for another feature, or ${c.info('carbon8 deploy')} to push to production.`,
     );
   }
 }
 
 /**
- * Direct-feature entry: `vibecarbon configure <feature> [provider]`. The alias
+ * Direct-feature entry: `carbon8 configure <feature> [provider]`. The alias
  * has already been resolved to a FEATURES value by run(); here we validate the
  * optional provider, then run that single feature — skipping the interactive
  * menu but reusing the exact overwrite-confirm + write path via runFeature.
@@ -1498,7 +1496,7 @@ async function main(cliArgs) {
   const { handled } = parseFlagsOrExit(cliArgs, SPEC);
   if (handled) return;
 
-  // Detect vibecarbon project
+  // Detect carbon8 project
   const cwd = process.cwd();
   assertInProjectDir(cwd);
 
@@ -1527,23 +1525,23 @@ async function main(cliArgs) {
 }
 
 // ============================================================================
-// `vibecarbon configure cicd <env>` subcommand
+// `carbon8 configure cicd <env>` subcommand
 // ============================================================================
 
 /**
  * Set up CI/CD: one feature, one or two stages.
- *   vibecarbon configure cicd          Stage 1 only. Every mode.
- *   vibecarbon configure cicd <env>    Stage 1, then Stage 2 if <env> is k8s.
+ *   carbon8 configure cicd          Stage 1 only. Every mode.
+ *   carbon8 configure cicd <env>    Stage 1, then Stage 2 if <env> is k8s.
  * Stage 1 installs the GitHub Actions build workflow (the same function as
  * the wizard's CI/CD entry). Stage 2 hands a live k8s cluster to Flux, which
  * pulls; compose CD is push-based and has no Flux equivalent. Needs
- * `.vibecarbon.json`, an authenticated `gh` and a GitHub origin; Stage 2 also
- * needs the kubeconfig the deploy left here (`.vibecarbon/kubeconfig-<env>`,
+ * `.carbon8.json`, an authenticated `gh` and a GitHub origin; Stage 2 also
+ * needs the kubeconfig the deploy left here (`.carbon8/kubeconfig-<env>`,
  * or `-primary`/`-standby` on k8s-ha): a side without one is skipped.
  * Why: docs/decisions/2026-11-26-ci-cd-on-k8s-is-pull-only.md
  */
 export async function runConfigureCicd(envName) {
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // configure cicd` from a parent directory emits the canonical message.
   const cwd = process.cwd();
   const projectConfig = assertInProjectDir(cwd);
@@ -1564,7 +1562,7 @@ export async function runConfigureCicd(envName) {
     (await noteUncommittedOnEveryEnd(cwd, snapshot))();
     p.outro(
       c.success(
-        'the build workflow is installed. to let a k8s cluster pull from your repo too, run vibecarbon configure cicd <env>',
+        'the build workflow is installed. to let a k8s cluster pull from your repo too, run carbon8 configure cicd <env>',
       ),
     );
     return;
@@ -1573,7 +1571,7 @@ export async function runConfigureCicd(envName) {
   const envConfig = projectConfig.environments?.[envName];
   if (!envConfig) {
     p.log.error(
-      `Environment "${envName}" not found in .vibecarbon/state.json. Deploy it first with \`vibecarbon deploy ${envName}\`.`,
+      `Environment "${envName}" not found in .carbon8/state.json. Deploy it first with \`carbon8 deploy ${envName}\`.`,
     );
     process.exit(1);
   }
@@ -1600,7 +1598,7 @@ export async function runConfigureCicd(envName) {
 
   // Stage 2 is Flux, a Kubernetes controller. A Compose project has nothing to
   // install: the workflow Stage 1 just wrote builds its image on every push
-  // to main, and `vibecarbon deploy <env>` in push mode ships that image.
+  // to main, and `carbon8 deploy <env>` in push mode ships that image.
   // That is a finished setup, so this exits 0.
   if (!isK8sTier(tier)) {
     p.log.info(
@@ -1609,7 +1607,7 @@ export async function runConfigureCicd(envName) {
     noteChanges();
     p.outro(
       c.success(
-        `the build workflow builds your app image on every push to main, and a deploy in push mode ships it. to ship it now, run vibecarbon deploy ${envName}`,
+        `the build workflow builds your app image on every push to main, and a deploy in push mode ships it. to ship it now, run carbon8 deploy ${envName}`,
       ),
     );
     return;
@@ -1642,7 +1640,7 @@ export async function runConfigureCicd(envName) {
     p.log.error(
       `no kubeconfig for ${envName} is on this machine (${paths} ${skipped.length === 1 ? 'is' : 'are'} ` +
         `missing), so there is no cluster here to hand to flux. a deploy from this machine fetches ` +
-        `${them(skipped)}: vibecarbon deploy ${envName}`,
+        `${them(skipped)}: carbon8 deploy ${envName}`,
     );
     process.exit(1);
   }
@@ -1654,15 +1652,15 @@ export async function runConfigureCicd(envName) {
       `skipping ${names}: ${one ? 'its kubeconfig' : 'their kubeconfigs'} (${files}) ` +
         `${one ? 'is' : 'are'} not on this machine, so this run cannot reach ` +
         `${one ? 'that cluster' : 'those clusters'}. a deploy from here fetches ${them(skipped)}: ` +
-        `vibecarbon deploy ${envName}\n` +
-        `then hand ${them(skipped)} over with: vibecarbon configure cicd ${envName}`,
+        `carbon8 deploy ${envName}\n` +
+        `then hand ${them(skipped)} over with: carbon8 configure cicd ${envName}`,
     );
   }
 
   // The project's own refusals, before the firewall gate, the notes and the
   // pull token ask: a Flux tree with a placeholder in it, or a cluster file
   // that still clones over https or follows a branch other than
-  // vibecarbon/deploy, is refused with nothing asked or touched. They read
+  // carbon8/deploy, is refused with nothing asked or touched. They read
   // local files only; deployK8sGitOps runs them again for any other caller.
   try {
     refuseUnreadyGitopsProject(cwd, { environment: envName });
@@ -1694,14 +1692,14 @@ export async function runConfigureCicd(envName) {
     (recorded?.owner && recorded?.repo ? { owner: recorded.owner, name: recorded.repo } : null);
   if (!repoRef) {
     p.log.error(
-      `could not tell which github repo ${envName} pulls its app image from. point origin at github.com, then run vibecarbon configure cicd ${envName}`,
+      `could not tell which github repo ${envName} pulls its app image from. point origin at github.com, then run carbon8 configure cicd ${envName}`,
     );
     process.exit(1);
   }
 
   // Every side at once: each cluster read, the branch, the pull credential
   // and the image all checked before the first write at GitHub or on any
-  // cluster, then the lock on vibecarbon/deploy, the push and each handover
+  // cluster, then the lock on carbon8/deploy, the push and each handover
   // (deployK8sGitOps). A k8s-ha pair is never left with one side re-keyed.
   const domain = envConfig.domain || envConfig.dns?.domain || null;
   // The build workflow bakes the repo's VITE_* variables into the app image
@@ -1738,10 +1736,10 @@ export async function runConfigureCicd(envName) {
       );
     } catch (err) {
       p.log.warn(
-        `flux has ${primary}, but vibecarbon could not note in .vibecarbon/state.json that ci/cd ` +
+        `flux has ${primary}, but carbon8 could not note in .carbon8/state.json that ci/cd ` +
           `ships the code there (${err?.message ?? err}), so status may still name the last ` +
           'deployed commit. the next deploy reads the cluster and notes it: ' +
-          `vibecarbon deploy ${environmentForStack(envName)}`,
+          `carbon8 deploy ${environmentForStack(envName)}`,
       );
     }
   };
@@ -1787,9 +1785,9 @@ export async function runConfigureCicd(envName) {
   noteChanges();
   p.outro(
     c.success(
-      `flux now runs vibecarbon/deploy on ${into}.${left} a push to main deploys once its build ` +
+      `flux now runs carbon8/deploy on ${into}.${left} a push to main deploys once its build ` +
         'is green: the build pins your image there. after you change a secret or the ' +
-        `infrastructure, run vibecarbon deploy ${env}`,
+        `infrastructure, run carbon8 deploy ${env}`,
     ),
   );
 }
@@ -1799,7 +1797,7 @@ export async function runConfigureCicd(envName) {
 // ============================================================================
 
 /**
- * `vibecarbon configure storage <env>`: the optional per-environment app
+ * `carbon8 configure storage <env>`: the optional per-environment app
  * storage key paste (security plan R2). Only a `paste-fence` provider
  * (Hetzner) has anything to paste; the pair goes to `.env.local` under the
  * env's own names (never `.env`), and the next deploy fences it.
@@ -1810,7 +1808,7 @@ export async function runConfigureStorage(envArg) {
   const projectConfig = assertInProjectDir(cwd);
   introCommand('configure storage');
   if (!envArg) {
-    p.log.error('Name the environment: vibecarbon configure storage <env>');
+    p.log.error('Name the environment: carbon8 configure storage <env>');
     process.exit(1);
   }
   const envName = String(envArg).toLowerCase();
@@ -1833,7 +1831,7 @@ export async function runConfigureStorage(envArg) {
   }
   if (S3Class.appKeyScoping !== 'paste-fence') {
     p.outro(
-      `${envName}'s provider cannot scope a key to one bucket, so its app shares the deploy key. \`vibecarbon status\` shows why.`,
+      `${envName}'s provider cannot scope a key to one bucket, so its app shares the deploy key. \`carbon8 status\` shows why.`,
     );
     return;
   }
@@ -1854,12 +1852,12 @@ export async function runConfigureStorage(envArg) {
   secrets.set(names.accessKey, pair.accessKey);
   secrets.set(names.secretKey, pair.secretKey);
   p.outro(
-    `Saved to .env.local, never shipped. Run ${c.info(`vibecarbon deploy ${envName}`)} to hand the app this key and fence it.`,
+    `Saved to .env.local, never shipped. Run ${c.info(`carbon8 deploy ${envName}`)} to hand the app this key and fence it.`,
   );
 }
 
 /**
- * `vibecarbon configure storage -forget <id>`: the operator's word that a
+ * `carbon8 configure storage -forget <id>`: the operator's word that a
  * retired pasted app storage key (projectConfig.retiredAppKeys) has been
  * deleted in the console, so the fences may stop denying it. The next deploy
  * of the project rewrites them. A key an environment still uses is refused.
@@ -1870,7 +1868,7 @@ export async function runForgetAppStorageKey(id) {
   const projectConfig = assertInProjectDir(cwd);
   introCommand('configure storage');
   if (!id) {
-    p.log.error('Name the key: vibecarbon configure storage -forget <access key id>');
+    p.log.error('Name the key: carbon8 configure storage -forget <access key id>');
     process.exit(1);
   }
   const user = Object.entries(projectConfig.environments ?? {}).find(
@@ -1878,7 +1876,7 @@ export async function runForgetAppStorageKey(id) {
   );
   if (user) {
     p.log.error(
-      `${id} is still ${user[0]}'s app storage key, so it cannot be forgotten. Paste a replacement with \`vibecarbon configure storage ${user[0]}\` and deploy first.`,
+      `${id} is still ${user[0]}'s app storage key, so it cannot be forgotten. Paste a replacement with \`carbon8 configure storage ${user[0]}\` and deploy first.`,
     );
     process.exit(1);
   }
@@ -1899,7 +1897,7 @@ export async function runForgetAppStorageKey(id) {
 }
 
 export async function run(args) {
-  // Subcommand routing: `vibecarbon configure cicd <env>` skips the
+  // Subcommand routing: `carbon8 configure cicd <env>` skips the
   // interactive feature menu and runs the GitOps add-on flow directly.
   if (args[0] === 'cicd') {
     return runConfigureCicd(args[1]);
@@ -1909,7 +1907,7 @@ export async function run(args) {
     return runConfigureStorage(args[1]);
   }
 
-  // Direct-feature subcommands: `vibecarbon configure <feature> [provider]`
+  // Direct-feature subcommands: `carbon8 configure <feature> [provider]`
   // (e.g. `configure email resend`) resolve the alias to a FEATURES value and
   // run that single feature, skipping the interactive menu. These are the
   // commands the admin UI advertises.

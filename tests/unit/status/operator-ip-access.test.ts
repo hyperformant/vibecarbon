@@ -72,9 +72,9 @@ function setTTY(isTTY: boolean) {
 beforeEach(() => {
   dir = createTempDir('vc-status-ip-');
   // The deploy key exists, so status gets as far as a remote read.
-  mkdirSync(join(dir, '.vibecarbon'));
+  mkdirSync(join(dir, '.carbon8'));
   for (const env of ['prod', 'staging']) {
-    writeFileSync(join(dir, '.vibecarbon', `deploy_key_${env}`), 'key\n', { mode: 0o600 });
+    writeFileSync(join(dir, '.carbon8', `deploy_key_${env}`), 'key\n', { mode: 0o600 });
   }
   vi.spyOn(process, 'cwd').mockReturnValue(dir);
   // No provider API read: the server-info row stays out of it.

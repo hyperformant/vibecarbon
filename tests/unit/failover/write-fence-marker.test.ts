@@ -7,7 +7,7 @@
  * (envConfig.ha.writeFence), and failover, deploy and status act on it:
  *   - marker, no journal: failover rerun and deploy lift it, one line each;
  *   - journal present: left to the journal flow; deploy refuses a fenced
- *     primary and names vibecarbon failover;
+ *     primary and names carbon8 failover;
  *   - status shows a "database write-fenced" row.
  */
 import { rmSync, writeFileSync } from 'node:fs';
@@ -64,7 +64,7 @@ describe('marker persistence', () => {
   const seed = (env: Record<string, unknown>) => {
     dir = createTempDir('vc-fence-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'myapp', environments: { prod: env } }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -267,17 +267,17 @@ describe('assertRolePrimaryWritable (deploy, after bring-up)', () => {
     expect(warn.mock.calls[0][0]).toMatch(/write-fenced with no failover in flight; lifted it/);
   });
 
-  it('fenced with a journal: refuses and names vibecarbon failover', async () => {
+  it('fenced with a journal: refuses and names carbon8 failover', async () => {
     const { p, r } = run('on', { ha: { writeFence: MARKER, failoverInFlight: JOURNAL } });
     await expect(p).rejects.toThrow(
-      /write-fenced by a failover still in flight; rerun `vibecarbon failover prod` to finish it, or run `vibecarbon failover prod -abort`/,
+      /write-fenced by a failover still in flight; rerun `carbon8 failover prod` to finish it, or run `carbon8 failover prod -abort`/,
     );
     expect(r.calls).toEqual([]);
   });
 
   it('a lift that fails refuses the deploy with the manual fix', async () => {
     const { p } = run('on', { ha: {} }, false);
-    await expect(p).rejects.toThrow(/could not be lifted; .*rerun vibecarbon deploy/);
+    await expect(p).rejects.toThrow(/could not be lifted; .*rerun carbon8 deploy/);
   });
 
   it('readWriteFence parses on/off and nothing else', async () => {
@@ -322,7 +322,7 @@ describe('status shows a write-fenced primary', () => {
         'prod',
       ),
     ).toMatch(
-      /a compose scale stopped mid-cutover; rerun vibecarbon scale prod to finish or roll it back/,
+      /a compose scale stopped mid-cutover; rerun carbon8 scale prod to finish or roll it back/,
     );
   });
 
@@ -330,11 +330,11 @@ describe('status shows a write-fenced primary', () => {
     expect(writeFenceRow({ ha: {} }, { writeFenced: 'off' })).toBeNull();
     expect(writeFenceRow({ ha: {} }, null)).toBeNull();
     expect(writeFenceRow({ ha: { writeFence: MARKER } }, null)).toMatch(
-      /^database write-fenced: .*an interrupted failover or scale left it; vibecarbon deploy lifts it/,
+      /^database write-fenced: .*an interrupted failover or scale left it; carbon8 deploy lifts it/,
     );
     expect(writeFenceRow({ ha: {} }, { writeFenced: 'on' })).toMatch(/database write-fenced/);
     expect(writeFenceRow({ ha: { writeFence: MARKER, failoverInFlight: JOURNAL } }, null)).toMatch(
-      /a failover is in flight; vibecarbon failover finishes it/,
+      /a failover is in flight; carbon8 failover finishes it/,
     );
   });
 

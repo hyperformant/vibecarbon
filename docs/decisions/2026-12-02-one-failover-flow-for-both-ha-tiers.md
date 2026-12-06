@@ -1,7 +1,7 @@
 # 2026-12-02: One failover flow for both HA tiers (#695)
 
 A refactor. `runFailover` (`src/lib/deploy/failover-flow.js`) is the one
-`vibecarbon failover`: the plan and confirmation, the replica proof, the
+`carbon8 failover`: the plan and confirmation, the replica proof, the
 write fence and its lift on an abort, the catch-up gate, the journal, the
 tri-state promote verdict, the split-brain stop, the DNS flip, the role
 swap, the retired side's fence, the first base backup and the terminal

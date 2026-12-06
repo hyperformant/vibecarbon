@@ -57,7 +57,7 @@ async function roleSurface(ip: string, command: string): Promise<string | undefi
     roleFiles.set(ip, wrote);
     return `WALG_ROLE_FILE=${wrote}\n`;
   }
-  if (command.includes('.vibecarbon-role') && command.includes('WALG_ROLE_FILE')) {
+  if (command.includes('.carbon8-role') && command.includes('WALG_ROLE_FILE')) {
     return `WALG_ROLE_FILE=${roleFiles.get(ip) ?? ''}\n`;
   }
   return undefined;
@@ -555,7 +555,7 @@ describe('failoverComposeHA state matrix', () => {
   });
 
   // I-A1: the promoted node never ran the add-on job, so it had no status
-  // file: `vibecarbon status` and the e2e check would wait on nothing. The
+  // file: `carbon8 status` and the e2e check would wait on nothing. The
   // failover runs the same job there (promoted mode: no setups), detached.
   const isJobStart = (c: { command: string }) =>
     c.command.includes('addons-start.sh promoted') && c.command.includes('setsid nohup');
@@ -665,7 +665,7 @@ describe('failoverComposeHA state matrix', () => {
     const error = vi.spyOn(p.log, 'error').mockImplementation(() => {});
     // The arm's own read-back landed; the post-promote read finds standby.
     sshOverride = (c) =>
-      c.includes('.vibecarbon-role') && !c.includes('walg-role.tmp')
+      c.includes('.carbon8-role') && !c.includes('walg-role.tmp')
         ? 'WALG_ROLE_FILE=standby'
         : undefined;
     const { thrown } = await run({ envConfig: baseEnvConfig({ n8n: true }) });
@@ -774,14 +774,14 @@ describe('failoverComposeHA state matrix', () => {
     expectNoMutation(order);
   });
 
-  it('failback before a reconverging deploy refuses and names vibecarbon deploy', async () => {
+  it('failback before a reconverging deploy refuses and names carbon8 deploy', async () => {
     // The roles still name their birth stacks, so the role-swap detector finds
     // no swap: the guard's lastFailover/deployedAt check is what refuses.
     const { order, thrown } = await run({
       envConfig: baseEnvConfig({ lastFailover: '2026-10-05T00:00:00.000Z' }),
     });
     expect(thrown).toBeInstanceOf(FailoverRefusedError);
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expectNoMutation(order);
   });
 
@@ -811,11 +811,11 @@ describe('failoverComposeHA state matrix', () => {
     expectNoMutation(order);
   });
 
-  it('nothing recorded, unplanned: refuses and names vibecarbon deploy', async () => {
+  it('nothing recorded, unplanned: refuses and names carbon8 deploy', async () => {
     const envConfig = baseEnvConfig();
     delete (envConfig.ha as Record<string, unknown>).systemIdentifier;
     const { order, thrown } = await run({ envConfig });
-    expect(thrown?.message).toMatch(/vibecarbon deploy/);
+    expect(thrown?.message).toMatch(/carbon8 deploy/);
     expectNoMutation(order);
   });
 
@@ -834,7 +834,7 @@ describe('failoverComposeHA state matrix', () => {
     expect(captured.fencedIp).toBe(PRIMARY_IP);
     expect(order).not.toContain('swap');
     expect(thrown?.message).toMatch(/kept fenced/);
-    expect(thrown?.message).toMatch(/rerun `vibecarbon failover prod` to finish/);
+    expect(thrown?.message).toMatch(/rerun `carbon8 failover prod` to finish/);
     // Nothing past the promote ran on the promoted node.
     expect(sshCalls.some((c) => c.command.includes('docker restart'))).toBe(false);
   });
@@ -976,7 +976,7 @@ describe('failoverComposeHA planned fence and catch-up (H1)', () => {
   it('a writer stop that cannot be confirmed aborts before the database fence and starts what it stopped (first run)', async () => {
     const { order, thrown } = await run({ primaryReachable: true, fenceFails: true });
     expect(thrown?.message).toMatch(/could not stop the app containers on the old primary/);
-    expect(thrown?.message).toContain('rerun vibecarbon failover prod');
+    expect(thrown?.message).toContain('rerun carbon8 failover prod');
     expect(thrown?.message).not.toMatch(/—/);
     expect(order).not.toContain('dbFence');
     expect(order).not.toContain('dbUnfence');
@@ -1261,8 +1261,8 @@ describe('failoverComposeHA on a role-swapped env (C2)', () => {
     expect(thrown?.message).toMatch(/already failed over/);
     expect(thrown?.message).toMatch(/second failover/);
     expect(thrown?.message).toContain(PRIMARY_IP);
-    expect(thrown?.message).toContain('vibecarbon deploy prod');
-    expect(thrown?.message).not.toContain('vibecarbon destroy');
+    expect(thrown?.message).toContain('carbon8 deploy prod');
+    expect(thrown?.message).not.toContain('carbon8 destroy');
     expect(thrown?.message).not.toMatch(/—/);
     expect(composeSsh.sshRun).not.toHaveBeenCalled();
     expect(composeSsh.sshRunAsync).not.toHaveBeenCalled();
@@ -1384,7 +1384,7 @@ describe('swapHaRoles on compose-ha (the terminal save)', () => {
       ha: { failoverInFlight: { target: 'standby', systemIdentifier: SYSID } },
     });
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'myapp', environments: { prod: env } }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -1593,7 +1593,7 @@ describe('failoverComposeHA arms ACME only where DNS points (HTTP-01)', () => {
       const said = warnings().join('\n');
       expect(said).toContain('ACME issuer is not armed');
       expect(said).toContain('Traefik may be stopped');
-      expect(said).toContain('vibecarbon deploy prod');
+      expect(said).toContain('carbon8 deploy prod');
       expect(said).not.toContain('the site is serving');
     });
 

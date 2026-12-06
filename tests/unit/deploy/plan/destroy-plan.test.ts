@@ -14,7 +14,7 @@ import { planStepNames } from '../../../../src/lib/deploy/plan/step.js';
 // sequence tests below.
 
 // compose / compose-ha: no summary note. No tier deletes a GitHub Environment:
-// vibecarbon creates none, so one there is the operator's own.
+// carbon8 creates none, so one there is the operator's own.
 // remove-stack-state sits between the teardown and the buckets: the compose
 // teardown reaps via direct provider APIs (no `pulumi destroy`), so its stack
 // record must be reconciled explicitly. It keeps the stack exactly when the
@@ -106,7 +106,7 @@ describe('planDestroy(k8s-ha)', () => {
 });
 
 describe('planDestroy leaves GitHub alone', () => {
-  // vibecarbon creates no GitHub Environment, so a destroy deleting one would
+  // carbon8 creates no GitHub Environment, so a destroy deleting one would
   // be deleting the operator's own, with its protection rules and secrets.
   it.each(['compose', 'compose-ha', 'k8s', 'k8s-ha'] as const)(
     '%s plans no GitHub step',

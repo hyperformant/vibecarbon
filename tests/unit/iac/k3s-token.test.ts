@@ -39,7 +39,7 @@ describe('deriveK3sToken', () => {
   // The exact message is pinned: servers a failed first up booted hold the token derived from it, so a changed message gives their rerun a token they never had and no new node could join.
   it('is the hex HMAC-SHA256 of the versioned message, keyed by the passphrase', () => {
     const expected = createHmac('sha256', PASSPHRASE)
-      .update('vibecarbon-k3s-token-v1\0shop\0prod')
+      .update('carbon8-k3s-token-v1\0shop\0prod')
       .digest('hex');
     expect(deriveK3sToken(base)).toBe(expected);
   });

@@ -1,7 +1,7 @@
 /**
  * The one dotenv dialect.
  *
- * Every `.env*` file vibecarbon writes must be read identically by three
+ * Every `.env*` file carbon8 writes must be read identically by three
  * parsers we do not all control: Node's `util.parseEnv` (the CLI, the
  * template's scripts, `tsx --env-file`), Docker Compose (`env_file` and
  * `${…}` interpolation on the server) and Vite's dotenv + dotenv-expand

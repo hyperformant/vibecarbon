@@ -6,10 +6,10 @@
  * `grafana-tls`, for the bare app domain. Traefik's certificate store is
  * global, so it held two certificates that both matched the domain's SNI and
  * picked either one each time it started. The TLS snapshot and restore cover
- * only `vibecarbon-tls`, so after a correct restore the domain could still
+ * only `carbon8-tls`, so after a correct restore the domain could still
  * serve the other serial.
  *
- * The rule: `vibecarbon-tls` is the only certificate the cluster carries for
+ * The rule: `carbon8-tls` is the only certificate the cluster carries for
  * the app's names. Every other router takes it from Traefik's global store by
  * SNI (`tls: {}`), whatever its namespace.
  *
@@ -24,7 +24,7 @@ import { load, loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-const BASE_CERTIFICATE = 'vibecarbon-tls';
+const BASE_CERTIFICATE = 'carbon8-tls';
 
 type Doc = {
   apiVersion?: string;
@@ -81,7 +81,7 @@ const roots = [
     .filter((dir) => existsSync(join(dir, 'kustomization.yaml'))),
 ];
 const rendered = roots.flatMap((dir) => renderKustomization(dir));
-const BASE_NAMESPACE = 'vibecarbon';
+const BASE_NAMESPACE = 'carbon8';
 const isRouter = (doc: Doc) => /^(IngressRoute|IngressRouteTCP|Ingress)$/.test(String(doc.kind));
 
 const certificates = rendered.filter(
@@ -121,9 +121,9 @@ describe('one certificate per name (k8s)', () => {
 
   it(`no router outside the ${BASE_NAMESPACE} namespace names a TLS secret`, () => {
     // Traefik reads tls.secretName from the router's own namespace only, and
-    // vibecarbon-tls lives in ${BASE_NAMESPACE}: a router elsewhere that named
+    // carbon8-tls lives in ${BASE_NAMESPACE}: a router elsewhere that named
     // a secret would name either nothing or a second certificate. It takes
-    // vibecarbon-tls from Traefik's global store by SNI (`tls: {}`) instead.
+    // carbon8-tls from Traefik's global store by SNI (`tls: {}`) instead.
     const outside = rendered.filter(
       ({ doc, namespace }) => isRouter(doc) && namespace !== BASE_NAMESPACE,
     );

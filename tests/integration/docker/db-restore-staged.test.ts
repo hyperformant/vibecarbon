@@ -71,7 +71,7 @@ const WALG_ENV_SH = join(REPO_ROOT, 'carbon/volumes/db/walg-env.sh');
 const WAL_ARCHIVE_SH = join(REPO_ROOT, 'carbon/volumes/db/wal-archive.sh');
 /**
  * The wal-g role directory, bound read-only where docker-compose.prod.yml binds
- * the host's .vibecarbon-role: every database here archives as the primary.
+ * the host's .carbon8-role: every database here archives as the primary.
  */
 const ROLE_DIR = mkdtempSync(join(tmpdir(), 'vctest-role-'));
 chmodSync(ROLE_DIR, 0o755);
@@ -84,7 +84,7 @@ const SCRIPT_MOUNTS = [
   '-v',
   `${WAL_ARCHIVE_SH}:/etc/postgresql/wal-archive.sh:ro`,
   '-v',
-  `${ROLE_DIR}:/var/lib/vibecarbon/role:ro`,
+  `${ROLE_DIR}:/var/lib/carbon8/role:ro`,
 ];
 
 const docker = (args: string[]) =>
@@ -256,7 +256,7 @@ function runRestoreScript(dir: string, backup: string, lineage: string, vol = VO
 }
 
 /**
- * Run carbon/backup/compose-backup.sh the way the cron and `vibecarbon backup`
+ * Run carbon/backup/compose-backup.sh the way the cron and `carbon8 backup`
  * do (`cd <project> && RETAIN=n bash backup/compose-backup.sh`), through the
  * real vc-compose, with a `docker` shim that routes its `compose exec -T db …`
  * into this test's db container. PGPASSWORD mirrors the compose db service env.
@@ -620,7 +620,7 @@ describeDocker('staged restore: the live cluster survives until the backup is pr
       primaryNode: DB_CT,
     });
     expect(fence.ok, JSON.stringify(fence)).toBe(true);
-    const fenceKey = `${folder}/vibecarbon-fence.json`;
+    const fenceKey = `${folder}/carbon8-fence.json`;
     const etag = async () =>
       (await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: fenceKey }))).ETag;
     const etagBefore = await etag();
@@ -777,7 +777,7 @@ describeDocker('staged restore: the live cluster survives until the backup is pr
     const ct = SB_CT;
     const seg = psql('SELECT pg_walfile_name(pg_current_wal_lsn())', ct);
     const segPath = `${PGDATA}/pg_wal/${seg}`;
-    const gapPath = `${PGDATA}/vibecarbon-wal-gap`;
+    const gapPath = `${PGDATA}/carbon8-wal-gap`;
     const archive = (extra: string[] = []) =>
       spawnSync(
         'docker',

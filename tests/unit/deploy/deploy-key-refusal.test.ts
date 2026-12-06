@@ -1,6 +1,6 @@
 /**
  * PR 2 final review C1(a): an environment whose servers exist, deployed from a
- * machine without `.vibecarbon/deploy_key_<env>`, stops before any key is made
+ * machine without `.carbon8/deploy_key_<env>`, stops before any key is made
  * and before any up runs. Before this, a deploy made a new key and ran its up
  * with it: on DigitalOcean the SshKey resource was replaced, the droplet's
  * sshKeys with it, and so the droplet and its database.
@@ -136,7 +136,7 @@ let cwd: ReturnType<typeof vi.spyOn> | undefined;
 let fetchSpy: ReturnType<typeof vi.spyOn> | undefined;
 
 beforeEach(() => {
-  // A project on a machine that never deployed it: no .vibecarbon/ at all.
+  // A project on a machine that never deployed it: no .carbon8/ at all.
   dir = createTempDir('deploy-key-refusal-');
   cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
   keyPath = sshKeyPathFor(ENV, dir);

@@ -307,7 +307,7 @@ describeDocker('compose: secrets reach only the services that use them', () => {
     const config = renderConfig(FULL_FILES());
     for (const p of PROXIES) {
       const nets = networksOf(config.services[p]);
-      expect(nets, p).not.toContain('vibecarbon-network');
+      expect(nets, p).not.toContain('carbon8-network');
       for (const n of nets) expect(config.networks[n]?.internal, `${p} on ${n}`).toBe(true);
       // An internal network means nothing if the proxy publishes a host port.
       expect(config.services[p].ports, `${p} ports`).toBeUndefined();

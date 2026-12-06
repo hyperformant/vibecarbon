@@ -195,7 +195,7 @@ describe('clusterAutoscalerDiagnosticCommands', () => {
     for (const { argv } of cmds) {
       expect(argv[0]).toBe('kubectl');
       expect(argv).toContain('kube-system');
-      expect(argv).not.toContain('vibecarbon');
+      expect(argv).not.toContain('carbon8');
     }
   });
 

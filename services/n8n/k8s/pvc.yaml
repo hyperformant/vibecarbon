@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: n8n-data
   labels:
-    app: vibecarbon-n8n
+    app: carbon8-n8n
     component: automation
   # The CLI's deploy owns this claim: {{K8S_STORAGE_CLASS}} is rendered per
   # cluster, and Flux drops every claim from its build (flux/clusters/*).

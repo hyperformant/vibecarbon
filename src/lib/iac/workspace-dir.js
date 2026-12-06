@@ -20,7 +20,7 @@ const workspaceDirs = new Set();
  * @returns {string}
  */
 export function makeWorkspaceDir() {
-  const dir = makeTempDir('vibecarbon-pulumi-');
+  const dir = makeTempDir('carbon8-pulumi-');
   workspaceDirs.add(dir);
   return dir;
 }

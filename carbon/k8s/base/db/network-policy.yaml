@@ -30,7 +30,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-db
+      app: carbon8-db
   policyTypes:
     - Egress
   egress:

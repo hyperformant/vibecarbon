@@ -91,12 +91,12 @@ export async function githubKnownHosts({ timeout } = {}) {
  * @param {string} envName - the cluster (`prod`, `prod-standby`)
  */
 export function deployKeyTitle(envName) {
-  return `vibecarbon flux ${envName}`;
+  return `carbon8 flux ${envName}`;
 }
 
 /**
  * Add a deploy key to the repo: read-only unless `readOnly` is false (the
- * build's key for vibecarbon/deploy, deploy-branch-guard.js; Flux's never).
+ * build's key for carbon8/deploy, deploy-branch-guard.js; Flux's never).
  *
  * @param {{ owner: string, repo: string, title: string, publicKey: string,
  *   readOnly?: boolean }} args
@@ -230,7 +230,7 @@ export async function rotateFluxDeployKey({
     if (/HTTP 404/.test(String(err?.stderr ?? ''))) {
       throw new Error(
         `adding a deploy key to ${owner}/${repo} needs admin rights on the repo. ` +
-          `ask an admin to give you admin, or to run vibecarbon configure cicd ${environmentForStack(envName)}`,
+          `ask an admin to give you admin, or to run carbon8 configure cicd ${environmentForStack(envName)}`,
       );
     }
     throw err;
@@ -250,7 +250,7 @@ export async function rotateFluxDeployKey({
     await deleteDeployKey({ owner, repo, id: keyId }).catch(() => {});
     throw new Error(
       `another configure cicd changed flux's key on this cluster while this one ran, so this run ` +
-        `removed the key it added and changed nothing. rerun vibecarbon configure cicd ${environmentForStack(envName)} ` +
+        `removed the key it added and changed nothing. rerun carbon8 configure cicd ${environmentForStack(envName)} ` +
         'once the other has finished',
     );
   }

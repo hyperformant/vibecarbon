@@ -13,7 +13,7 @@
  *
  * compose: renderBundle writes the result to `app.env`, and the prod overlay
  * points the app at it (`env_file: !override [app.env]`). k8s: it is the
- * `vibecarbon-app-secrets` Secret the app Deployment's envFrom reads.
+ * `carbon8-app-secrets` Secret the app Deployment's envFrom reads.
  *
  * Census-guarded by tests/unit/deploy/app-runtime-env-census.test.ts: every
  * key the app reads is delivered, and no cloud, DNS or infra credential is.
@@ -42,7 +42,7 @@ const CORE_APP_KEYS = [
   'MAGIC_LINK_ENABLED',
   'TRUSTED_PROXY_HOPS',
   'PROJECT_NAME',
-  'VIBECARBON_ENV',
+  'CARBON8_ENV',
   'REDIS_ENABLED',
   'N8N_ENABLED',
   'METABASE_ENABLED',

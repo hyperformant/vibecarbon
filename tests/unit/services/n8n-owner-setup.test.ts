@@ -1,7 +1,7 @@
 /**
  * The n8n owner setup fails loudly and never ships a shared password.
  *
- * Why. `vibecarbon add n8n` ships services/n8n/scripts/setup.sh. The template
+ * Why. `carbon8 add n8n` ships services/n8n/scripts/setup.sh. The template
  * once carried a second copy and the two drifted: one inserted into a `role`
  * column n8n 2.x no longer has, and its failed psql was swallowed while the
  * script logged success. The other hardcoded the bcrypt hash of "changeme" in

@@ -200,8 +200,8 @@ describe('the last environment under -purge, when its entry is kept', () => {
     expect(line).toMatch(why);
     // Only the -purge rerun: a plain one would move the entry and keep the
     // bucket where no destroy reaches it (retryDestroyCommand).
-    expect(line).toContain('your next `vibecarbon destroy prod -purge` needs this bucket to retry');
-    expect(line).not.toContain('`vibecarbon destroy prod`');
+    expect(line).toContain('your next `carbon8 destroy prod -purge` needs this bucket to retry');
+    expect(line).not.toContain('`carbon8 destroy prod`');
     expect(line).not.toMatch(/\u2014/);
   });
 

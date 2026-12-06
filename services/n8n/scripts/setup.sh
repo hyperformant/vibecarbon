@@ -8,7 +8,7 @@
 # login). With no hash set, which is every production deploy, the owner gets a
 # random value nobody knows: production signs in through ForwardAuth + hooks.js
 # and never needs a password, so no shared password exists.
-# Added via: vibecarbon add n8n
+# Added via: carbon8 add n8n
 
 set -e
 

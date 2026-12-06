@@ -1,10 +1,10 @@
 /**
- * The commits and pushes vibecarbon makes in a project, through the project's
+ * The commits and pushes carbon8 makes in a project, through the project's
  * own git hooks.
  *
  * `configure cicd <env>` commits the k8s/ tree and pushes it, and a compose
  * deploy in push mode commits and pushes the build workflow. Both go through
- * the hooks `vibecarbon create` wrote (src/lib/project-hooks.js) or ones the
+ * the hooks `carbon8 create` wrote (src/lib/project-hooks.js) or ones the
  * builder added: the pre-commit hook lints, and the pre-push hook runs the
  * project's whole test suite. Never `--no-verify`: those hooks
  * are the builder's gate, and they stay the builder's.
@@ -113,7 +113,7 @@ function hookText(cwd, name) {
  * @param {object} o
  * @param {string} o.cwd - the project
  * @param {'commit'|'push'} o.step
- * @param {string} o.rerun - the command that does this again, e.g. `vibecarbon configure cicd prod`
+ * @param {string} o.rerun - the command that does this again, e.g. `carbon8 configure cicd prod`
  * @param {string} [o.target] - where a push went, e.g. `origin main`
  * @returns {string}
  */

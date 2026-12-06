@@ -15,7 +15,7 @@ import {
 
 describe('Compose server type options', () => {
   // Mirrors an EU region catalog: Hetzner does offer the ARM (cax) line in
-  // fsn1/hel1/nbg1, so the builder really is handed these. vibecarbon is
+  // fsn1/hel1/nbg1, so the builder really is handed these. carbon8 is
   // amd64-only, so none of them may reach the operator's picker.
   const mockRegionTypes = [
     { name: 'cpx11', vcpu: 2, ram: 2, disk: 40, cpuType: 'shared', architecture: 'x86' },

@@ -155,7 +155,7 @@ class HybridStore implements RateLimitStore {
     } else if (env.NODE_ENV === 'production') {
       logger.warn(
         'REDIS_URL not configured. Rate limiting uses in-memory store which does not scale across multiple instances. ' +
-          'For production with multiple replicas, configure Redis: vibecarbon add redis'
+          'For production with multiple replicas, configure Redis: carbon8 add redis'
       );
     }
   }

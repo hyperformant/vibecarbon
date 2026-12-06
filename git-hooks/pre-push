@@ -17,7 +17,7 @@
 #
 # That is exactly how release run 32605420027 died (2026-08-22): the commit
 # was rejected by `pnpm lint`, semantic-release aborted during `prepare`, and
-# vibecarbon@0.39.16 never published. Note what it was linting — a tree
+# carbon8@0.39.16 never published. Note what it was linting — a tree
 # semantic-release had just rewritten (bumped package.json, generated
 # CHANGELOG.md). The gate was judging output it had never been designed to see.
 #

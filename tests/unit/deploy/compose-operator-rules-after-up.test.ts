@@ -72,7 +72,7 @@ pulumi.runtime.setMocks(
     },
     call: (args: pulumi.runtime.MockCallArgs) => args.inputs,
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -112,7 +112,7 @@ const declared = async (Provider: ComposeProvider, cidrs: string[]) =>
       sshPublicKey: 'ssh-ed25519 AAAAtest test@example.com',
       location: Object.keys(Provider.REGIONS)[0],
       serverType: Provider.DEFAULT_COMPOSE_TYPE,
-      labels: { 'managed-by': 'vibecarbon' },
+      labels: { 'managed-by': 'carbon8' },
       allowedSshIps: cidrs,
     }),
   );
@@ -164,7 +164,7 @@ describe('every compose program writes the operator SSH rule itself, or leaves i
         }
       });
 
-      // `vibecarbon access add` saves the list, and the next up builds the
+      // `carbon8 access add` saves the list, and the next up builds the
       // program from it: the same resources under the same names, so that up
       // creates no rule, and none REST made meanwhile.
       it('another operator list declares the same rules under the same names', async () => {
@@ -212,8 +212,8 @@ beforeEach(() => {
   dir = createTempDir('compose-operator-rules-');
   cwd = process.cwd();
   process.chdir(dir);
-  mkdirSync(join(dir, '.vibecarbon'));
-  keyPath = join(dir, '.vibecarbon', 'deploy_key_prod');
+  mkdirSync(join(dir, '.carbon8'));
+  keyPath = join(dir, '.carbon8', 'deploy_key_prod');
   writeFileSync(keyPath, 'PRIVATE', { mode: 0o600 });
   writeFileSync(`${keyPath}.pub`, 'ssh-ed25519 AAAAtest test@example.com\n');
   stubNoServers();

@@ -1,5 +1,5 @@
 /**
- * vibecarbon down — runs against a real project + exec-stubbed npm.
+ * carbon8 down — runs against a real project + exec-stubbed npm.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -10,7 +10,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon down', () => {
+describe('carbon8 down', () => {
   let project: string;
   let stubs: ExecStubs;
   beforeEach(() => {

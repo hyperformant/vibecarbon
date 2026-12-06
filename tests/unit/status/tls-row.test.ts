@@ -1,5 +1,5 @@
 /**
- * `vibecarbon status` TLS row.
+ * `carbon8 status` TLS row.
  *
  * The row probes the domain live, because the on-disk record
  * (envConfig.tls) is only what the last deploy saw: a deploy that finished
@@ -106,12 +106,12 @@ describe('checkTls + formatTlsLines', () => {
       probe: pendingProbe,
       readRetry: async () => 'STATE=disarmed\nCOUNT=',
     });
-    expect(tls.retry).toEqual({ kind: 'disarmed', command: 'vibecarbon deploy prod' });
+    expect(tls.retry).toEqual({ kind: 'disarmed', command: 'carbon8 deploy prod' });
     expect(lines).toEqual([
       'TLS',
       '  ● pending  (self-signed certificate)',
       '  the issuer is disarmed on the primary, so no certificate can be issued. Run:',
-      '    vibecarbon deploy prod',
+      '    carbon8 deploy prod',
     ]);
   });
 
@@ -170,12 +170,12 @@ describe('checkTls + formatTlsLines', () => {
       { probe: pendingProbe, readRetry: async () => 'STATE=gave-up\nCOUNT=48' },
       'staging',
     );
-    expect(tls.retry).toEqual({ kind: 'gave-up', count: 48, command: 'vibecarbon deploy staging' });
+    expect(tls.retry).toEqual({ kind: 'gave-up', count: 48, command: 'carbon8 deploy staging' });
     expect(lines).toEqual([
       'TLS',
       '  ● pending  (self-signed certificate)',
       '  gave up after 48 retries. Once the ACME error in the Traefik log is fixed, run:',
-      '    vibecarbon deploy staging',
+      '    carbon8 deploy staging',
     ]);
     // House style: no em dashes in user-facing copy.
     expect(lines.join('\n')).not.toContain('—');

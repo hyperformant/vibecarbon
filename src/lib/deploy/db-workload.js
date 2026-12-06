@@ -52,14 +52,14 @@ export const DB_VOLUME_CLAIM_TEMPLATE = 'data';
 export const DB_PVC = `${DB_VOLUME_CLAIM_TEMPLATE}-${DB_POD}`;
 
 /** The pod label every selector uses (NetworkPolicies, Services, the admin Infrastructure page). */
-export const DB_APP_LABEL = 'vibecarbon-db';
+export const DB_APP_LABEL = 'carbon8-db';
 
 /** `kubectl -l` selector for the db pod. */
 export const DB_POD_SELECTOR = `app=${DB_APP_LABEL}`;
 
 /**
  * kubectl argv (no leading `kubectl`) that runs `argv` in the database
- * container: `-n vibecarbon exec [-i] db-0 -c db -- ...argv`. `stdin` adds
+ * container: `-n carbon8 exec [-i] db-0 -c db -- ...argv`. `stdin` adds
  * `-i`, for a command that reads piped input. `pod` is a name a label lookup
  * returned (getPostgresPod, the status snapshot): that argv names the pod and
  * no container, so kubectl takes the pod's default one, as every caller holding
@@ -72,7 +72,7 @@ export const DB_POD_SELECTOR = `app=${DB_APP_LABEL}`;
  */
 export const dbExecArgv = (argv, { stdin = false, pod } = {}) => [
   '-n',
-  'vibecarbon',
+  'carbon8',
   'exec',
   ...(stdin ? ['-i'] : []),
   ...(pod === undefined ? [DB_POD, '-c', DB_CONTAINER] : [pod]),
@@ -107,7 +107,7 @@ const STANDBY_DB_REBUILD_DOC =
  */
 export function standbyDbRebuildHint(envName) {
   const env = envName || '<env>';
-  const k = (args) => `\`kubectl ${args} -n vibecarbon\``;
+  const k = (args) => `\`kubectl ${args} -n carbon8\``;
   return (
     "If the standby's postgres cannot start at all (a crash loop, a damaged data directory), " +
     'rebuild its db on the STANDBY cluster (never the primary) with ' +
@@ -115,6 +115,6 @@ export function standbyDbRebuildHint(envName) {
     `${k(`wait --for=delete pod/${DB_POD} --timeout=600s`)} then ` +
     `${k(`delete pvc ${DB_PVC}`)} then ` +
     `${k(`scale statefulset/${DB_STATEFULSET} --replicas=1`)} and then ` +
-    `\`vibecarbon deploy ${env}\` seeds it from the primary (${STANDBY_DB_REBUILD_DOC})`
+    `\`carbon8 deploy ${env}\` seeds it from the primary (${STANDBY_DB_REBUILD_DOC})`
   );
 }

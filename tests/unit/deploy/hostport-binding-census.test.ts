@@ -17,7 +17,7 @@ import { loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
-// renderK8sBase renders the vibecarbon-tls Certificate from these.
+// renderK8sBase renders the carbon8-tls Certificate from these.
 const TEST_TLS = {
   dnsNames: ['app.example.test'],
   issuerName: 'letsencrypt-prod',
@@ -62,9 +62,9 @@ const isPlaceholder = (v: string) => /^__[A-Z0-9_]+__$/.test(v.trim());
  */
 function fluxStripped(): Set<string> {
   const perCluster = ['primary'].map((cluster) => {
-    const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/vibecarbon.yaml`);
+    const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/carbon8.yaml`);
     const ks = (loadAll(readFileSync(file, 'utf-8')) as Node[]).find(
-      (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'vibecarbon-base',
+      (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'carbon8-base',
     );
     return new Set<string>(
       (ks?.spec?.patches ?? [])

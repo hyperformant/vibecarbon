@@ -1,22 +1,22 @@
-# 2026-12-01: Only a build of main can move vibecarbon/deploy (#637)
+# 2026-12-01: Only a build of main can move carbon8/deploy (#637)
 
-`configure cicd <env>` now locks `vibecarbon/deploy`, the branch Flux
+`configure cicd <env>` now locks `carbon8/deploy`, the branch Flux
 applies, so only a build of `main` can move it
 (`src/lib/deploy/k8s/deploy-branch-guard.js`). Once per run, after every
 check that can refuse the run and before its push to `main`, it checks for
 admin rights, then sets up four things on the repo: an Actions environment
-`vibecarbon-deploy` whose deployment branches are `main` alone (custom branch
+`carbon8-deploy` whose deployment branches are `main` alone (custom branch
 policies, one policy of type branch, any other removed); a ruleset on
-`refs/heads/vibecarbon/deploy` (`creation`, `update`, `deletion`,
+`refs/heads/carbon8/deploy` (`creation`, `update`, `deletion`,
 `non_fast_forward`) whose only bypass is `DeployKey`, found by name and
 updated in place, and on the run that first makes it, the branch is deleted
 before it and read again after it: unless GitHub confirms it gone (a 404),
 the ruleset is deleted again so the next run starts clean, and the run
 stops; a new ed25519
-deploy key with write access, titled `vibecarbon deploy branch`, whose
+deploy key with write access, titled `carbon8 deploy branch`, whose
 private half (OpenSSH's own format, which the runner's ssh reads) goes on
-`gh`'s stdin into the environment's `VIBECARBON_DEPLOY_KEY` secret; and the
-repo variable `VIBECARBON_GITOPS=true`. Then it removes every other key with
+`gh`'s stdin into the environment's `CARBON8_DEPLOY_KEY` secret; and the
+repo variable `CARBON8_GITOPS=true`. Then it removes every other key with
 that title, and names once any other deploy key that can write, since the
 bypass covers every one. The build's `deploy-branch` job runs only where
 that variable is set, declares the environment, drops `contents: write`
@@ -24,7 +24,7 @@ that variable is set, declares the environment, drops `contents: write`
 that key, trusting only GitHub's published host keys, pinned in the
 workflow; a refused push names a key `configure cicd` replaced mid-build.
 `configure cicd` refuses a build workflow whose job does not use the key,
-naming `vibecarbon upgrade`, and the missing-branch refusal says to run the
+naming `carbon8 upgrade`, and the missing-branch refusal says to run the
 build workflow on `main` when there is nothing new to push. Where the plan
 lacks a part (GitHub's 403 "Upgrade to GitHub Pro or make this repository
 public"), `main` decides: unprotected goes on with one line, protected

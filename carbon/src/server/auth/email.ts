@@ -41,7 +41,7 @@ export async function sendAuthEmail(kind: AuthEmailKind, to: string, url: string
   if (!isEmailConfigured()) {
     logger.warn(
       env.NODE_ENV === 'development' ? { kind, to, url } : { kind, to },
-      `SMTP is not configured, so the ${kind} email was not sent. Set SMTP_* (vibecarbon configure) to deliver auth emails.`
+      `SMTP is not configured, so the ${kind} email was not sent. Set SMTP_* (carbon8 configure) to deliver auth emails.`
     );
     return;
   }

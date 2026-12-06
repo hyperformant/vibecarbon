@@ -36,7 +36,7 @@ const pv = (overrides: Record<string, unknown> = {}) =>
     spec: {
       csi: { driver: 'block.csi.vultr.com', volumeHandle: BLOCK_ID, fsType: 'ext4' },
       persistentVolumeReclaimPolicy: 'Delete',
-      storageClassName: 'vultr-block-storage-vibecarbon',
+      storageClassName: 'vultr-block-storage-carbon8',
       ...overrides,
     },
     status: { phase: 'Bound' },

@@ -340,7 +340,7 @@ describe('VultrProvider.setFirewallRules: a minimal diff', () => {
       const provider = new VultrProvider('t');
       const fw = await provider.findFirewallByName('acme-prod-firewall');
       const rules = provider.buildReplicationFirewallRules(fw, '198.51.100.7');
-      api.create(SSH_B); // `vibecarbon access add` from another terminal
+      api.create(SSH_B); // `carbon8 access add` from another terminal
 
       await provider.setFirewallRules(fw.id, rules, fw);
 

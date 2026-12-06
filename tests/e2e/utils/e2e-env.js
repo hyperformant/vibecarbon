@@ -1,6 +1,6 @@
 /**
  * Shared e2e environment setup: everything the harness establishes before it,
- * or any `vibecarbon` child, touches the network. tests/e2e/runner.ts and
+ * or any `carbon8` child, touches the network. tests/e2e/runner.ts and
  * scripts/iter-step.js both call `setupE2EEnv()`, then `detectRunnerCidr()`
  * once, then `e2eCliEnv()` per child, so a change here reaches both (a
  * hand-rolled iter-step env once missed the staging CA and used production
@@ -174,7 +174,7 @@ export function trustLetsEncryptStagingRoots(opts = {}) {
       // own startup, so it cannot be unlinked on our way out.
       caCertsPath = join(
         tmpdir(),
-        `vibecarbon-e2e-ca-bundle-${process.pid}-${randomBytes(4).toString('hex')}.pem`,
+        `carbon8-e2e-ca-bundle-${process.pid}-${randomBytes(4).toString('hex')}.pem`,
       );
       writeFileSync(
         caCertsPath,
@@ -405,15 +405,15 @@ function assertHostCidr(cidr, what) {
  * export for another project would put ahead of it.
  */
 const INHERITED_STATE_PASSPHRASE_KEYS = [
-  'VIBECARBON_STATE_PASSPHRASE',
+  'CARBON8_STATE_PASSPHRASE',
   'PULUMI_CONFIG_PASSPHRASE',
   'PULUMI_CONFIG_PASSPHRASE_FILE',
 ];
 
 /**
- * Env for a spawned `vibecarbon` CLI child, shared by `runCli` (cli-runner.ts)
+ * Env for a spawned `carbon8` CLI child, shared by `runCli` (cli-runner.ts)
  * and scripts/iter-step.js. Precedence: defaults < process.env < pins < `extra`.
- * VIBECARBON_API_BASE and ALLOWED_SSH_IPS are pins, set after the inherited
+ * CARBON8_API_BASE and ALLOWED_SSH_IPS are pins, set after the inherited
  * spread, so a shell export can neither send telemetry at production nor open
  * the firewall wider than this machine.
  *
@@ -461,11 +461,11 @@ export function e2eCliEnv(extra = {}, base = process.env, opts = {}) {
   assertHostCidr(runnerCidr, 'e2eCliEnv runnerCidr');
 
   const env = {
-    // VIBECARBON_PERF=1 turns on the [perf] stderr lines emitted by every
+    // CARBON8_PERF=1 turns on the [perf] stderr lines emitted by every
     // deploy sub-step (setupServer, buildImageOnServer, pullComposeImages,
     // composeUp, migrations, ...) so the e2e log captures per-stage
     // wall-clock timings. Off-by-default outside e2e.
-    VIBECARBON_PERF: '1',
+    CARBON8_PERF: '1',
     // `create` infers the package manager from npm_config_user_agent, and this
     // harness is launched by `pnpm test:e2e` — so spreading the raw environment
     // made every e2e project pnpm-based. The matrix then never exercised the
@@ -478,11 +478,11 @@ export function e2eCliEnv(extra = {}, base = process.env, opts = {}) {
     // AFTER the spread, because it must beat the inherited environment
     // rather than lose to it.
     //
-    // VIBECARBON_API_BASE is the host the CLI sends its anonymous telemetry
+    // CARBON8_API_BASE is the host the CLI sends its anonymous telemetry
     // and update check to. Pinned to a closed port, so a test child never
     // reports to production and a shell-exported value cannot send it there;
     // the calls fail fast and are swallowed.
-    VIBECARBON_API_BASE: 'http://127.0.0.1:9',
+    CARBON8_API_BASE: 'http://127.0.0.1:9',
     // A pin for the same reason: an inherited ALLOWED_SSH_IPS (a shell
     // export for another project) must not widen an e2e firewall.
     ALLOWED_SSH_IPS: runnerCidr,
@@ -508,7 +508,7 @@ export function e2eCliEnv(extra = {}, base = process.env, opts = {}) {
 
   // Each e2e project makes its own state passphrase. Dropped AFTER `extra`
   // is applied for the inherited names only: a scenario passing its own
-  // VIBECARBON_STATE_PASSPHRASE explicitly keeps it.
+  // CARBON8_STATE_PASSPHRASE explicitly keeps it.
   for (const key of INHERITED_STATE_PASSPHRASE_KEYS) {
     if (!(key in extra)) delete env[key];
   }

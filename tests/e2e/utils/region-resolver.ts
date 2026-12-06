@@ -369,7 +369,7 @@ export async function resolveCapacityPair(
   };
 }
 
-/** What the scale step reads back from `.vibecarbon.json`. */
+/** What the scale step reads back from `.carbon8.json`. */
 export interface DeployedEnv {
   serverType?: string;
   masterServerType?: string;
@@ -385,7 +385,7 @@ export interface DeployedEnv {
  * a target exists at the start. The deploy records its type (compose:
  * `serverType`; k8s: `masterServerType`, since `scale -type` resizes every
  * role) and that type's ladder entry gives the candidates. The first one every
- * resized side sells now is the target, the same read `vibecarbon scale` then
+ * resized side sells now is the target, the same read `carbon8 scale` then
  * makes. `fetchServerTypes` returns early once a class has a catalog and this
  * process has held one since preflight, so the class is cleared first. Throws
  * when the deploy recorded no type or region, the ladder has no entry, or no
@@ -403,7 +403,7 @@ export async function deployedScaleTarget(
   const type = envConfig[field];
   if (!type) {
     throw new Error(
-      `the deploy recorded no ${field} in .vibecarbon/state.json, so the scale target is unknown`,
+      `the deploy recorded no ${field} in .carbon8/state.json, so the scale target is unknown`,
     );
   }
   const candidates = scaleCandidates(scaleTo[type]);
@@ -413,7 +413,7 @@ export async function deployedScaleTarget(
   const pair = isHa ? resolvePair(envConfig) : null;
   const primaryRegion = pair?.primary?.region || envConfig.region;
   if (!primaryRegion) {
-    throw new Error('the deploy recorded no region in .vibecarbon/state.json');
+    throw new Error('the deploy recorded no region in .carbon8/state.json');
   }
   const standbyRegion = isHa ? (pair?.standby?.region ?? envConfig.secondaryRegion) : null;
 

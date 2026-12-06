@@ -1,5 +1,5 @@
 /**
- * One read of a k8s cluster per `vibecarbon status` run.
+ * One read of a k8s cluster per `carbon8 status` run.
  *
  * One `kubectl get nodes,pods,jobs -A -o json` over one ssh call, memoized per
  * cluster: about 16 separate kubectl calls used to make a 2-vCPU master read
@@ -15,7 +15,7 @@ import { DB_CONTAINER, DB_POD_SELECTOR } from '../deploy/db-workload.js';
 import { printable } from '../printable.js';
 import { sshKeyPathFor as defaultGetKey, sshKubectl as defaultKubectl } from '../ssh.js';
 
-const NAMESPACE = 'vibecarbon';
+const NAMESPACE = 'carbon8';
 
 /** The one listing: every node, and every pod and job in every namespace. */
 export const SNAPSHOT_ARGV = ['get', 'nodes,pods,jobs', '-A', '-o', 'json'];
@@ -138,7 +138,7 @@ export function createClusterSnapshots(envName, deps = {}) {
 const [DB_LABEL_KEY, DB_LABEL_VALUE] = DB_POD_SELECTOR.split('=');
 
 /**
- * The db pod: the first `app=vibecarbon-db` pod in the vibecarbon namespace,
+ * The db pod: the first `app=carbon8-db` pod in the carbon8 namespace,
  * as `kubectl get pods -l` would list it.
  *
  * @param {{ pods: object[] }} snapshot

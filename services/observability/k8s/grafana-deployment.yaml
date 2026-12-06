@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: grafana
   labels:
-    app: vibecarbon-grafana
+    app: carbon8-grafana
     component: observability
 spec:
   replicas: 1
@@ -11,11 +11,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: vibecarbon-grafana
+      app: carbon8-grafana
   template:
     metadata:
       labels:
-        app: vibecarbon-grafana
+        app: carbon8-grafana
         component: observability
     spec:
       securityContext:
@@ -64,21 +64,21 @@ spec:
         # pod IPs are ephemeral and Grafana's whitelist is IP-based while k8s
         # identity is label-based, so Traefik can't be named individually here. The
         # REAL control is the default-deny NetworkPolicy in this dedicated
-        # vibecarbon-observability namespace (network-policy.yaml): only {traefik,
+        # carbon8-observability namespace (network-policy.yaml): only {traefik,
         # app} can reach grafana:3000. Requests WITHOUT the header (the app's
         # unauthenticated /api/health poll) are unaffected — the auth-proxy path is
         # skipped when the header is absent. RESIDUAL RISK: the app pod is allowed
         # to reach :3000 for that health poll, so a COMPROMISED app pod could forge
         # X-Authenticated-User → Grafana admin. Bounded (that pod already holds the
         # database role and storage key), and much smaller than before isolation, when EVERY
-        # vibecarbon-namespace pod (n8n/metabase/storage/…) could reach :3000.
+        # carbon8-namespace pod (n8n/metabase/storage/…) could reach :3000.
         # Closing even the app-pod vector needs the app's Grafana liveness check
         # moved off :3000 (documented follow-up).
         - name: GF_AUTH_PROXY_WHITELIST
           value: 10.42.0.0/16
-        # H-9: scoped config/secret local to vibecarbon-observability. Grafana gets
+        # H-9: scoped config/secret local to carbon8-observability. Grafana gets
         # ONLY the three keys it needs (SITE_URL here; ADMIN_EMAIL/ADMIN_PASSWORD
-        # above) — NOT the whole vibecarbon-secrets bundle (no DB or
+        # above) — NOT the whole carbon8-secrets bundle (no DB or
         # storage creds cross into the observability namespace). Both are provisioned into
         # this namespace at deploy time (applyObservabilitySecrets in k3s.js).
         - name: SITE_URL

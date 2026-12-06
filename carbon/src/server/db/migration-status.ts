@@ -2,7 +2,7 @@
  * Where this process's database migrations stand, reported as
  * `migrationStatus` (+ `migrationError`) on `GET /api/health`. Until it is
  * `applied` the server answers every route except /api/health with 503
- * (middleware/migrations-gate.ts), and `vibecarbon deploy` waits on it
+ * (middleware/migrations-gate.ts), and `carbon8 deploy` waits on it
  * together with `adminReady`.
  *
  * - `pending`: not run yet, or waiting on a condition: the database

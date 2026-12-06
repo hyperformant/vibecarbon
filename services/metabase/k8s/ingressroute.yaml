@@ -1,8 +1,8 @@
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: vibecarbon-metabase
-  namespace: vibecarbon
+  name: carbon8-metabase
+  namespace: carbon8
 spec:
   entryPoints:
     - websecure
@@ -19,4 +19,4 @@ spec:
         - name: security-headers
         - name: strip-admin-metabase-prefix
   tls:
-    secretName: vibecarbon-tls
+    secretName: carbon8-tls

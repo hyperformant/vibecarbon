@@ -6,10 +6,10 @@ Guidance for AI coding agents working on this repository.
 
 ## Project Overview
 
-Vibecarbon is a CLI tool, MIT licensed, that generates production-ready software applications with Hono + Vite + React 19 on its own Postgres 17 (Better Auth for sign-in, Drizzle for data, Traefik at the edge; extras such as observability and Redis arrive through `vibecarbon add`). The repository contains:
+Carbon8 is a CLI tool, MIT licensed, that generates production-ready software applications with Hono + Vite + React 19 on its own Postgres 17 (Better Auth for sign-in, Drizzle for data, Traefik at the edge; extras such as observability and Redis arrive through `carbon8 add`). The repository contains:
 
 1. **CLI tools** (`src/`): `cli.js` (entry point) + command modules (`next.js`, `create.js`, `up.js`, `down.js`, `status.js`, `reset.js`, `add.js`, `remove.js`, `configure.js`, `upgrade.js`, `telemetry.js`, `deploy.js`, `destroy.js`, `backup.js`, `restore.js`, `failover.js`, `scale.js`, `update.js`, `shell.js`, `diagnose.js`, `console.js`, `access.js`)
-2. **Template directory** (`carbon/`): The complete template that gets copied and configured when users run `vibecarbon create`
+2. **Template directory** (`carbon/`): The complete template that gets copied and configured when users run `carbon8 create`
 3. **Test suite** (`tests/`): Comprehensive Vitest test suite
 
 ### CLI Commands
@@ -18,29 +18,29 @@ The block below is generated from each command's `SPEC` by `pnpm docs:cli`. Don'
 
 <!-- BEGIN GENERATED: commands -->
 ```bash
-vibecarbon ?  /  vibecarbon next  # Tell me what to do next, and offer to run it
-vibecarbon create <project-name>  # Create a new Vibecarbon project
-vibecarbon up                     # Start the local development environment
-vibecarbon down                   # Stop the local development environment
-vibecarbon down -orphans          # Remove local stacks whose project folder is gone or moved
-vibecarbon status [env]           # Show project and deployment status
-vibecarbon reset                  # Reset the local environment (removes all data)
-vibecarbon add [feature]          # Add features (observability, redis)
-vibecarbon remove [feature]       # Remove features from a project
-vibecarbon configure              # Configure external services and settings: billing, OAuth, SMTP, CI/CD, globalization, and more
-vibecarbon upgrade                # Upgrade infrastructure files to the latest template
-vibecarbon telemetry [on|off]     # Control anonymous usage analytics (status by default)
-vibecarbon deploy [env]           # Deploy an environment (interactive picker for mode and region)
-vibecarbon destroy [env]          # Tear down a cloud environment
-vibecarbon backup [env]           # Create or list database backups
-vibecarbon restore [env]          # Restore the database from a backup
-vibecarbon failover [env]         # Initiate failover to the standby region
-vibecarbon scale [env]            # Scale worker nodes and instance sizes
-vibecarbon update [env]           # Install system updates and restart servers when needed
-vibecarbon shell [env]            # Open an interactive bash with KUBECONFIG and cloud credentials exported
-vibecarbon diagnose [env]         # Dump cluster state (nodes, pods, Flux, network) to ~/.vibecarbon/diag-*
-vibecarbon console <node>         # Open Hetzner's web VNC console for a node
-vibecarbon access [subcommand]    # Manage the SSH and k8s-API operator-CIDR allowlist
+carbon8 ?  /  carbon8 next     # Tell me what to do next, and offer to run it
+carbon8 create <project-name>  # Create a new Carbon8 project
+carbon8 up                     # Start the local development environment
+carbon8 down                   # Stop the local development environment
+carbon8 down -orphans          # Remove local stacks whose project folder is gone or moved
+carbon8 status [env]           # Show project and deployment status
+carbon8 reset                  # Reset the local environment (removes all data)
+carbon8 add [feature]          # Add features (observability, redis)
+carbon8 remove [feature]       # Remove features from a project
+carbon8 configure              # Configure external services and settings: billing, OAuth, SMTP, CI/CD, globalization, and more
+carbon8 upgrade                # Upgrade infrastructure files to the latest template
+carbon8 telemetry [on|off]     # Control anonymous usage analytics (status by default)
+carbon8 deploy [env]           # Deploy an environment (interactive picker for mode and region)
+carbon8 destroy [env]          # Tear down a cloud environment
+carbon8 backup [env]           # Create or list database backups
+carbon8 restore [env]          # Restore the database from a backup
+carbon8 failover [env]         # Initiate failover to the standby region
+carbon8 scale [env]            # Scale worker nodes and instance sizes
+carbon8 update [env]           # Install system updates and restart servers when needed
+carbon8 shell [env]            # Open an interactive bash with KUBECONFIG and cloud credentials exported
+carbon8 diagnose [env]         # Dump cluster state (nodes, pods, Flux, network) to ~/.carbon8/diag-*
+carbon8 console <node>         # Open Hetzner's web VNC console for a node
+carbon8 access [subcommand]    # Manage the SSH and k8s-API operator-CIDR allowlist
 ```
 <!-- END GENERATED: commands -->
 
@@ -136,11 +136,11 @@ The reasons and the full list of sites: [docs/internals.md](./docs/internals.md#
 
 ### CLI conventions
 
-- **Flags are single-dash only** (`-mode k8s`, `-y`); `--long` forms are rejected by the parser. The one exception is a top-level `vibecarbon --version`, which `src/cli.js` answers before any parsing. Only `-h`/`-v`/`-y`/`-l` are single-letter; everything else is spelled out. Every command declares a `SPEC` consumed by `parseFlagsOrExit` (`src/lib/cli/parse-flags.js`), which also renders help and handles `-h`/`-v` uniformly.
+- **Flags are single-dash only** (`-mode k8s`, `-y`); `--long` forms are rejected by the parser. The one exception is a top-level `carbon8 --version`, which `src/cli.js` answers before any parsing. Only `-h`/`-v`/`-y`/`-l` are single-letter; everything else is spelled out. Every command declares a `SPEC` consumed by `parseFlagsOrExit` (`src/lib/cli/parse-flags.js`), which also renders help and handles `-h`/`-v` uniformly.
 - **Interactive-by-default**: a bare command opens prompts; positionals/flags are optional prompt seeds. Off-TTY invocations must pass the flags named by `requireTTYOrFlags`.
 - **Exit codes**: `0` success, `1` any failure (usage errors included: there is no exit-2 convention), `130`/`143` on SIGINT/SIGTERM. Fatal errors either `process.exit(1)` after printing context or throw to cli.js's central handler (which prints `Error: <msg>` and exits 1).
 - **Error output idioms** (pick by layer): argument/usage errors print `✗ <msg>` to stderr via `parseFlagsOrExit`; mid-flow interactive failures use `p.log.error(...)` (clack gutter); user-initiated cancels use `p.cancel(...)` + exit 0; only cli.js's top-level catch prints the bare `Error:` prefix. Don't hand-roll new variants.
-- **Command openers**: `introCommand('<name>')` (`src/lib/cli/intro.js`) prints the banner + `vibecarbon <name> v<VERSION>` intro; env-scoped deploy-side commands resolve their environment through `resolveEnvContext` (`src/lib/cli/env-context.js`).
+- **Command openers**: `introCommand('<name>')` (`src/lib/cli/intro.js`) prints the banner + `carbon8 <name> v<VERSION>` intro; env-scoped deploy-side commands resolve their environment through `resolveEnvContext` (`src/lib/cli/env-context.js`).
 - **Context-sensitive messages are part of the feature.** When the CLI detects a specific scenario, its message names what happened, why it matters, and the exact command or edit that fixes it. Examples: a missing prerequisite, a conflicting stack, a refused action, or something left behind. Use the existing voice (lowercase hints via `p.log.info`, no em dashes). Unit tests assert the key strings for each scenario. A bare error with no next step is incomplete.
 - **Comments state the current rule and why, in at most 12 lines.** The incident, run ids, dates and "before this we did X" go in the PR message, where git keeps them. An explanation that truly needs more room goes in `docs/internals.md` with a one-line pointer. The pre-commit hook refuses an added comment over 12 lines of prose (`scripts/check-comment-length.js`; JSDoc tags and a `Why: docs/decisions/...` pointer do not count); long comments already in the tree are left until someone grows them.
 - **No em dash in user copy** (`src/`, `carbon/`, `docs/`, `README.md`): use a period, comma, colon or parentheses. Hyphens and en dashes in ranges are fine. The pre-commit hook refuses a commit that adds one (`scripts/check-no-em-dash.js`); lines already in the tree are left until someone edits them. This rule is for this repo only: never copy it into `carbon/` or into what `create` generates.
@@ -153,9 +153,9 @@ When modifying template files in `carbon/`, these placeholders are replaced at g
 - `{{PROJECT_NAME}}` - User's project name (machine slug: containers, k8s resources)
 - `{{PROJECT_DISPLAY_NAME}}` - Human-facing name (browser titles, PWA manifest, emails, legal copy); defaults to the titleized slug, overridable via `-display-name`
 - `{{ADMIN_EMAIL}}` - Admin user email (entered during creation)
-- `{{GITHUB_OWNER}}`, `{{SITE_URL}}` - GitOps owner and the app's public origin. `create` bakes the owner as the project name; `configure cicd` and the GitOps deploy point the refs at the real owner and repo through `writeGitHubRefs` and record the pair (`github` in `.vibecarbon.json`)
+- `{{GITHUB_OWNER}}`, `{{SITE_URL}}` - GitOps owner and the app's public origin. `create` bakes the owner as the project name; `configure cicd` and the GitOps deploy point the refs at the real owner and repo through `writeGitHubRefs` and record the pair (`github` in `.carbon8.json`)
 - `{{DB_PASSWORD}}`, `{{REPL_PASSWORD}}`, `{{ADMIN_PASSWORD}}` - Secret placeholders (the admin password is entered during creation): never substituted into checked-in files; their values go to `.env.local` and deploy patches them in (`SECRET_PLACEHOLDERS` in `src/create.js`)
-- Deploy-time placeholders (`{{DOMAIN}}`, `{{DB_IMAGE}}`, `{{WALG_S3_PREFIX_BASE}}`, `{{K8S_STORAGE_CLASS}}`, ...) stay in the scaffold and are filled by `vibecarbon deploy`
+- Deploy-time placeholders (`{{DOMAIN}}`, `{{DB_IMAGE}}`, `{{WALG_S3_PREFIX_BASE}}`, `{{K8S_STORAGE_CLASS}}`, ...) stay in the scaffold and are filled by `carbon8 deploy`
 
 **Edits the CLI makes after create** (`src/lib/template-edits.js`): a new post-create edit of a template-tracked file joins `templateEdits`, or the next template move strands that file behind a `.upgrade-new`. A workflow file a command writes whole gets its hash appended in `src/lib/shipped-workflows.js` when it changes. How `upgrade` undoes and reapplies these: [docs/internals.md](./docs/internals.md#edits-the-cli-makes-after-create).
 
@@ -163,7 +163,7 @@ When modifying template files in `carbon/`, these placeholders are replaced at g
 
 Generated projects ship English only. The locale files in
 `carbon/src/client/locales/` are the language set (the app globs that
-directory rather than reading a list), and `vibecarbon configure globalization`
+directory rather than reading a list), and `carbon8 configure globalization`
 is what adds or removes one. Before writing a user-facing string in `carbon/`,
 read the Localization section of [carbon/AGENTS.md](./carbon/AGENTS.md): it
 decides whether the string needs translating, and it always needs to go through
@@ -181,7 +181,7 @@ The rules. The lists, the reasons and the step-by-step procedures are in [docs/i
 - **A change under `docker/node-runtime/` or to the db image** bumps its `-r<N>` revision and fingerprint together.
 - **The app image reaches servers only through `deliverImage`.** `buildRemote` is for direct mode only.
 - **Release order:** merge the image change, let its publish workflow run, flip a new package public, pin the digest, then release. Before a release that changes default sizes, run `node scripts/cost-grid.js --write`.
-- **Debugging an ImagePullBackOff or ACME failure on k8s:** first check whether a placeholder reached the cluster (`app.example.com`, `ghcr.io/{{`). A standby Certificate on `vibecarbon-standby-selfsigned` is by design.
+- **Debugging an ImagePullBackOff or ACME failure on k8s:** first check whether a placeholder reached the cluster (`app.example.com`, `ghcr.io/{{`). A standby Certificate on `carbon8-standby-selfsigned` is by design.
 
 ## Agent Team Workflow
 
@@ -218,11 +218,11 @@ Finish the review rounds on the local branch, then push once. Every push runs th
 
 ## Working on Template Files
 
-When modifying files in `carbon/`, follow `carbon/AGENTS.md` for architecture, patterns, and mandatory security rules. (`carbon/CLAUDE.md`, `carbon/.github/copilot-instructions.md`, and `carbon/.cursor/rules/vibecarbon.mdc` are thin pointers to it.)
+When modifying files in `carbon/`, follow `carbon/AGENTS.md` for architecture, patterns, and mandatory security rules. (`carbon/CLAUDE.md`, `carbon/.github/copilot-instructions.md`, and `carbon/.cursor/rules/carbon8.mdc` are thin pointers to it.)
 
 For running and testing the template locally (the dev-file pattern and placeholder handling), see `carbon/DEVELOPMENT.md`. It ships into generated projects, so keep its content end-user-safe.
 
-**Package managers differ by side of the repo**: the root CLI uses **pnpm**; `carbon/` and every generated project use **npm**. Running vibecarbon already requires `npx`, so npm is guaranteed present. Requiring pnpm would mean a customer has to install something before their generated project works. `-pm pnpm` / `-pm bun` still adapt the template at create time (`src/lib/package-manager.js`, plus the script rewrite in `src/create.js`). Never introduce a `packageManager` pin into the npm template. That routes the project through corepack and reintroduces the extra dependency.
+**Package managers differ by side of the repo**: the root CLI uses **pnpm**; `carbon/` and every generated project use **npm**. Running carbon8 already requires `npx`, so npm is guaranteed present. Requiring pnpm would mean a customer has to install something before their generated project works. `-pm pnpm` / `-pm bun` still adapt the template at create time (`src/lib/package-manager.js`, plus the script rewrite in `src/create.js`). Never introduce a `packageManager` pin into the npm template. That routes the project through corepack and reintroduces the extra dependency.
 
 Security dependency pins live in **two** places in `carbon/package.json`: top-level `overrides` (npm/bun) and `pnpm.overrides` (pnpm). Both use the same `name@<range>` selector syntax; keep them identical: `tests/unit/template/package-overrides-parity.test.ts` fails if they drift.
 
@@ -231,10 +231,10 @@ Security dependency pins live in **two** places in `carbon/package.json`: top-le
 To run/test the `carbon/` template in place (the contributor inner loop), use `pnpm dev` from the repo root:
 
 ```bash
-pnpm dev         # ensures carbon/ has a dev env (runs dev:init if .env/.env.local are missing), then runs `vibecarbon up` in carbon/
-pnpm dev:stop    # the opposite: runs `vibecarbon down` in carbon/, stopping the dev stack's Docker services
+pnpm dev         # ensures carbon/ has a dev env (runs dev:init if .env/.env.local are missing), then runs `carbon8 up` in carbon/
+pnpm dev:stop    # the opposite: runs `carbon8 down` in carbon/, stopping the dev stack's Docker services
 ```
 
-Generated projects never hit a missing-env wall: `vibecarbon create` writes their `.env`/`.env.local` at create time. Only the `carbon/` source tree has no create step, and its env files are gitignored, so a fresh checkout has none. `pnpm dev` (`scripts/dev.js`) bootstraps them, then starts the stack via the working-tree CLI (`src/cli.js`) rather than whatever `vibecarbon` is globally linked. Running `vibecarbon up` directly from `carbon/` still works, but requires you to `pnpm dev:init` first.
+Generated projects never hit a missing-env wall: `carbon8 create` writes their `.env`/`.env.local` at create time. Only the `carbon/` source tree has no create step, and its env files are gitignored, so a fresh checkout has none. `pnpm dev` (`scripts/dev.js`) bootstraps them, then starts the stack via the working-tree CLI (`src/cli.js`) rather than whatever `carbon8` is globally linked. Running `carbon8 up` directly from `carbon/` still works, but requires you to `pnpm dev:init` first.
 
 Never parse env text by hand or build a `KEY=value` line yourself. `src/lib/dotenv.js` (copied byte for byte to `carbon/scripts/lib/dotenv.js`) is the one reader and writer of every `.env*` file, and `tests/unit/lib/dotenv-dialect-census.test.ts` fails on anything that goes around it. The grammar and why: [docs/internals.md](./docs/internals.md#the-dotenv-dialect).

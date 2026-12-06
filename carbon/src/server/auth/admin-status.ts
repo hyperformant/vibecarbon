@@ -1,7 +1,7 @@
 /**
  * The ADMIN_EMAIL super admin's state in this process, reported as
  * `adminReady` + `adminStatus` on the public `GET /api/health`, which
- * `vibecarbon deploy` waits on. Only the state is exposed, never the email
+ * `carbon8 deploy` waits on. Only the state is exposed, never the email
  * or the cause.
  * - `pending`: waiting on the database, the migrations (`migrationStatus`
  *   says if they failed) or a standby without the admin row; db/startup.ts

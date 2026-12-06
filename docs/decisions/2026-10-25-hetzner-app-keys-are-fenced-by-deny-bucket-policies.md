@@ -2,12 +2,12 @@
 
 Hetzner keys can only be made in the console, and every key reaches every
 bucket in the project. When the operator pastes an environment's app key, the
-deploy puts a policy on every bucket vibecarbon manages for the project (the
+deploy puts a policy on every bucket carbon8 manages for the project (the
 state bucket, every backups bucket that holds backups, each environment's app
 bucket, and the app bucket a destroyed environment kept) that denies every
 other environment's pasted key (`src/lib/deploy/hetzner-app-key-fence.js`). A
 replaced key, or the key of a destroyed environment, is retired
-(`retiredAppKeys`) and denied everywhere until the operator runs `vibecarbon
+(`retiredAppKeys`) and denied everywhere until the operator runs `carbon8
 configure storage -forget <id>`: the CLI cannot revoke a Hetzner key.
 
 **Why:** each key is its own principal,
@@ -15,7 +15,7 @@ configure storage -forget <id>`: the CLI cannot revoke a Hetzner key.
 (real-account spike, 2026-10-20, in
 `docs/research/2026-10-object-storage-key-scoping.md`). A policy cannot stop
 the app key from listing bucket names, creating buckets, using a bucket made
-outside vibecarbon, or deleting an empty fenced bucket.
+outside carbon8, or deleting an empty fenced bucket.
 
 **Do not undo:** a NoSuchBucket is never taken at its word: a Hetzner store
 asked about a bucket of another region answers NoSuchBucket, so the bucket is

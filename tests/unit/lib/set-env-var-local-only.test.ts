@@ -10,7 +10,7 @@ describe('setEnvVar localOnly', () => {
   beforeEach(() => {
     projectDir = join(
       tmpdir(),
-      `vibecarbon-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `carbon8-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(join(projectDir, '.env.local'), '');

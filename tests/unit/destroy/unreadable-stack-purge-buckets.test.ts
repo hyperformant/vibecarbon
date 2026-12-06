@@ -198,7 +198,7 @@ function destroyCtx() {
       } as Record<string, unknown> & { leaks: ReturnType<typeof createLeakLedger> },
       spinner,
       tracker: { spinner: () => spinner },
-      cwd: '/tmp/vibecarbon-unreadable-purge-nowhere',
+      cwd: '/tmp/carbon8-unreadable-purge-nowhere',
       isK8s: true,
     },
     stops,
@@ -224,7 +224,7 @@ function reruns(ctx: Ctx, stops: string[]) {
     ...ctx.results.leaks.entries.map((e: { hint?: string }) => e.hint ?? ''),
     ...stops,
   ].join('\n');
-  return [...text.matchAll(/`(vibecarbon destroy[^`]*)`/g)].map((m) => m[1]);
+  return [...text.matchAll(/`(carbon8 destroy[^`]*)`/g)].map((m) => m[1]);
 }
 
 type Saved = {
@@ -275,9 +275,9 @@ describe('a -purge destroy whose stack record settleUnreadableStacks keeps', () 
     expect(onDisk().destroyedEnvironments?.staging).toBeUndefined();
 
     const named = reruns(ctx, stops);
-    expect(stack[0].hint).toContain('`vibecarbon destroy staging -purge` again');
+    expect(stack[0].hint).toContain('`carbon8 destroy staging -purge` again');
     expect(named.length).toBeGreaterThan(2);
-    expect(new Set(named)).toEqual(new Set(['vibecarbon destroy staging -purge']));
+    expect(new Set(named)).toEqual(new Set(['carbon8 destroy staging -purge']));
   });
 });
 

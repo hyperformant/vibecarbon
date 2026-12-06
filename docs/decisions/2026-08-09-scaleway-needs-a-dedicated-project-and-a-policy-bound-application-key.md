@@ -1,6 +1,6 @@
 # 2026-08-09: Scaleway needs a dedicated Project and a policy-bound application key
 
-Each vibecarbon project deploys into its own Scaleway Project. The API key
+Each carbon8 project deploys into its own Scaleway Project. The API key
 belongs to an IAM application with a policy attached, and its "preferred
 Project for Object Storage" is that same Project. The guided setup
 (`src/lib/scaleway-guided-setup.js`) walks the console in that order:

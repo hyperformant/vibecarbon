@@ -4,7 +4,7 @@
  *
  * npm, pnpm, bun and yarn publish their resolved config and run context to
  * children as lowercase `npm_*`, `pnpm_*`, `bun_*` and `yarn_*` variables, so
- * a vibecarbon run under a wrapper hands its dialect to the npm we spawn, and
+ * a carbon8 run under a wrapper hands its dialect to the npm we spawn, and
  * npm 12 fails on some of it (EALLOWSCRIPTS). Whole namespaces are dropped,
  * not names. Uppercase (`NPM_CONFIG_REGISTRY`, set by people and CI) is kept,
  * and so are `PNPM_HOME`, `BUN_INSTALL` and `COREPACK_*` (where tools live).

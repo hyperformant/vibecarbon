@@ -15,7 +15,7 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 //
 // Wired into compose-single (orchestrator) + compose-ha (both nodes) deploys
 // so a fresh deploy schedules backups instead of relying on a later
-// `vibecarbon scale` event. The SSH script runner is injected so the cron-line
+// `carbon8 scale` event. The SSH script runner is injected so the cron-line
 // construction is unit-testable without a real server.
 // ---------------------------------------------------------------------------
 

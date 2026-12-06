@@ -197,10 +197,10 @@ describe('HetznerProvider.applyOperatorCidrs (C9)', () => {
   });
 
   it('deletes leftover inbound tcp/5432 and tcp/6543 rules, touching nothing else', async () => {
-    // The database has no public port (operators use `vibecarbon shell` /
+    // The database has no public port (operators use `carbon8 shell` /
     // SSH). A firewall from before the external pooler was retired still
     // carries operator-CIDR rules on 5432/6543; the next reconcile (any
-    // `vibecarbon access` change, or the auto-add on deploy) removes them.
+    // `carbon8 access` change, or the auto-add on deploy) removes them.
     // SSH, the k8s API, HTTPS, the WireGuard replication rule and egress
     // stay exactly as they were (SSH/k8s API get the new CIDRs as always).
     const rulesWithDbPorts = [

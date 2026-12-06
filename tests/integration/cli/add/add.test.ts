@@ -1,8 +1,8 @@
 /**
- * vibecarbon add — comprehensive matrix against a real project.
+ * carbon8 add — comprehensive matrix against a real project.
  *
- * Each test gets a fresh clone of `vibecarbon create` output. Verifies
- * .vibecarbon.json mutation + the actual filesystem effects users
+ * Each test gets a fresh clone of `carbon8 create` output. Verifies
+ * .carbon8.json mutation + the actual filesystem effects users
  * encounter.
  */
 import {
@@ -26,10 +26,10 @@ import {
 } from '../../_harness/index.js';
 
 function readManifest(p: string): { services?: Record<string, unknown> } {
-  return JSON.parse(readFileSync(join(p, '.vibecarbon.json'), 'utf-8'));
+  return JSON.parse(readFileSync(join(p, '.carbon8.json'), 'utf-8'));
 }
 
-describe('vibecarbon add', () => {
+describe('carbon8 add', () => {
   let project: string;
   beforeEach(() => {
     project = realProject();
@@ -64,7 +64,7 @@ describe('vibecarbon add', () => {
 
   describe('feature add (compose mode, default)', () => {
     it.each(['observability', 'redis'])(
-      'add %s records the service in .vibecarbon.json',
+      'add %s records the service in .carbon8.json',
       (feature) => {
         const r = runCli('add', [feature, '-y'], { cwd: project, timeoutMs: 30_000 });
         assertSuccess(r);
@@ -212,9 +212,9 @@ describe('vibecarbon add', () => {
         join(project, 'k8s/base/observability/kustomization.yaml'),
         'utf-8',
       );
-      expect(obsKust).toContain('namespace: vibecarbon-observability');
+      expect(obsKust).toContain('namespace: carbon8-observability');
       // ...but are deliberately NOT wired into the base kustomization: base sets
-      // `namespace: vibecarbon`, whose transformer would override the child
+      // `namespace: carbon8`, whose transformer would override the child
       // namespace and defeat the isolation. applyK3sManifests applies it as a
       // SEPARATE kustomization (mirrors cluster-autoscaler).
       const baseKust = readFileSync(join(project, 'k8s/base/kustomization.yaml'), 'utf-8');
@@ -228,7 +228,7 @@ describe('vibecarbon add', () => {
       // (deployK8sGitOps) instead of silently shipping the un-isolated vuln.
       destroyRealProject(project);
       project = realProject();
-      const configPath = join(project, '.vibecarbon.json');
+      const configPath = join(project, '.carbon8.json');
       const config = JSON.parse(readFileSync(configPath, 'utf-8'));
       config.cicdEnabled = true;
       writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);

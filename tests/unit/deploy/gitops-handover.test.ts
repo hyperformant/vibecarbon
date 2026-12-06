@@ -80,7 +80,7 @@ const hasMain = (origin: string) => {
 function gitopsProject() {
   const made = withGitOrigin(createdK8sProject());
   writeFileSync(
-    join(made.project, '.vibecarbon.json'),
+    join(made.project, '.carbon8.json'),
     `${JSON.stringify({ projectName: 'proj' })}\n`,
   );
   return made;
@@ -221,7 +221,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       (e: Error) => e,
     );
     expect(err?.message).toBe(
-      'flux on prod has its new key and follows vibecarbon/deploy, but has not finished ' +
+      'flux on prod has its new key and follows carbon8/deploy, but has not finished ' +
         'applying it.\nflux did not finish',
     );
   });
@@ -296,8 +296,8 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
       `${FLUX_CLUSTER_FILE} still has flux read your repo over https, which needs a token github ` +
         'takes back after every workflow run. changing its url: to ' +
         'ssh://git@github.com/proj/proj is enough. the new cluster file has that url too: take it ' +
-        `with vibecarbon upgrade (upgrade -y may have left it beside yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
-        'then rerun vibecarbon configure cicd prod',
+        `with carbon8 upgrade (upgrade -y may have left it beside yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
+        'then rerun carbon8 configure cicd prod',
     );
     expect(refuseUnreadyGitopsProject).toBeTypeOf('function');
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod-standby' })).toThrow(
@@ -313,7 +313,7 @@ describe('deployK8sGitOps hands the cluster to Flux itself', () => {
 });
 
 describe('deployK8sGitOps hands Flux the branch the build pins', () => {
-  // A cluster file from before the vibecarbon/deploy branch follows main,
+  // A cluster file from before the carbon8/deploy branch follows main,
   // where the image line names a tag each node resolves from its own cache.
   it.each([
     ['main', '    branch: main\n', 'the main branch'],
@@ -325,8 +325,8 @@ describe('deployK8sGitOps hands Flux the branch the build pins', () => {
       const { project, origin } = gitopsProject();
       const clusterFile = join(project, FLUX_CLUSTER_FILE);
       const text = readFileSync(clusterFile, 'utf-8');
-      expect(text).toContain('    branch: vibecarbon/deploy\n');
-      const off = text.replace('    branch: vibecarbon/deploy\n', ref);
+      expect(text).toContain('    branch: carbon8/deploy\n');
+      const off = text.replace('    branch: carbon8/deploy\n', ref);
       writeFileSync(clusterFile, off);
       const err = await deploy(project).then(
         () => null,
@@ -334,10 +334,10 @@ describe('deployK8sGitOps hands Flux the branch the build pins', () => {
       );
       expect(err?.message).toBe(
         `${FLUX_CLUSTER_FILE} has flux follow ${said}, but your app reaches a cluster through ` +
-          'vibecarbon/deploy: the build of main pins each new image there. set its ref to ' +
-          'branch: vibecarbon/deploy, or take the new cluster file, which has that branch, with ' +
-          'vibecarbon upgrade (upgrade -y may have left it beside yours as ' +
-          `${FLUX_CLUSTER_FILE}.upgrade-new). then rerun vibecarbon configure cicd prod`,
+          'carbon8/deploy: the build of main pins each new image there. set its ref to ' +
+          'branch: carbon8/deploy, or take the new cluster file, which has that branch, with ' +
+          'carbon8 upgrade (upgrade -y may have left it beside yours as ' +
+          `${FLUX_CLUSTER_FILE}.upgrade-new). then rerun carbon8 configure cicd prod`,
       );
       // configure cicd asks the same question before its gate.
       expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod-standby' })).toThrow(
@@ -355,8 +355,8 @@ describe('deployK8sGitOps hands Flux the branch the build pins', () => {
     writeFileSync(
       clusterFile,
       readFileSync(clusterFile, 'utf-8').replace(
-        '    branch: vibecarbon/deploy\n',
-        '    # branch: vibecarbon/deploy\n    branch: main\n',
+        '    branch: carbon8/deploy\n',
+        '    # branch: carbon8/deploy\n    branch: main\n',
       ),
     );
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
@@ -365,16 +365,16 @@ describe('deployK8sGitOps hands Flux the branch the build pins', () => {
   });
 });
 
-describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', () => {
+describe('deployK8sGitOps needs a build workflow that moves carbon8/deploy', () => {
   // A workflow stage 1 installed before the deploy-branch job existed, or
   // one changed by hand: its green builds never make the branch, so the
   // handover's "push, wait for the build, run this again" would loop.
   const workflowOf = (project: string) => join(project, BUILD_WORKFLOW);
   const refusal = (what: string) =>
-    `${BUILD_WORKFLOW} ${what}, so a green build of main never moves vibecarbon/deploy and flux ` +
-    'would have nothing to run. take the new workflow with vibecarbon upgrade (if you changed ' +
+    `${BUILD_WORKFLOW} ${what}, so a green build of main never moves carbon8/deploy and flux ` +
+    'would have nothing to run. take the new workflow with carbon8 upgrade (if you changed ' +
     `yours, upgrade -y leaves the new one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), ` +
-    'then commit and push it to main. then rerun vibecarbon configure cicd prod';
+    'then commit and push it to main. then rerun carbon8 configure cicd prod';
 
   it('is the workflow ci-setup installs', () => {
     expect(CICD_WORKFLOW_FILES).toContain(BUILD_WORKFLOW);
@@ -402,10 +402,10 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
   it('a deploy-branch job that moves another branch is refused too', () => {
     const { project } = gitopsProject();
     const text = readFileSync(workflowOf(project), 'utf-8');
-    expect(text).toContain('BRANCH: vibecarbon/deploy\n');
+    expect(text).toContain('BRANCH: carbon8/deploy\n');
     writeFileSync(
       workflowOf(project),
-      text.replace('BRANCH: vibecarbon/deploy\n', 'BRANCH: deploy\n'),
+      text.replace('BRANCH: carbon8/deploy\n', 'BRANCH: deploy\n'),
     );
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
       refusal('has no deploy-branch job'),
@@ -417,18 +417,18 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
     // through, so a job pushing with the run's GITHUB_TOKEN never moves it.
     const { project } = gitopsProject();
     const text = readFileSync(workflowOf(project), 'utf-8');
-    const noEnvironment = text.replace('    environment: vibecarbon-deploy\n', '');
+    const noEnvironment = text.replace('    environment: carbon8-deploy\n', '');
     const noKey = text.replace(/^ {10}DEPLOY_KEY: .*\n/m, '');
     for (const stale of [noEnvironment, noKey]) {
       expect(stale).not.toBe(text);
       writeFileSync(workflowOf(project), stale);
       expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
-        `${BUILD_WORKFLOW}'s deploy-branch job pushes vibecarbon/deploy with the run's ` +
+        `${BUILD_WORKFLOW}'s deploy-branch job pushes carbon8/deploy with the run's ` +
           'GITHUB_TOKEN, which the lock this command puts on that branch refuses, so a green ' +
           'build of main would never move it. take the new workflow, which pushes with a key ' +
-          'only a build of main can read, with vibecarbon upgrade (if you changed yours, ' +
+          'only a build of main can read, with carbon8 upgrade (if you changed yours, ' +
           `upgrade -y leaves the new one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), ` +
-          'then commit and push it to main. then rerun vibecarbon configure cicd prod',
+          'then commit and push it to main. then rerun carbon8 configure cicd prod',
       );
     }
   });
@@ -438,17 +438,17 @@ describe('deployK8sGitOps needs a build workflow that moves vibecarbon/deploy', 
     // The shipped job runs only where configure cicd set its variable, and
     // still counts as the job that moves the branch.
     expect(readFileSync(workflowOf(project), 'utf-8')).toContain(
-      "if: github.ref == 'refs/heads/main' && vars.VIBECARBON_GITOPS == 'true'\n",
+      "if: github.ref == 'refs/heads/main' && vars.CARBON8_GITOPS == 'true'\n",
     );
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).not.toThrow();
     rmSync(workflowOf(project));
     // Review of #642: upgrade adds it back only where the manifest says
-    // CI/CD is on, so "take the new workflow with vibecarbon upgrade" could
+    // CI/CD is on, so "take the new workflow with carbon8 upgrade" could
     // add nothing.
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
-      `${BUILD_WORKFLOW} is missing, so a green build of main never moves vibecarbon/deploy and ` +
+      `${BUILD_WORKFLOW} is missing, so a green build of main never moves carbon8/deploy and ` +
         'flux would have nothing to run. configure cicd installs it again and names what to ' +
-        'commit and push to main: vibecarbon configure cicd prod',
+        'commit and push to main: carbon8 configure cicd prod',
     );
   });
 });
@@ -468,7 +468,7 @@ describe('deployK8sGitOps refuses a Deployment that declares its pod count', () 
     writeFileSync(app, text.replace(/^spec:\n/m, 'spec:\n  replicas: 3\n'));
     expect(() => refuseUnreadyGitopsProject(project, { environment: 'prod' })).toThrow(
       'app (k8s/base/app/deployment.yaml) declares replicas:, and flux would put that count back ' +
-        'every minute, over the autoscaler, a standby at zero and a restore. vibecarbon writes ' +
+        'every minute, over the autoscaler, a standby at zero and a restore. carbon8 writes ' +
         'each count itself: remove the replicas: line, commit it, then run this again',
     );
     // A pod template's own fields are not the Deployment's count.

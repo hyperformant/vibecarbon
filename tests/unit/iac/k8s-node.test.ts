@@ -50,7 +50,7 @@ const Provider = {
 
 const cluster = {
   clusterName: 'acme-prod',
-  labels: { project: 'acme', environment: 'prod', 'managed-by': 'vibecarbon' },
+  labels: { project: 'acme', environment: 'prod', 'managed-by': 'carbon8' },
   k3sVersion: 'v1.37.2+k3s1',
   k3sToken: 'tok',
 };

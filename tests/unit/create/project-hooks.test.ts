@@ -1,10 +1,10 @@
 /**
- * The git hooks `vibecarbon create` writes (src/lib/project-hooks.js), run as
+ * The git hooks `carbon8 create` writes (src/lib/project-hooks.js), run as
  * git runs them, in a temp repo shaped like a new project: no node_modules,
  * the template's secret scanner in scripts/, and the project's package
  * manager stubbed on PATH so a test sees which script a hook ran.
  *
- * `create` installs nothing, and vibecarbon's own commits go through these
+ * `create` installs nothing, and carbon8's own commits go through these
  * hooks (`configure cicd` commits the k8s/ tree), so a hook that needs
  * node_modules stopped the CLI on a project made the default way
  * (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). Each hook steps aside until node_modules

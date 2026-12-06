@@ -62,7 +62,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -169,7 +169,7 @@ describe('the k8s programs record no provider API token', () => {
       // its resources.
       apiToken: SENTINEL,
       k3sToken: K3S_SENTINEL,
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
       allowedSshIps: ['203.0.113.5/32'],
       allowedK8sApiIps: ['203.0.113.5/32'],
     });

@@ -44,7 +44,7 @@ describe('hetzner-guided-setup guides', () => {
       displayApiTokenGuide(undefined);
       const text = strip(clackMock.note.mock.calls[0][0]);
       expect(text).toContain('your-project');
-      expect(text).toContain('"vibecarbon-deploy"');
+      expect(text).toContain('"carbon8-deploy"');
     });
 
     // B2a: every guide is pinned to at most 3 numbered steps, the exact

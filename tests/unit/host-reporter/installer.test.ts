@@ -14,9 +14,9 @@ const shOk = (input: string) => spawnSync('sh', ['-n'], { input }).status;
 describe('host reporter installer', () => {
   const installer = hostReporterInstaller();
   it('names both units and starts the service without blocking', () => {
-    expect(installer).toContain('vibecarbon-host-reporter.service');
-    expect(installer).toContain('vibecarbon-host-reporter.path');
-    expect(installer).toContain('systemctl start --no-block vibecarbon-host-reporter.service');
+    expect(installer).toContain('carbon8-host-reporter.service');
+    expect(installer).toContain('carbon8-host-reporter.path');
+    expect(installer).toContain('systemctl start --no-block carbon8-host-reporter.service');
   });
   it('has no brace placeholders for renderScript to substitute', () => {
     expect(installer).not.toMatch(/\$\{[a-zA-Z0-9_]+\}/);
@@ -61,12 +61,7 @@ describe('host reporter script', () => {
   const script = hostReporterScript();
   it('is the reporter body', () => {
     expect(script.startsWith('#!/bin/sh')).toBe(true);
-    for (const s of [
-      '--print',
-      'auth whoami',
-      'vibecarbon.dev/host-state',
-      '/run/vibecarbon-host',
-    ]) {
+    for (const s of ['--print', 'auth whoami', 'carbon8.dev/host-state', '/run/carbon8-host']) {
       expect(script).toContain(s);
     }
   });
@@ -90,9 +85,9 @@ describe('host reporter installer as a non-root user', () => {
   // whatever user runs the suite, so it is skipped as root, where it would
   // really install.
   const targets = [
-    '/usr/local/lib/vibecarbon/host-reporter.sh',
-    '/etc/systemd/system/vibecarbon-host-reporter.service',
-    '/etc/systemd/system/vibecarbon-host-reporter.path',
+    '/usr/local/lib/carbon8/host-reporter.sh',
+    '/etc/systemd/system/carbon8-host-reporter.service',
+    '/etc/systemd/system/carbon8-host-reporter.path',
   ];
   it.skipIf(process.getuid?.() === 0)('does nothing and exits 0', () => {
     const before = targets.map((t) => existsSync(t));

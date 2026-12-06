@@ -129,7 +129,7 @@ describe('failover on a standby without the app image', () => {
     const primaryState = { ...standbyState, inRecovery: false, receiverStatus: null };
     expect(failover({ planned: true, primaryState })).toThrow(FailoverRefusedError);
     expect(failover({ planned: true, primaryState })).toThrow(
-      /missing the app image.*run this to copy it, then fail over:\n {2}vibecarbon deploy e4$/,
+      /missing the app image.*run this to copy it, then fail over:\n {2}carbon8 deploy e4$/,
     );
   });
 
@@ -142,7 +142,7 @@ describe('failover on a standby without the app image', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/missing the app image.*primary is unreachable.*-force-unproven/);
-    expect(message).not.toMatch(/run vibecarbon deploy/);
+    expect(message).not.toMatch(/run carbon8 deploy/);
   });
 
   it('unplanned with -force-unproven: promotes, warning that the app is down until a deploy', () => {
@@ -153,7 +153,7 @@ describe('failover on a standby without the app image', () => {
         .map(([m]) => String(m))
         .join('\n')
         .split('\n');
-      expect(lines).toContain('  vibecarbon deploy e4');
+      expect(lines).toContain('  carbon8 deploy e4');
       expect(lines.join(' ')).toMatch(
         /the promoted standby has no app image; it serves nothing until .*builds it there/,
       );
@@ -179,7 +179,7 @@ describe('failover on a standby without the app image', () => {
 describe('status', () => {
   it('shows the missing standby image and how to fix it', () => {
     expect(standbyImageRow({ degradedCause: 'standby-image-missing' }, 'e4')).toMatch(
-      /app image missing.*failover refuses.*vibecarbon deploy e4/,
+      /app image missing.*failover refuses.*carbon8 deploy e4/,
     );
     expect(standbyImageRow({ degraded: true }, 'e4')).toBeNull();
     expect(standbyImageRow({}, 'e4')).toBeNull();

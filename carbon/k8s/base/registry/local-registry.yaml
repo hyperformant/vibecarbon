@@ -2,10 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: local-registry
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
     app: local-registry
-  # The vibecarbon CLI's deploy owns this object; Flux strips it from its
+  # The carbon8 CLI's deploy owns this object; Flux strips it from its
   # base build (flux/clusters/*). prune: disabled keeps Flux's garbage
   # collection from deleting the live one in either handoff order.
   annotations:
@@ -140,16 +140,16 @@ spec:
           # not); a master REPLACEMENT loses it, and that is fine — replacing
           # the master means re-deploying, which rebuilds and re-pushes.
           hostPath:
-            path: /var/lib/vibecarbon-registry
+            path: /var/lib/carbon8-registry
             type: DirectoryOrCreate
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: registry-policy
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
-    app.kubernetes.io/part-of: vibecarbon
+    app.kubernetes.io/part-of: carbon8
 spec:
   podSelector:
     matchLabels:
@@ -175,7 +175,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: local-registry
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
     app: local-registry
 spec:

@@ -128,8 +128,8 @@ describe('DigitalOceanProvider destroy-sweep field accessors', () => {
     expect(digitalocean.volumeLabels({})).toEqual({});
     // Still decodes correctly for any volume that DOES carry tags (e.g. one
     // tagged some other way) — same encoding as serverLabels.
-    expect(digitalocean.volumeLabels({ tags: ['managed-by:vibecarbon'] })).toEqual({
-      'managed-by': 'vibecarbon',
+    expect(digitalocean.volumeLabels({ tags: ['managed-by:carbon8'] })).toEqual({
+      'managed-by': 'carbon8',
     });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Remote container/pod health for `vibecarbon status`.
+ * Remote container/pod health for `carbon8 status`.
  *
  * Every deployed server (compose) or cluster master (k8s) gets a table built
  * from the platform's own verdicts — `docker ps -a` status strings or pod
@@ -33,7 +33,7 @@ import {
 import { createClusterSnapshots, describeSshError, withTimeout } from './cluster-snapshot.js';
 import { containerStatusRows } from './container-rows.js';
 
-const APP_NAMESPACE = 'vibecarbon';
+const APP_NAMESPACE = 'carbon8';
 
 /**
  * Pick the primary and standby entries of an HA `servers[]`.
@@ -160,7 +160,7 @@ export function podDisplayName(pod) {
 }
 
 /**
- * Split the cluster's pods (every namespace) into app rows (vibecarbon
+ * Split the cluster's pods (every namespace) into app rows (carbon8
  * namespace) and per-namespace rollups for everything else. A rollup keeps `healthy` and
  * `total` and names each pod that is not healthy, by workload, with the reason
  * classifyPod worked out (`unhealthy: [{name, reason, detail, health}]`).

@@ -7,7 +7,7 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 // Finding 2: shouldSkip must not skip a step whose remote resource was deleted
 // out-of-band, and an incompatible persisted state (post-upgrade) must not be
-// resumed. StateTracker keys its file off process.cwd()/.vibecarbon, so each
+// resumed. StateTracker keys its file off process.cwd()/.carbon8, so each
 // test runs in an isolated temp cwd.
 
 describe('StateTracker', () => {
@@ -23,7 +23,7 @@ describe('StateTracker', () => {
     cwdSpy.mockRestore();
   });
 
-  const stateFile = () => join(dir, '.vibecarbon', 'deploy-state-prod.json');
+  const stateFile = () => join(dir, '.carbon8', 'deploy-state-prod.json');
 
   describe('version invalidation', () => {
     it('stamps the current schema version on save', () => {
@@ -58,7 +58,7 @@ describe('StateTracker', () => {
     });
 
     it('auto-invalidates a pre-versioning file (no version field)', () => {
-      // Create the .vibecarbon dir via a throwaway tracker, then overwrite the
+      // Create the .carbon8 dir via a throwaway tracker, then overwrite the
       // state file with a legacy (unversioned) shape that marks s3-setup done.
       const seed = new StateTracker('proj', 'prod');
       seed.startStep('s3-setup', { bucket: 'b' });

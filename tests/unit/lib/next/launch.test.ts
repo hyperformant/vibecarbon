@@ -7,8 +7,8 @@ import { cliEntryPath, launchCli } from '../../../../src/lib/next/launch.js';
 
 /**
  * `launchCli` hands a wizard-driven step (e.g. `['up']`) off to a real child
- * `vibecarbon` process that inherits the terminal, generalizing the
- * SIGINT/SIGTERM handoff `waitForDevTree` (src/up.js) does for `vibecarbon
+ * `carbon8` process that inherits the terminal, generalizing the
+ * SIGINT/SIGTERM handoff `waitForDevTree` (src/up.js) does for `carbon8
  * up`'s dev-server child. These tests pin: the child's exit is reported
  * faithfully, Ctrl+C does not resolve early or kill the wizard's own process,
  * the wizard's pre-existing signal listeners come back afterward in order,

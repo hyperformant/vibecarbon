@@ -2,7 +2,7 @@
  * One archive folder per database lineage (H1, B1, B8; Decision 2, C16).
  *
  * The environment's backup prefix holds one folder per database, named by its
- * system identifier. `.vibecarbon.json` records the current one
+ * system identifier. `.carbon8.json` records the current one
  * (`backup.lineage`) and the ones before it (`backup.priorLineages`). Restore
  * reads one lineage's folder: -lineage when given, the recorded one when it
  * covers the target and no other is newer, and otherwise it refuses, listing
@@ -86,7 +86,7 @@ const destroyedAndRedeployed = {
   ...base(OLD, 'base_000000010000000000000008', '2026-10-19T02:00:00Z'),
   [`${BASE}/${NEW}/wal_005/000000010000000000000001.lz4`]: 'x',
   // Not a lineage folder (an object at the base root is no lineage).
-  [`${BASE}/vibecarbon-notes.txt`]: 'x',
+  [`${BASE}/carbon8-notes.txt`]: 'x',
 };
 
 const at = (iso: string) => new Date(iso);
@@ -497,7 +497,7 @@ describe('a destroyed and redeployed environment keeps its old lineage on record
       log: { info: (m) => info.push(m), warn: () => {} },
     });
     expect(record).toEqual({ lineage: NEW, priorLineages: [OLD], unrestoredPrior: OLD });
-    expect(info.join('\n')).toContain(`vibecarbon restore prod -lineage ${OLD}`);
+    expect(info.join('\n')).toContain(`carbon8 restore prod -lineage ${OLD}`);
     expect(info.join('\n')).not.toContain(`-lineage ${NEW}`);
   });
 
@@ -683,8 +683,8 @@ describe('the per-lineage commands an ambiguity prints', () => {
 
   it('one per lineage with bases, newest first, with the caller suffix', () => {
     expect(restoreLineageCommands({ envName: 'prod', lineages, suffix: ' -l' })).toEqual([
-      `  vibecarbon restore prod -lineage ${OLD} -l`,
-      '  vibecarbon restore prod -lineage 1 -l',
+      `  carbon8 restore prod -lineage ${OLD} -l`,
+      '  carbon8 restore prod -lineage 1 -l',
     ]);
   });
 
@@ -725,7 +725,7 @@ describe('the deploy lineage read', () => {
     const exec = vi.fn().mockRejectedValue(transport);
     await expect(
       recordDeployedLineage({ environment: 'prod', backup: {}, exec, where: '10.0.0.1', log }),
-    ).rejects.toThrow(/Connection refused[\s\S]*Rerun vibecarbon deploy/);
+    ).rejects.toThrow(/Connection refused[\s\S]*Rerun carbon8 deploy/);
     expect(exec).toHaveBeenCalledTimes(2);
   });
 
@@ -736,7 +736,7 @@ describe('the deploy lineage read', () => {
     ]) {
       await expect(
         recordDeployedLineage({ environment: 'prod', backup: {}, exec, where: '10.0.0.1', log }),
-      ).rejects.toThrow(/Rerun vibecarbon deploy/);
+      ).rejects.toThrow(/Rerun carbon8 deploy/);
       expect(exec).toHaveBeenCalledTimes(1);
     }
   });
@@ -773,9 +773,7 @@ describe('a chosen point in time is checked against the resolved lineage', () =>
     expect(message).toContain(
       `before the oldest base backup of lineage ${NEW} (2026-10-15T02:00:00Z)`,
     );
-    expect(message).toContain(
-      `vibecarbon restore prod -lineage ${OLD} -source 2026-10-05T00:00:00Z`,
-    );
+    expect(message).toContain(`carbon8 restore prod -lineage ${OLD} -source 2026-10-05T00:00:00Z`);
   });
 
   it('a point inside the lineage, latest, or a base name passes', () => {
@@ -858,7 +856,7 @@ describe('callers of the live database read the recorded lineage, never resolve'
         live: true,
         makeClient: () => fakeS3(objects),
       }),
-    ).rejects.toThrow(/no backup lineage on record for prod[\s\S]*vibecarbon deploy prod/);
+    ).rejects.toThrow(/no backup lineage on record for prod[\s\S]*carbon8 deploy prod/);
   });
 
   it('census: only restore and backup -l resolve; every other caller reads the live lineage', () => {

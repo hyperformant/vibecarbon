@@ -1,5 +1,5 @@
 /**
- * `vibecarbon failover <env> -abort` (HA-correctness final review C1).
+ * `carbon8 failover <env> -abort` (HA-correctness final review C1).
  *
  * The deadlock it breaks: a failover journal is set and the standby can no
  * longer be proven, so deploy refuses (journal), a rerun of failover refuses
@@ -9,7 +9,7 @@
  * marks replication degraded so the next deploy reseeds the standby.
  *
  * Also the message census: every refusal that fires while a journal is set
- * names `vibecarbon failover <env> -abort`, never a command that refuses.
+ * names `carbon8 failover <env> -abort`, never a command that refuses.
  */
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,7 +38,7 @@ const { composeHaStandbyResyncHint } = await import(
 );
 
 const JOURNAL = { id: 'j1', target: 'standby', systemIdentifier: '7412345678901234567' };
-const ABORT = /vibecarbon failover prod -abort/;
+const ABORT = /carbon8 failover prod -abort/;
 
 /** The pair's roles (resolvePair); an abort keeps them. */
 const ROLES = { primary: { stack: 'prod-primary' }, standby: { stack: 'prod-standby' } };
@@ -124,7 +124,7 @@ describe('abortFailover: order and refusals', () => {
     });
     const { result, record } = run(journalEnv(), backend);
     await expect(result).rejects.toThrow(
-      /could not prove the standby's database \(10\.0\.0\.2\) stopped \(the node did not answer\).*docker stop myapp-db.*rerun vibecarbon failover prod -abort/,
+      /could not prove the standby's database \(10\.0\.0\.2\) stopped \(the node did not answer\).*docker stop myapp-db.*rerun carbon8 failover prod -abort/,
     );
     expect(calls).toEqual(['readStandbyLineage', 'stopStandbyDb']);
     expect(record).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe('abortFailover: order and refusals', () => {
       { environment: 'prod' },
       { fenceLifted: false, backupFence: null, discardableStandby: null },
     );
-    expect(warnings.join('\n')).toMatch(/does not answer.*next vibecarbon deploy prod/);
+    expect(warnings.join('\n')).toMatch(/does not answer.*next carbon8 deploy prod/);
   });
 
   it('a lift that cannot be proven warns with the manual fix and keeps the marker', async () => {
@@ -217,7 +217,7 @@ describe('abortFailover: the standby copy it gives up (final review I1)', () => 
       at: expect.any(String),
     });
     expect(lines.join('\n')).toMatch(
-      /standby 10\.0\.0\.2 was out of recovery on timeline 3[\s\S]*next vibecarbon deploy prod reseeds over it/,
+      /standby 10\.0\.0\.2 was out of recovery on timeline 3[\s\S]*next carbon8 deploy prod reseeds over it/,
     );
     expect(warnings).toEqual([]);
   });
@@ -246,7 +246,7 @@ describe('abortFailover: the standby copy it gives up (final review I1)', () => 
       await expect(result).resolves.toMatchObject({ fenceLifted: true });
       expect(record.mock.calls[0][1].discardableStandby).toBeNull();
       expect(warnings.join('\n')).toMatch(
-        /could not read the standby's lineage \(10\.0\.0\.2\)[\s\S]*the next deploy refuses to reseed it[\s\S]*docs\/technical\.md[\s\S]*vibecarbon deploy prod$/,
+        /could not read the standby's lineage \(10\.0\.0\.2\)[\s\S]*the next deploy refuses to reseed it[\s\S]*docs\/technical\.md[\s\S]*carbon8 deploy prod$/,
       );
     },
   );
@@ -261,7 +261,7 @@ describe('recordFailoverAbort: the one save', () => {
   const seed = (env: Record<string, unknown>) => {
     dir = createTempDir('vc-abort-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'myapp', environments: { prod: env } }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -273,7 +273,7 @@ describe('recordFailoverAbort: the one save', () => {
     const env = readEnv();
     env.ha.writeFence = { node: 'myapp-prod-primary', ip: '10.0.0.1', at: 'x' };
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'myapp', environments: { prod: env } }),
     );
     recordFailoverAbort({ environment: 'prod' }, { fenceLifted: true });
@@ -411,7 +411,7 @@ describe('compose-ha abort backend', () => {
     await expect(kept.backend.armPrimary()).resolves.toBe(true);
     expect(kept.rearm).not.toHaveBeenCalled();
     expect(kept.commands[0]).toMatchObject({ ip: '10.0.0.1' });
-    expect(kept.commands[0].command).toContain('/opt/myapp/.vibecarbon-role/walg-role');
+    expect(kept.commands[0].command).toContain('/opt/myapp/.carbon8-role/walg-role');
 
     const lost = make({ WALG_ROLE_FILE: 'WALG_ROLE_FILE=standby' });
     await expect(lost.backend.armPrimary()).resolves.toBe(true);
@@ -445,11 +445,11 @@ describe('compose-ha abort backend', () => {
     });
     await backend.disarmStandby();
     expect(
-      cmds.some((c) => c.includes('.vibecarbon-role') && composeRoleWriteOf(c) === 'standby'),
+      cmds.some((c) => c.includes('.carbon8-role') && composeRoleWriteOf(c) === 'standby'),
     ).toBe(true);
     await backend.armPrimary();
     expect(
-      cmds.some((c) => c.includes('.vibecarbon-role') && composeRoleWriteOf(c) === 'primary'),
+      cmds.some((c) => c.includes('.carbon8-role') && composeRoleWriteOf(c) === 'primary'),
     ).toBe(true);
     expect(cmds.some((c) => c.includes('up -d --no-deps db'))).toBe(false);
   });
@@ -577,9 +577,9 @@ describe('k8s-ha abort backend', () => {
     const { backend, calls } = make(() => '');
     await expect(backend.stopStandbyDb()).resolves.toEqual({ ok: true });
     expect(calls.every((c) => c.ip === '10.2.0.1')).toBe(true);
-    expect(calls[0].argv).toEqual(['-n', 'vibecarbon', 'scale', 'statefulset/db', '--replicas=0']);
+    expect(calls[0].argv).toEqual(['-n', 'carbon8', 'scale', 'statefulset/db', '--replicas=0']);
     expect(calls.at(-1)?.argv).toEqual(
-      expect.arrayContaining(['get', 'pods', '-l', 'app=vibecarbon-db']),
+      expect.arrayContaining(['get', 'pods', '-l', 'app=carbon8-db']),
     );
   });
 
@@ -592,9 +592,9 @@ describe('k8s-ha abort backend', () => {
   });
 
   it('re-arms the wal-g role on the old primary only when its intent or live file lost it, with no db restart', async () => {
-    // intent: the vibecarbon-db-role ConfigMap; file: the live role file read back.
+    // intent: the carbon8-db-role ConfigMap; file: the live role file read back.
     const cluster = (intent: string | null, file: string) => (argv: string[]) => {
-      if (argv.includes('configmap/vibecarbon-db-role')) {
+      if (argv.includes('configmap/carbon8-db-role')) {
         return intent ? JSON.stringify({ data: { VC_WALG_ROLE_INTENT: intent } }) : '';
       }
       const reply = k8sRoleReply(argv);
@@ -630,7 +630,7 @@ describe('k8s-ha abort backend', () => {
 
     // A primary db pod from before the role mount cannot be armed: a false, not a throw.
     const old = make((argv) =>
-      argv.includes('configmap/vibecarbon-db-role')
+      argv.includes('configmap/carbon8-db-role')
         ? ''
         : (k8sRoleReply(argv, { roleMount: false }) ?? ''),
     );
@@ -703,9 +703,9 @@ describe('message census: a refusal that fires on a journal names -abort', () =>
       }),
     );
     expect(msg).toMatch(ABORT);
-    // Never a bare "run vibecarbon deploy" as the first thing to do.
+    // Never a bare "run carbon8 deploy" as the first thing to do.
     expect(msg).not.toMatch(
-      /(?<!-abort to call it off and keep the old primary, then )run vibecarbon deploy/,
+      /(?<!-abort to call it off and keep the old primary, then )run carbon8 deploy/,
     );
   });
 
@@ -718,13 +718,13 @@ describe('message census: a refusal that fires on a journal names -abort', () =>
         tier: 'compose-ha',
       }),
     );
-    expect(msg).toMatch(/run vibecarbon deploy prod to repair replication/);
+    expect(msg).toMatch(/run carbon8 deploy prod to repair replication/);
     expect(msg).not.toMatch(/-abort/);
   });
 
   it('promotionUnknownMessage names the resume and the abort', () => {
     expect(guard.promotionUnknownMessage('prod')).toMatch(
-      /rerun `vibecarbon failover prod` to finish it, or run `vibecarbon failover prod -abort`/,
+      /rerun `carbon8 failover prod` to finish it, or run `carbon8 failover prod -abort`/,
     );
   });
 

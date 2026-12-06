@@ -1,4 +1,4 @@
-# Vibecarbon Docker Compose
+# Carbon8 Docker Compose
 # PostgreSQL + Hono API + Traefik reverse proxy
 
 services:
@@ -6,7 +6,7 @@ services:
   # REVERSE PROXY
   # ===========================================
   traefik:
-    # Docker Hub's multi-arch index, for local `vibecarbon up` (Apple Silicon
+    # Docker Hub's multi-arch index, for local `carbon8 up` (Apple Silicon
     # included). Servers never pull this: docker-compose.prod.yml swaps in our
     # amd64 ghcr mirror of the SAME tag, so a cloud IP's anonymous Docker Hub
     # quota cannot stall a deploy (tests/unit/deploy/core-images-from-mirror-census.test.ts).
@@ -29,13 +29,13 @@ services:
       - "--providers.docker.endpoint=unix:///var/run/docker.sock"
       - "--providers.docker.exposedbydefault=false"
       # Constrain discovery to THIS compose project. Traefik watches the whole
-      # docker socket; with two vibecarbon projects running side-by-side, each
+      # docker socket; with two carbon8 projects running side-by-side, each
       # traefik would otherwise adopt BOTH projects' identically-named services
       # as backends of one load balancer — half of them on a network this
       # traefik isn't attached to → intermittent Gateway Timeouts on every
       # stack (RCA 2026-07-17: my-app + swim2 dev stacks cross-contaminated).
       # `com.docker.compose.project` is compose's automatic project label and
-      # always equals PROJECT_NAME for stacks created by `vibecarbon create`.
+      # always equals PROJECT_NAME for stacks created by `carbon8 create`.
       - "--providers.docker.constraints=Label(`com.docker.compose.project`,`${PROJECT_NAME}`)"
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--entrypoints.web.address=:80"
@@ -58,7 +58,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./volumes/traefik:/etc/traefik/dynamic:ro
     networks:
-      - vibecarbon-network
+      - carbon8-network
     labels:
       - "traefik.enable=true"
       # Subdomain routing - auth added via prod overlay (docker-compose.prod.yml)
@@ -94,7 +94,7 @@ services:
       - NODE_ENV=production
       - SITE_URL=${SITE_URL:-http://localhost:5173}
       # Auth runs in-process (src/server/auth/). The secret signs session
-      # cookies and auth tokens; `vibecarbon create` writes it to .env.local.
+      # cookies and auth tokens; `carbon8 create` writes it to .env.local.
       # The prod overlay refuses to start without it.
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-}
       - BETTER_AUTH_URL=${SITE_URL:-http://localhost:5173}
@@ -106,7 +106,7 @@ services:
       - DB_HOST=db
       - DB_PORT=5432
       - DB_USER=app_service
-      - DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD missing, run vibecarbon upgrade to write it to .env}
+      - DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD missing, run carbon8 upgrade to write it to .env}
       # env_file above hands the app all of .env, owner credentials included.
       # Blank them here (environment wins over env_file), so a local app holds
       # no database password but its own.
@@ -125,7 +125,7 @@ services:
       app-migrate:
         condition: service_completed_successfully
     networks:
-      - vibecarbon-network
+      - carbon8-network
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.app.rule=Host(`localhost`)"
@@ -163,12 +163,12 @@ services:
       - DB_PORT=5432
       - DB_USER=postgres
       - DB_PASSWORD=${POSTGRES_PASSWORD}
-      - APP_DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD missing, run vibecarbon upgrade to write it to .env}
+      - APP_DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD missing, run carbon8 upgrade to write it to .env}
     depends_on:
       db:
         condition: service_healthy
     networks:
-      - vibecarbon-network
+      - carbon8-network
 
   # ===========================================
   # DATABASE
@@ -176,18 +176,18 @@ services:
 
   # PostgreSQL Database
   db:
-    # vibecarbon's published db image (official postgres Alpine + pg_cron +
+    # carbon8's published db image (official postgres Alpine + pg_cron +
     # wal-g + a baked postgresql.conf, built once from docker/postgres-walg in
-    # the vibecarbon repo). Pulled, never built: locally, on compose servers
+    # the carbon8 repo). Pulled, never built: locally, on compose servers
     # and on k8s alike. DB_IMAGE / DB_IMAGE_TAG are written into .env by
-    # `vibecarbon create` and refreshed by `vibecarbon upgrade` and every
+    # `carbon8 create` and refreshed by `carbon8 upgrade` and every
     # deploy, so the tag always matches the CLI that manages the project.
-    image: ${DB_IMAGE:?DB_IMAGE missing, run vibecarbon upgrade to write it to .env}:${DB_IMAGE_TAG:?DB_IMAGE_TAG missing, run vibecarbon upgrade to write it to .env}
+    image: ${DB_IMAGE:?DB_IMAGE missing, run carbon8 upgrade to write it to .env}:${DB_IMAGE_TAG:?DB_IMAGE_TAG missing, run carbon8 upgrade to write it to .env}
     container_name: ${PROJECT_NAME}-db
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    # db-guard.sh refuses to boot over an interrupted `vibecarbon restore`
+    # db-guard.sh refuses to boot over an interrupted `carbon8 restore`
     # (its in-progress marker in PGDATA), then execs the image's own
     # db-entrypoint.sh with the same arguments. Run through sh so the scaffold
     # copy's file mode does not matter.
@@ -264,15 +264,15 @@ services:
       # the app's pools + replication + superuser_reserved — sit well below
       # it; 200 leaves headroom for the HA standby and scale-ups so the
       # ceiling can't be hit. The database has no public port: operators
-      # reach it through `vibecarbon shell` / SSH. See docs/security.md.
+      # reach it through `carbon8 shell` / SSH. See docs/security.md.
       - max_connections=200
       - -c
       # Replication slot WAL cap. The HA standby streams through a physical
       # slot, and a slot holds WAL on the primary until its standby confirms
       # it: with no cap, a standby that stays down for about a week fills the
       # primary's volume and takes the serving database down. Past 4GB the
-      # slot goes `lost` instead (`vibecarbon status` shows it) and the next
-      # `vibecarbon deploy` reseeds the standby. No-op without a slot.
+      # slot goes `lost` instead (`carbon8 status` shows it) and the next
+      # `carbon8 deploy` reseeds the standby. No-op without a slot.
       - max_slot_wal_keep_size=4GB
       - -c
       # The floor a briefly disconnected standby catches up from without its
@@ -314,8 +314,8 @@ services:
       # an empty `…/walg/standby` and fail with "No backups found". Anti-collision
       # (finding #3: a standby / bring-up-phase independent primary must never
       # WRITE into this prefix) is enforced by the wal-g role WRITE-GUARD: the
-      # role file under /var/lib/vibecarbon/role (bound read-only from the
-      # host's .vibecarbon-role in docker-compose.prod.yml, written by the CLI,
+      # role file under /var/lib/carbon8/role (bound read-only from the
+      # host's .carbon8-role in docker-compose.prod.yml, written by the CLI,
       # src/lib/deploy/walg-role.js). wal-archive.sh and the backup path read it
       # through walg-env.sh and write only when it says primary.
       WALG_S3_PREFIX_BASE: s3://${S3_BACKUP_BUCKET:-${S3_BUCKET:-}}/backups/${PROJECT_NAME}/${VC_ENV:-local}/walg
@@ -334,13 +334,13 @@ services:
       - ./volumes/db/walg-env.sh:/etc/postgresql/walg-env.sh:ro,Z
       - ./volumes/db/db-guard.sh:/usr/local/bin/db-guard.sh:ro,Z
     networks:
-      - vibecarbon-network
+      - carbon8-network
 
 volumes:
   db_data:
 
 networks:
-  vibecarbon-network:
+  carbon8-network:
     driver: bridge
     # Pin the IPAM subnet in the BASE file (not an overlay) so EVERY docker
     # compose op resolves the identical network — regardless of which overlays
@@ -355,7 +355,7 @@ networks:
     #
     # The prefix comes from DEV_SUBNET_PREFIX so several projects can share one
     # Docker daemon: with a fixed subnet, the second project's `up` dies with
-    # "Pool overlaps with other one on this address space". `vibecarbon up`
+    # "Pool overlaps with other one on this address space". `carbon8 up`
     # detects that and writes a free prefix to .env — which compose reads on
     # every invocation (unlike .env.local, which only wrapper scripts merge),
     # so bare `docker compose` ops still resolve the same subnet. The

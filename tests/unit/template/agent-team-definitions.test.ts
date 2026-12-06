@@ -4,7 +4,7 @@
  * implement them, and `carbon/AGENTS.md` documents a lead-coordinator plus four
  * specialists. Before this guard existed, the definitions themselves lived only
  * in the CLI repo's own `.claude/agents/` — which `package.json` `files`
- * (`src`, `carbon`, `services`) does not publish — so an installed vibecarbon
+ * (`src`, `carbon`, `services`) does not publish — so an installed carbon8
  * generated projects with hooks and docs for a team that was not on disk.
  *
  * These assertions pin the three ways that can regress:
@@ -69,7 +69,7 @@ describe('carbon/.claude/agents', () => {
       [/\{\{[A-Z_]+\}\}/, 'a generation-time {{PLACEHOLDER}} — already substituted by then'],
       [/tests\/e2e|test:e2e/, 'the real-infra e2e tier, which generated projects do not have'],
       [/tests\/smoke|test:smoke/, 'the smoke tier, which generated projects do not have'],
-      [/Vibecarbon CLI/, 'the CLI repo — a generated project is an app'],
+      [/Carbon8 CLI/, 'the CLI repo — a generated project is an app'],
     ];
     for (const [pattern, why] of forbidden) {
       expect(pattern.test(content), `${agent}.md mentions ${why}`).toBe(false);

@@ -53,7 +53,7 @@ export function aptGet(args) {
  * the file. `apt-get -c` loads it after apt.conf.d, so its `#clear` lines win
  * over Ubuntu's own `99update-notifier` and friends.
  */
-export const APT_QUIET_CONF = '/run/vibecarbon-boot.conf';
+export const APT_QUIET_CONF = '/run/carbon8-boot.conf';
 
 /**
  * Index targets a server never reads: translations, command-not-found data and
@@ -111,7 +111,7 @@ export function aptWaitForDailyUnits() {
 }
 
 /**
- * unattended-upgrade as `vibecarbon update` runs it, for its plan (--dry-run)
+ * unattended-upgrade as `carbon8 update` runs it, for its plan (--dry-run)
  * and its install: every package in one apt transaction. Its default, minimal
  * steps, commits each small set of packages on its own and reloads apt's whole
  * cache after each one, so the daily job can stop cleanly when the server

@@ -23,8 +23,8 @@ function guardPod(o: { rc: number; cid: string; uid?: string; ready?: boolean })
               { name: 'w', mountPath: '/usr/local/bin/db-guard.sh', subPath: 'db-guard.sh' },
               {
                 name: 'postgres-volume',
-                mountPath: '/var/lib/vibecarbon/role',
-                subPath: 'vibecarbon-role',
+                mountPath: '/var/lib/carbon8/role',
+                subPath: 'carbon8-role',
               },
               {
                 name: 'postgres-volume',
@@ -36,7 +36,7 @@ function guardPod(o: { rc: number; cid: string; uid?: string; ready?: boolean })
               {
                 name: 'VC_WALG_ROLE_INTENT',
                 valueFrom: {
-                  configMapKeyRef: { name: 'vibecarbon-db-role', key: 'VC_WALG_ROLE_INTENT' },
+                  configMapKeyRef: { name: 'carbon8-db-role', key: 'VC_WALG_ROLE_INTENT' },
                 },
               },
             ],
@@ -102,7 +102,7 @@ const guardOut = (o: { recovery: string; slots: number | ''; ident: string; read
 const FRESH = guardOut({ recovery: 'f', slots: 0, ident: '7000000000000000001|00000001' });
 /** A retired old primary: the same database on an older timeline, with its slots. */
 const RETIRED = guardOut({ recovery: 'f', slots: 2, ident: `${SOURCE_SYSID}|00000001` });
-/** A standby promoted outside vibecarbon: the same database on a NEWER timeline. */
+/** A standby promoted outside carbon8: the same database on a NEWER timeline. */
 const PROMOTED_OUTSIDE = guardOut({ recovery: 'f', slots: 0, ident: `${SOURCE_SYSID}|00000003` });
 
 type InPlaceOverrides = {
@@ -141,7 +141,7 @@ function inPlaceExec(o: InPlaceOverrides = {}) {
       reseeded = true;
       return '';
     }
-    if (cmd.includes('configmap vibecarbon-db-role')) {
+    if (cmd.includes('configmap carbon8-db-role')) {
       return target === 'root@1.1.1.1' ? (o.primaryIntent ?? 'primary') : (o.intent ?? 'standby');
     }
     if (cmd.includes('vc-reseed-protocol') && cmd.includes('grep -c')) {
@@ -401,7 +401,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       )
       .join('\n');
     expect(everything).not.toContain('repl-tls');
-    expect(everything).not.toContain('vibecarbon-repl-tls');
+    expect(everything).not.toContain('carbon8-repl-tls');
     expect(everything).not.toMatch(/ALTER SYSTEM SET ssl/i);
 
     // The standby streams via its LOCAL gateway (private IP : gateway port), not
@@ -456,7 +456,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       .map(([a, o]) => `${(a as string[]).join(' ')} ${(o as { input?: string })?.input ?? ''}`)
       .join('\n');
     expect(everything).not.toMatch(/pg_ctl stop/);
-    expect(everything).not.toMatch(/--replicas=0|vibecarbon-pgdata-swap|volumeattachment/);
+    expect(everything).not.toMatch(/--replicas=0|carbon8-pgdata-swap|volumeattachment/);
     const guard = joined.findIndex((c) => c.includes('vc-reseed-protocol'));
     const stage = calls.findIndex(([, o]) =>
       (o as { input?: string })?.input?.includes('.vc-reseed-ready'),
@@ -485,7 +485,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     // The replicas=0 self-heal stays: one no-op --replicas=1, before the guard
     // reads the pod (it repairs a rig an older CLI left at zero).
     const heal = flatCalls.findIndex((c) =>
-      c.includes('scale statefulset db -n vibecarbon --replicas=1'),
+      c.includes('scale statefulset db -n carbon8 --replicas=1'),
     );
     const guard = flatCalls.findIndex((c) => c.includes('vc-reseed-protocol'));
     expect(heal).toBeGreaterThanOrEqual(0);
@@ -499,7 +499,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       (o as { input?: string })?.input?.includes('.vc-reseed-ready'),
     );
     const primaryIntent = flatCalls.findIndex(
-      (c) => c.includes('root@1.1.1.1') && c.includes('configmap vibecarbon-db-role'),
+      (c) => c.includes('root@1.1.1.1') && c.includes('configmap carbon8-db-role'),
     );
     const primaryDiscard = flatCalls.findIndex(
       (c) => c.includes('root@1.1.1.1') && c.includes('VC_DISCARD_GONE'),
@@ -513,7 +513,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     // conninfo through the standby's LOCAL relay, hot_standby pinned on.
     const stageArgv = flatCalls[stage];
     expect(stageArgv).toContain(`root@${opts.standbyIp}`);
-    expect(stageArgv).toContain('kubectl -n vibecarbon exec -i db-0 -c db -- sh');
+    expect(stageArgv).toContain('kubectl -n carbon8 exec -i db-0 -c db -- sh');
     const stageInput = (calls[stage][1] as { input?: string }).input ?? '';
     expect(stageInput).toContain('/var/lib/postgresql/data/.vc-reseed');
     expect(stageInput).not.toContain('.reseed_staging');
@@ -543,7 +543,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       'exec',
       'db-0',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-c',
       'db',
       '--',
@@ -583,7 +583,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       .slice(0, -1);
     expect(seen.slice(0, 9)).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'exec',
       'db-0',
       '-c',
@@ -650,7 +650,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     const err = await runWithFakeTimers(() => setupReplication(opts)).catch((e) => e);
     expect(String(err?.message)).toMatch(/Command failed/);
     expect(String(err?.message)).toMatch(
-      /may still hold replication slots that retain WAL on its disk \(it held 2[\s\S]*rerun `vibecarbon deploy`/,
+      /may still hold replication slots that retain WAL on its disk \(it held 2[\s\S]*rerun `carbon8 deploy`/,
     );
     const flatCalls = vi.mocked(runCommandAsync).mock.calls.map(([a]) => flat(a as string[]));
     expect(flatCalls.some((c) => c.includes('kill -QUIT 1'))).toBe(false);
@@ -686,12 +686,12 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     expect(flatCalls.filter((c) => c.includes('kill -QUIT 1'))).toHaveLength(1);
   }, 20000);
 
-  it('the lineage check: a standby promoted outside vibecarbon (same database, newer timeline) is refused before anything is staged or stopped', async () => {
+  it('the lineage check: a standby promoted outside carbon8 (same database, newer timeline) is refused before anything is staged or stopped', async () => {
     vi.mocked(runCommandAsync).mockClear();
     vi.mocked(runCommandAsync).mockImplementation(inPlaceExec({ markerGrep: PROMOTED_OUTSIDE }));
     const err = await runWithFakeTimers(() => setupReplication(opts)).catch((e) => e);
     expect(String(err?.message)).toMatch(
-      /standby 2\.2\.2\.2 looks promoted outside vibecarbon[\s\S]*timeline 3[\s\S]*timeline 2[\s\S]*Nothing was staged or stopped[\s\S]*`vibecarbon failover /,
+      /standby 2\.2\.2\.2 looks promoted outside carbon8[\s\S]*timeline 3[\s\S]*timeline 2[\s\S]*Nothing was staged or stopped[\s\S]*`carbon8 failover /,
     );
     const calls = vi.mocked(runCommandAsync).mock.calls;
     expect(calls.some(([, o]) => (o as { input?: string })?.input?.includes('pg_basebackup'))).toBe(
@@ -727,7 +727,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       const err = await runWithFakeTimers(() =>
         setupReplication({ ...opts, discardableStandby: { ip: '2.2.2.2', at: 'x', ...rec } }),
       ).catch((e) => e);
-      expect(String(err?.message)).toMatch(/standby 2\.2\.2\.2 looks promoted outside vibecarbon/);
+      expect(String(err?.message)).toMatch(/standby 2\.2\.2\.2 looks promoted outside carbon8/);
       const calls = vi.mocked(runCommandAsync).mock.calls;
       expect(calls.some(([a]) => flat(a as string[]).includes('kill -QUIT 1'))).toBe(false);
     },
@@ -776,7 +776,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
     // A db that never answers may be one that cannot start: the deploy names
     // the manual rebuild (final review I2).
     expect(String(err?.message)).toMatch(
-      /delete pvc data-db-0[\s\S]*`vibecarbon deploy <env>` seeds it from the primary/,
+      /delete pvc data-db-0[\s\S]*`carbon8 deploy <env>` seeds it from the primary/,
     );
     const calls = vi.mocked(runCommandAsync).mock.calls;
     expect(calls.some(([, o]) => (o as { input?: string })?.input?.includes('pg_basebackup'))).toBe(
@@ -803,7 +803,7 @@ describe('setupReplication — WireGuard repl-gateway transport', () => {
       (e) => e,
     );
     expect(String(err?.message)).toMatch(
-      /reseed refused: the db container is not running \(CrashLoopBackOff, restartCount 7[\s\S]*rebuild its db on the STANDBY cluster[\s\S]*delete pvc data-db-0[\s\S]*`vibecarbon deploy prod`/,
+      /reseed refused: the db container is not running \(CrashLoopBackOff, restartCount 7[\s\S]*rebuild its db on the STANDBY cluster[\s\S]*delete pvc data-db-0[\s\S]*`carbon8 deploy prod`/,
     );
     const calls = vi.mocked(runCommandAsync).mock.calls;
     expect(calls.some(([a]) => flat(a as string[]).includes('kill -QUIT 1'))).toBe(false);

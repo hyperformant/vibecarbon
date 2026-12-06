@@ -1,5 +1,5 @@
 /**
- * The env keys `vibecarbon configure` manages and other commands read: the one
+ * The env keys `carbon8 configure` manages and other commands read: the one
  * list every deploy path derives from (coverage tests assert it reaches each).
  * Generated infra secrets (DB_PASSWORD, BETTER_AUTH_SECRET, ...) are not here.
  *
@@ -406,7 +406,7 @@ export const CONFIG_KEYS = [
   // Opt-in gate for the GitHub stars button. Empty (the generated-app
   // default) = the button renders nothing and NOTHING is fetched — a
   // customer's site must not phone home to GitHub (nav-no-phone-home
-  // contract). vibecarbon.com sets its public repo URL.
+  // contract). carbon8.dev sets its public repo URL.
   {
     key: 'VITE_GITHUB_REPO_URL',
     class: 'client-build',
@@ -736,7 +736,7 @@ export const CONFIG_KEYS = [
       regex: /^[a-z][a-z0-9+.-]*:\/\/\S+$/,
       describe: 'a Pulumi backend URL (https://…, s3://…, file://…)',
     },
-    sample: 's3://vibecarbon-state/pulumi',
+    sample: 's3://carbon8-state/pulumi',
     where: '.env.local',
     scope: 'state',
   },
@@ -745,11 +745,11 @@ export const CONFIG_KEYS = [
   // Generated once per project by src/lib/state-passphrase.js and kept ONLY in
   // .env.local (setEnvVar localOnly): it encrypts the secrets inside the
   // Pulumi state, so a copy in .env, a bundle or a server would defeat it.
-  // The committed .vibecarbon.json records only its fingerprint. Deliberately
+  // The committed .carbon8.json records only its fingerprint. Deliberately
   // not named PULUMI_CONFIG_PASSPHRASE: a shell export of that name for
   // another project would silently win over this one.
   {
-    key: 'VIBECARBON_STATE_PASSPHRASE',
+    key: 'CARBON8_STATE_PASSPHRASE',
     class: 'operator-secret',
     feature: 'providers',
     kind: 'secret',
@@ -796,7 +796,7 @@ export const CONFIG_KEYS = [
   },
 
   // ---- Access: operator-CIDR firewall allowlist ----
-  // `vibecarbon access` persists the allowlist to .vibecarbon.json, not to
+  // `carbon8 access` persists the allowlist to .carbon8.json, not to
   // an env file — this var is a CI/non-interactive bootstrap fallback
   // (src/lib/operator-ip.js ensureOperatorIpAccess) and the required-input
   // the Pulumi IaC programs accept when no persisted list exists yet

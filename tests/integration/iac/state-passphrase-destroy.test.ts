@@ -42,7 +42,7 @@ const checkpoint = join(backend, '.pulumi/stacks', PROJECT, 'e1.json');
 function projectDir(name: string, manifest: object) {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, '.vibecarbon.json'), `${JSON.stringify(manifest)}\n`);
+  writeFileSync(join(dir, '.carbon8.json'), `${JSON.stringify(manifest)}\n`);
   return dir;
 }
 
@@ -50,7 +50,7 @@ const withSecret = async () => ({ token: pulumi.secret('integration-sentinel') }
 
 describe.runIf(hasPulumi || process.env.CI)('a stack the passphrase cannot open', () => {
   // Each test, not once: tests/setup/global-setup.ts resets process.env after
-  // every test, and without this the CLI falls back to ~/.vibecarbon/pulumi-state.
+  // every test, and without this the CLI falls back to ~/.carbon8/pulumi-state.
   beforeEach(() => {
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
     // A new process each, so every open reads afresh.
@@ -60,7 +60,7 @@ describe.runIf(hasPulumi || process.env.CI)('a stack the passphrase cannot open'
   beforeAll(async () => {
     mkdirSync(backend);
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = WRITER;
+    process.env.CARBON8_STATE_PASSPHRASE = WRITER;
     await upStack('e1', withSecret, {
       projectName: PROJECT,
       projectDir: projectDir('writer', {}),
@@ -72,7 +72,7 @@ describe.runIf(hasPulumi || process.env.CI)('a stack the passphrase cannot open'
   });
 
   it('every read under another passphrase is the typed error, and the checkpoint is untouched', async () => {
-    process.env.VIBECARBON_STATE_PASSPHRASE = READER;
+    process.env.CARBON8_STATE_PASSPHRASE = READER;
     const opts = { projectName: PROJECT, projectDir: projectDir('reader', {}) };
     const before = readFileSync(checkpoint);
 
@@ -80,13 +80,13 @@ describe.runIf(hasPulumi || process.env.CI)('a stack the passphrase cannot open'
     expect(outputs).toBeInstanceOf(StateUndecryptableError);
     const destroyed = await destroyStack('e1', withSecret, opts).catch((e: unknown) => e);
     expect(destroyed).toBeInstanceOf(StateUndecryptableError);
-    expect((destroyed as Error).message).toContain('`vibecarbon destroy e1`');
+    expect((destroyed as Error).message).toContain('`carbon8 destroy e1`');
 
     expect(readFileSync(checkpoint).equals(before)).toBe(true);
   });
 
   it('`stack rm --force` removes the record with no passphrase at all', async () => {
-    delete process.env.VIBECARBON_STATE_PASSPHRASE;
+    delete process.env.CARBON8_STATE_PASSPHRASE;
     // The writer's fingerprint is recorded and no value is set: every
     // decrypting call would refuse this project as "missing".
     const dir = projectDir('lost', {

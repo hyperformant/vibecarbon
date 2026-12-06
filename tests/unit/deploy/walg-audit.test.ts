@@ -204,7 +204,7 @@ describe('evaluateWalgAudit — stale standby role (the post-failover rot state)
     expect(r.failures[0].detail).toContain('role file still says standby');
     expect(r.failures[0].detail).toContain('archives NOTHING');
     // The fix, not just the symptom: the role write did not land.
-    expect(r.failures[0].detail).toContain('/var/lib/vibecarbon/role/walg-role');
+    expect(r.failures[0].detail).toContain('/var/lib/carbon8/role/walg-role');
   });
 
   it('distinguishes a promoted node from one that never left recovery', () => {
@@ -243,12 +243,12 @@ describe('the audit reads the role file', () => {
     }
   });
 
-  it('no role is a failure, never a skip, and the message names vibecarbon deploy', () => {
+  it('no role is a failure, never a skip, and the message names carbon8 deploy', () => {
     const r = evaluateWalgAudit('WALG_AUDIT=fail:no-role\nWALG_AUDIT_PREFIX=s3://b/p/1');
     expect(r.ok).toBe(false);
     expect(r.skipped).toBe(false);
     expect(r.reason).toBe('no-role');
-    expect(walgAuditFailureMessage(r, 'k8s')).toMatch(/no wal-g role[\s\S]*vibecarbon deploy/i);
+    expect(walgAuditFailureMessage(r, 'k8s')).toMatch(/no wal-g role[\s\S]*carbon8 deploy/i);
     // Not a storage fault: no credential differential buries it.
     expect(walgAuditFailureMessage(r, 'k8s')).not.toContain('S3_ACCESS_KEY');
   });
@@ -516,7 +516,7 @@ describe('walgAuditFailureMessage', () => {
       "sh vc-compose exec -T db sh -c '. /etc/postgresql/walg-env.sh && wal-g backup-list'",
     );
     expect(walgAuditFailureMessage({ failures: [] }, 'k8s')).toContain(
-      "kubectl -n vibecarbon exec db-0 -- sh -c '. /etc/postgresql/walg-env.sh && wal-g backup-list'",
+      "kubectl -n carbon8 exec db-0 -- sh -c '. /etc/postgresql/walg-env.sh && wal-g backup-list'",
     );
   });
 
@@ -592,7 +592,7 @@ describe('assertWalgBackupsWorking (exec seam mocked)', () => {
     const r = await settled(assertWalgBackupsWorking({ probe, path: 'k8s' }));
     expect(r.ok).toBe(false);
     expect(r.e.message).toContain('could not be executed inside the db container');
-    expect(r.e.message).toContain('kubectl -n vibecarbon exec');
+    expect(r.e.message).toContain('kubectl -n carbon8 exec');
   });
 });
 
@@ -609,7 +609,7 @@ describe('exec seams', () => {
   it('k8s runs the SAME probe through kubectl exec on the db pod', () => {
     expect(k8sWalgAuditArgv()).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'exec',
       'db-0',
       '--',
@@ -685,7 +685,7 @@ describe('k8s audit is NOT behind the persisted k3s-apply skip gate', () => {
    * The gap this pins (PR #210 review): step 7c originally lived inside
    * applyK3sManifests, which deployK3s only calls when `state.shouldSkip
    * ('k3s-apply', …)` is false. `buildK3sApplyInputs` hashes image tags +
-   * restore + manifest digests, and `.vibecarbon/deploy-state-<env>.json`
+   * restore + manifest digests, and `.carbon8/deploy-state-<env>.json`
    * persists across deploys — so a redeploy with unchanged images and manifests
    * skipped the audit entirely. That is EXACTLY the external-rot shape the
    * audit exists for (keys revoked at the provider, bucket deleted, nothing in

@@ -142,7 +142,7 @@ describe('renderCarbonAutoscalerConfig', () => {
     const { serverLabels } = cfg.nodeGroups['worker-pool'];
     expect(serverLabels).toEqual({
       'cluster-autoscaler/node': 'worker-pool',
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       environment: 'prod',
       cluster: 'acme-prod',
     });

@@ -18,7 +18,7 @@ describe('DB connection budget (carbon/docker-compose.yml)', () => {
 });
 
 describe('the database has no public port in production', () => {
-  // Operators reach the database through `vibecarbon shell` / SSH. The only
+  // Operators reach the database through `carbon8 shell` / SSH. The only
   // host publication of 5432 is the dev override's DEV_DB_PORT, which is never
   // deployed.
   it('neither the base file nor the prod overlay publishes 5432 or 6543', () => {

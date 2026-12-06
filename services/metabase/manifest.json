@@ -28,7 +28,7 @@
       "setup": ["metabase-setup"]
     },
     "k8s": [
-      { "kind": "Deployment", "name": "metabase", "namespace": "vibecarbon" }
+      { "kind": "Deployment", "name": "metabase", "namespace": "carbon8" }
     ]
   },
 

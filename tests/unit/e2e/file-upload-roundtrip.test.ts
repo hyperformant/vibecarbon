@@ -395,11 +395,11 @@ describe('presigned URL helpers', () => {
 });
 
 describe('resolveAppStorage', () => {
-  it('reads the env provider and s3 block from .vibecarbon.json, null when there is no bucket', () => {
+  it('reads the env provider and s3 block from .carbon8.json, null when there is no bucket', () => {
     const dir = createTempDir('vc-app-storage-');
     expect(resolveAppStorage(dir, 'e1')).toBeNull();
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         environments: {
           e1: {

@@ -1,5 +1,5 @@
 /**
- * The "This will permanently delete:" preview `vibecarbon destroy` shows
+ * The "This will permanently delete:" preview `carbon8 destroy` shows
  * before confirmation. It uses local evidence only (credentials are asked for
  * after the confirmation) and says how good it is: a deploy saves its env
  * entry before creating anything, so a recorded name is not proof the
@@ -20,7 +20,7 @@ import { isK8sTier, tierOrNull } from '../deploy/tier-registry.js';
 import { DNS_PROVIDERS, hasAutomatedDns } from '../dns-provider.js';
 import { providerFor } from '../providers/index.js';
 
-const MAY_NOT_EXIST = 'recorded in .vibecarbon/state.json, may not exist';
+const MAY_NOT_EXIST = 'recorded in .carbon8/state.json, may not exist';
 
 /**
  * Did the deploy's S3 step finish for this environment? Read from the
@@ -31,7 +31,7 @@ const MAY_NOT_EXIST = 'recorded in .vibecarbon/state.json, may not exist';
  * @returns {boolean}
  */
 export function readS3SetupCompleted(cwd, envName) {
-  const file = join(cwd, '.vibecarbon', `deploy-state-${envName}.json`);
+  const file = join(cwd, '.carbon8', `deploy-state-${envName}.json`);
   if (!existsSync(file)) return false;
   try {
     const state = JSON.parse(readFileSync(file, 'utf-8'));

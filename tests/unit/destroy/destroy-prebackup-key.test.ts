@@ -1,9 +1,9 @@
 /**
  * The pre-destroy backup is handed the key the deploy wrote.
  *
- * Real infra, DigitalOcean k8s, 2026-11-04: `vibecarbon destroy d3` stopped with
- * "SSH key not found: .vibecarbon/deploy_key_d3" because a single-cluster k8s
- * deploy had written `.vibecarbon/ssh-d3` and destroy hand-built the other
+ * Real infra, DigitalOcean k8s, 2026-11-04: `carbon8 destroy d3` stopped with
+ * "SSH key not found: .carbon8/deploy_key_d3" because a single-cluster k8s
+ * deploy had written `.carbon8/ssh-d3` and destroy hand-built the other
  * name. Every mode now writes through sshKeyPathFor; this runs the real k8s key
  * writer and then the destroy flow's own backup options against the same dir.
  */
@@ -20,7 +20,7 @@ vi.mock('../../../src/lib/command.js', async (importOriginal) => {
     runCommandAsync: vi.fn(async (args: string[]) => {
       const keyPath = args[args.indexOf('-f') + 1];
       write(keyPath, 'fake-private-key\n');
-      write(`${keyPath}.pub`, 'ssh-ed25519 AAAAfake vibecarbon\n');
+      write(`${keyPath}.pub`, 'ssh-ed25519 AAAAfake carbon8\n');
       return '';
     }),
   };
@@ -40,7 +40,7 @@ describe('pre-destroy backup on a single-cluster k8s env', () => {
   let dir: string;
   beforeEach(() => {
     dir = createTempDir('predestroy-key-');
-    mkdirSync(join(dir, '.vibecarbon'));
+    mkdirSync(join(dir, '.carbon8'));
   });
 
   it('receives the helper path, finds the deployed key, and runs the backup', async () => {

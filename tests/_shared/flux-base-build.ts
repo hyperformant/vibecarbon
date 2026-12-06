@@ -1,6 +1,6 @@
 /**
- * The k8s/base Flux builds, for tests: the template's base as `vibecarbon
- * create` lays it down, the add-ons `vibecarbon add` wires into it, the
+ * The k8s/base Flux builds, for tests: the template's base as `carbon8
+ * create` lays it down, the add-ons `carbon8 add` wires into it, the
  * patches the template's Flux cluster file applies, and `kubectl kustomize`
  * of the lot. Used by the Flux placeholder census and the GitOps deploy's
  * split of k8s/base between Flux and the CLI.
@@ -20,7 +20,7 @@ const SERVICES = join(REPO_ROOT, 'services');
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
 export type Doc = any;
 
-/** Copy base as `vibecarbon create` lays it down (non-secret placeholders filled). */
+/** Copy base as `carbon8 create` lays it down (non-secret placeholders filled). */
 function createdBase(into: string) {
   const fill = Object.keys(PLACEHOLDERS).filter((k) => !SECRET_PLACEHOLDERS.has(k));
   for (const src of sourceFiles(BASE)) {
@@ -33,7 +33,7 @@ function createdBase(into: string) {
 }
 
 /**
- * Every add-on `vibecarbon add` wires into k8s/base (it declares a
+ * Every add-on `carbon8 add` wires into k8s/base (it declares a
  * kustomization entry), with the directory it lands in under base/.
  */
 export const BASE_ADDONS = readdirSync(SERVICES).flatMap((name) => {
@@ -71,9 +71,9 @@ function addBaseAddons(into: string) {
 }
 
 export function fluxBasePatches(cluster: string): Doc[] {
-  const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/vibecarbon.yaml`);
+  const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/carbon8.yaml`);
   const ks = (loadAll(readFileSync(file, 'utf-8')) as Doc[]).find(
-    (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'vibecarbon-base',
+    (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'carbon8-base',
   );
   return ks?.spec?.patches ?? [];
 }

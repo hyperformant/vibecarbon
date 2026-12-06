@@ -1,6 +1,6 @@
 # 2026-12-04: `update` restarts on time, and a master pod with a copy elsewhere leaves first (#737)
 
-Two changes to how `vibecarbon update` restarts a server
+Two changes to how `carbon8 update` restarts a server
 (`src/lib/update/execute.js`). The reboot timer carries
 `--timer-property=AccuracySec=100ms`. And before the master or the db node
 restarts, `update` deletes the pods on it whose ReplicaSet has a pod Ready on

@@ -18,7 +18,7 @@ import { defineStep } from './step.js';
 // The shared teardown tail (decomposed from the former `finishDestroy`), in the
 // exact order finishDestroy ran its blocks. `print-summary` was k8s-only in
 // finishDestroy (the showSummary boolean), so it appears only in the k8s tail.
-// No tail deletes a GitHub Environment: vibecarbon creates none, so one there
+// No tail deletes a GitHub Environment: carbon8 creates none, so one there
 // is the operator's own.
 const composeTail = () => [
   // The env's app storage key goes before its bucket, on every destroy, and

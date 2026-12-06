@@ -22,7 +22,7 @@ const CLOUD_INIT_PATH = join(
 );
 
 /** The token docker-ce-setup.yaml's boot-pull.sh carries for its image list. */
-export const BOOT_PULL_PLACEHOLDER = '__VIBECARBON_BOOT_PULL_IMAGES__';
+export const BOOT_PULL_PLACEHOLDER = '__CARBON8_BOOT_PULL_IMAGES__';
 
 /**
  * The pinned core images a compose server pulls at boot: the db image and the
@@ -32,7 +32,7 @@ export const BOOT_PULL_PLACEHOLDER = '__VIBECARBON_BOOT_PULL_IMAGES__';
  * @returns {string[]}
  */
 export function bootPullImages() {
-  // resolveDbImage, not the pinned ref: the deploy runs the VIBECARBON_DB_IMAGE
+  // resolveDbImage, not the pinned ref: the deploy runs the CARBON8_DB_IMAGE
   // override when set, and the boot pull must fetch that image (quietly: the
   // deploy bundle already warned).
   return [resolveDbImage({ warn: () => {} }).ref, traefikImageRef(), dockerSocketProxyImageRef()];

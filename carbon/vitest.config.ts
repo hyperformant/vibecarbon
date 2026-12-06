@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-// Tiered vitest setup mirroring vibecarbon's own layout (slimmed for an
+// Tiered vitest setup mirroring carbon8's own layout (slimmed for an
 // app — no real-infra e2e tier).
 //
 //   unit         pure functions, validators, shared lib       — node env, fast

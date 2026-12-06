@@ -1,7 +1,7 @@
 /**
- * `vibecarbon configure <feature> [provider]` subcommands.
+ * `carbon8 configure <feature> [provider]` subcommands.
  *
- * The admin UI advertises commands like `vibecarbon configure email resend`;
+ * The admin UI advertises commands like `carbon8 configure email resend`;
  * these tests pin that run()-routing + provider-preselect wiring in
  * src/configure.js. Two layers:
  *   1. Routing/preselect — spy the FEATURES promptFn and assert run() reaches

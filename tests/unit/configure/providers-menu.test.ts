@@ -1,5 +1,5 @@
 /**
- * Providers section of `vibecarbon configure` (B1 + B2 + B2a + B3 — see
+ * Providers section of `carbon8 configure` (B1 + B2 + B2a + B3 — see
  * the providers-configure-env-local-credentials plan).
  * Covers:
  *   - FEATURES[0] wiring in src/configure.js (B1)

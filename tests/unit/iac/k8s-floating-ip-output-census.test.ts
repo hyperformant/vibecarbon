@@ -53,7 +53,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -93,7 +93,7 @@ describe('k8s program outputs match K8S_FLOATING_IP', () => {
       maxWorkers: 2,
       k3sVersion: 'v1.37.2+k3s1',
       apiToken: 'test-token-1234',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
       allowedSshIps: ['203.0.113.5/32'],
       allowedK8sApiIps: ['203.0.113.5/32'],
       k3sToken: 'SENTINEL-k3s-token',

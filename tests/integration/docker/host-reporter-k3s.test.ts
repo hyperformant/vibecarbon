@@ -156,7 +156,7 @@ describe.skipIf(SKIPPED)(`the host reporter on real k3s (k3s ${VERSION})`, () =>
   });
 
   it('is refused annotating another Node (NodeRestriction)', () => {
-    const r = asKubelet('annotate', '--overwrite', 'node', MASTER, 'vibecarbon.dev/host-state=x');
+    const r = asKubelet('annotate', '--overwrite', 'node', MASTER, 'carbon8.dev/host-state=x');
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/forbidden/i);
     console.info(`forbidden annotate stderr: ${r.stderr.trim()}`);

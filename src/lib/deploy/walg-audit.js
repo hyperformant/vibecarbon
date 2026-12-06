@@ -137,7 +137,7 @@ export const WALG_AUDIT_PROBE_TIMEOUT_MS = 30_000;
  */
 export const VERIFY_HINTS = {
   compose: `${VC_COMPOSE} exec -T db sh -c '${WALG_ENV_SOURCE} && wal-g backup-list'`,
-  k8s: `kubectl -n vibecarbon exec ${DB_POD} -- sh -c '${WALG_ENV_SOURCE} && wal-g backup-list'`,
+  k8s: `kubectl -n carbon8 exec ${DB_POD} -- sh -c '${WALG_ENV_SOURCE} && wal-g backup-list'`,
 };
 
 /** Keep operator-facing error bodies bounded without losing the useful tail. */
@@ -281,10 +281,10 @@ function preflightFailureDetail(parsed) {
   if (parsed.reason === 'no-role') {
     return (
       `the db container has no wal-g role: its role file ` +
-      `(/var/lib/vibecarbon/role/walg-role) is missing or does not say primary or ` +
+      `(/var/lib/carbon8/role/walg-role) is missing or does not say primary or ` +
       `standby. With no wal-g role, wal-archive.sh keeps every WAL segment (postgres ` +
       `retries it, so pg_wal grows) and the base backup refuses, so nothing reaches ` +
-      `${parsed.prefix || 'the configured prefix'}. Run \`vibecarbon deploy <env>\`, which ` +
+      `${parsed.prefix || 'the configured prefix'}. Run \`carbon8 deploy <env>\`, which ` +
       `writes the role before the stack starts`
     );
   }
@@ -305,7 +305,7 @@ function preflightFailureDetail(parsed) {
       `WRITE-GUARD: while it reads standby, wal-archive.sh skips every WAL segment and the ` +
       `base-backup path no-ops, so this node archives NOTHING into ` +
       `${parsed.prefix || 'the configured prefix'}, the exact post-failover rot this audit ` +
-      `exists to catch. The failover's role write to /var/lib/vibecarbon/role/walg-role did ` +
+      `exists to catch. The failover's role write to /var/lib/carbon8/role/walg-role did ` +
       `not land`
     );
   }
@@ -397,7 +397,7 @@ export function evaluateWalgAudit(raw) {
     if (backupCount === 0) {
       notes.push(
         'no base backups exist yet, expected on a new environment; the first one lands ' +
-          'with the nightly backup job or `vibecarbon backup <env>`',
+          'with the nightly backup job or `carbon8 backup <env>`',
       );
     }
     if (!parsed.archiver.readable) {

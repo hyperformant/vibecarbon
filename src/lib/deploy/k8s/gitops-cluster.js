@@ -1,8 +1,8 @@
 /**
  * Whether Flux runs a cluster's app, read from the cluster itself.
  *
- * After `configure cicd`, Flux applies k8s/base from vibecarbon/deploy (the
- * `vibecarbon-base` Kustomization in flux-system). A deploy there must not
+ * After `configure cicd`, Flux applies k8s/base from carbon8/deploy (the
+ * `carbon8-base` Kustomization in flux-system). A deploy there must not
  * build, sideload or patch in its own image, or apply what Flux applies:
  * Flux would undo it within minutes after a reported success.
  *
@@ -12,7 +12,7 @@
  */
 
 /** The Kustomization `configure cicd` applies: its presence is the record. */
-export const FLUX_BASE_KUSTOMIZATION = { namespace: 'flux-system', name: 'vibecarbon-base' };
+export const FLUX_BASE_KUSTOMIZATION = { namespace: 'flux-system', name: 'carbon8-base' };
 
 const KUSTOMIZATION_CRD = 'kustomizations.kustomize.toolkit.fluxcd.io';
 
@@ -37,7 +37,7 @@ export function strippedByPatches(patches) {
 
 /**
  * Read whether Flux runs this cluster's app. No Kustomization CRD, or no
- * `vibecarbon-base`, is a cluster the CLI deploys as always: null. Otherwise
+ * `carbon8-base`, is a cluster the CLI deploys as always: null. Otherwise
  * what Flux leaves to the CLI. A cluster that cannot be read stops the
  * deploy (the kubectl error): applying on a guess could undo Flux's work or
  * leave the app without what the CLI owns.
@@ -80,9 +80,9 @@ const GITREPOSITORY_CRD = 'gitrepositories.source.toolkit.fluxcd.io';
 
 /**
  * The branch Flux follows for the app on a cluster it runs: the
- * GitRepository `vibecarbon-base` takes its source from, and that
- * GitRepository's `spec.ref.branch`. vibecarbon/deploy on a cluster
- * `configure cicd` handed over; `main` on one an older vibecarbon's deploy
+ * GitRepository `carbon8-base` takes its source from, and that
+ * GitRepository's `spec.ref.branch`. carbon8/deploy on a cluster
+ * `configure cicd` handed over; `main` on one an older carbon8's deploy
  * workflow handed over. Only what a refusal says rests on it, so a read that
  * fails, or a source that is not a GitRepository, is null rather than a stop.
  *
@@ -206,13 +206,13 @@ export function mixedGitOpsMessage({ environment, fluxSide }) {
   return (
     `flux runs the app on the ${fluxSide} cluster of ${environment} but not on the ${other}, so ` +
     'the two would run different builds. hand both to flux with: ' +
-    `vibecarbon configure cicd ${environment}`
+    `carbon8 configure cicd ${environment}`
   );
 }
 
 /**
  * Why a cluster is not ready to be handed to Flux, read from the cluster:
- * its app Secret (vibecarbon-app-secrets) does not hold `https://<domain>`,
+ * its app Secret (carbon8-app-secrets) does not hold `https://<domain>`,
  * the SITE_URL the branch's app reads (a localhost address breaks sign-in,
  * OAuth and every form). A deploy writes the Secret, Flux or not, so one
  * deploy clears this. Only the Secret is read: Flux replaces the live app.
@@ -233,10 +233,10 @@ export async function readFluxHandoverBlockers({ env, kubectl, domain = null }) 
     (await kubectl(
       [
         '-n',
-        'vibecarbon',
+        'carbon8',
         'get',
         'secret',
-        'vibecarbon-app-secrets',
+        'carbon8-app-secrets',
         '--ignore-not-found',
         '-o',
         'jsonpath={.data.SITE_URL}',
@@ -270,6 +270,6 @@ export function fluxHandoverRefusal({ cluster, environment, blockers }) {
     `${cluster} is not ready for flux: ${blockers.join('; ')}. the app flux runs reads its ` +
     'address from that secret, and a deploy with this version is what writes it there, so ' +
     'handed over now the app would start on the wrong address. deploy once with this version, ' +
-    `then run configure cicd again: vibecarbon deploy ${environment}`
+    `then run configure cicd again: carbon8 deploy ${environment}`
   );
 }

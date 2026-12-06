@@ -114,7 +114,7 @@ describe('completionSummaryLines', () => {
       entryIp: '1.1.1.1',
       servers,
     });
-    expect(lines.at(-2)).toMatch(/^vibecarbon status staging/);
-    expect(lines.at(-1)).toMatch(/^vibecarbon diagnose staging/);
+    expect(lines.at(-2)).toMatch(/^carbon8 status staging/);
+    expect(lines.at(-1)).toMatch(/^carbon8 diagnose staging/);
   });
 });

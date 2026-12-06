@@ -10,7 +10,7 @@ export function dbPodSnapshots(podFor: (ip: string) => string) {
       pods: [
         {
           kind: 'Pod',
-          metadata: { name: podFor(ip), namespace: 'vibecarbon', labels: { app: 'vibecarbon-db' } },
+          metadata: { name: podFor(ip), namespace: 'carbon8', labels: { app: 'carbon8-db' } },
           status: { phase: 'Running' },
         },
       ],

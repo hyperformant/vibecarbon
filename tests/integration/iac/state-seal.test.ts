@@ -192,7 +192,7 @@ describe.runIf(hasPulumi || process.env.CI)('the seal after an up (real engine)'
     mkdirSync(backend);
     mkdirSync(projectDir);
     writeFileSync(
-      join(projectDir, '.vibecarbon.json'),
+      join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
     writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
@@ -207,7 +207,7 @@ describe.runIf(hasPulumi || process.env.CI)('the seal after an up (real engine)'
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
     process.env.FAKECLOUD_FILE = cloudFile;
     process.env.PATH = `${PLUGIN_DIR}:${process.env.PATH}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+    process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE_FILE;
     __resetStatePassphraseForTests();
@@ -346,7 +346,7 @@ describe.runIf(hasPulumi || process.env.CI)('the seal after an up (real engine)'
             size: 'small',
             userData: USER_DATA,
             // The ownership labels every program sets on its servers.
-            labels: { project: 'sealtest', environment: 'e4', 'managed-by': 'vibecarbon' },
+            labels: { project: 'sealtest', environment: 'e4', 'managed-by': 'carbon8' },
           },
           parent: server.parent,
           provider: server.provider,
@@ -368,7 +368,7 @@ describe.runIf(hasPulumi || process.env.CI)('the seal after an up (real engine)'
     expect(lookup.calls).toEqual(['sealtest-e4-ghost']);
     expect(warnings).toEqual([]);
     expect(logged).toContain(
-      "[pulumi] state seal for e4 leaves alone sealtest-e4-ghost (id not-ours-1): same name, but without this environment's ownership labels, so not vibecarbon's",
+      "[pulumi] state seal for e4 leaves alone sealtest-e4-ghost (id not-ours-1): same name, but without this environment's ownership labels, so not carbon8's",
     );
     expect(logged).toContain(
       "[pulumi] cleared 1 unfinished create from e4's state: server sealtest-e4-ghost",
@@ -442,7 +442,7 @@ describe.runIf(hasPulumi || process.env.CI)('the seal after an up (real engine)'
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(
       `Keep the reserved IP sealtest-e5-ip (id ${ipId}): a later run made it again, and it's the one this project uses. ` +
-        "vibecarbon can't tell whether the earlier create also made another reserved IP named sealtest-e5-ip, " +
+        "carbon8 can't tell whether the earlier create also made another reserved IP named sealtest-e5-ip, " +
         "so check your Hetzner Cloud console for one and delete it if it's this project's. " +
         'Another reserved IP named sealtest-e5-ip would be billing you while it exists.',
     );

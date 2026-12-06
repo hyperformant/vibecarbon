@@ -27,7 +27,7 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 const K3S_DIR = join(REPO_ROOT, 'carbon', 'cloud-init', 'k3s');
 const SNIPPET = readFileSync(join(K3S_DIR, '_stable-flowlabel.sh'), 'utf-8');
 const SYSCTL_WRITE = 'sysctl -q -w net.core.txrehash=0';
-const SYSCTL_FILE = '/etc/sysctl.d/99-vibecarbon-stable-flowlabel.conf';
+const SYSCTL_FILE = '/etc/sysctl.d/99-carbon8-stable-flowlabel.conf';
 const SYSCTL_LINE = 'net.core.txrehash = 0';
 
 // `_`-prefixed files are fragments spliced in by loadCloudInit's include.

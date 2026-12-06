@@ -1,5 +1,5 @@
 /**
- * vibecarbon failover — flag matrix.
+ * carbon8 failover — flag matrix.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -11,7 +11,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon failover', () => {
+describe('carbon8 failover', () => {
   let project: string;
   let stubs: ExecStubs;
   beforeEach(() => {

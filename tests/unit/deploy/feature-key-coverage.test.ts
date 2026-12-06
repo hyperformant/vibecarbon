@@ -7,7 +7,7 @@ import { SECRET_KEYS } from '../../../src/lib/deploy/k8s/k3s.js';
 // too). If someone adds a feature key to the registry but forgets a path, one
 // of these fails — not a silent prod no-op.
 
-describe('k8s local — applyVibecarbonSecrets allowlist', () => {
+describe('k8s local — applyCarbon8Secrets allowlist', () => {
   it('SECRET_KEYS ⊇ every feature runtime key (secret + non-secret)', () => {
     const allowed = new Set(SECRET_KEYS);
     for (const key of featureRuntimeKeys()) {

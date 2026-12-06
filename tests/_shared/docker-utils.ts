@@ -14,7 +14,7 @@ import { testConfig } from '../config.js';
  */
 
 /**
- * The compose file set `vibecarbon up` runs in dev for the project at
+ * The compose file set `carbon8 up` runs in dev for the project at
  * `projectDir`, as a COMPOSE_FILE value. It asks the project's own
  * scripts/lib/manifest.js getComposeFiles (what dev:start's docker-up.js
  * uses: the base file, each enabled service file and its dev override, the

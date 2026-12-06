@@ -1,5 +1,5 @@
 /**
- * A k8s system image (k3s's own, named under the vibecarbon-system.invalid
+ * A k8s system image (k3s's own, named under the carbon8-system.invalid
  * alias) or any ghcr mirror whose package is still private fails every pull
  * with 401. Without a diagnosis that surfaces as a bare local-registry
  * rollout timeout; with one, the deploy says which mirror packages must be
@@ -24,21 +24,21 @@ describe('mirrorPullFailureHint', () => {
         'Successfully assigned kube-system/coredns-abc',
       ),
       row(
-        'vibecarbon',
+        'carbon8',
         'local-registry-7f9',
         'FailedCreatePodSandBox',
-        'Failed to create pod sandbox: rpc error: code = Unknown desc = failed to get sandbox image "vibecarbon-system.invalid/rancher/mirrored-pause:3.6": failed to pull image "vibecarbon-system.invalid/rancher/mirrored-pause:3.6": failed to resolve reference: 401 Unauthorized',
+        'Failed to create pod sandbox: rpc error: code = Unknown desc = failed to get sandbox image "carbon8-system.invalid/rancher/mirrored-pause:3.6": failed to pull image "carbon8-system.invalid/rancher/mirrored-pause:3.6": failed to resolve reference: 401 Unauthorized',
       ),
       row(
         'kube-system',
         'coredns-abc',
         'Failed',
-        'Failed to pull image "vibecarbon-system.invalid/rancher/mirrored-coredns-coredns:1.12.0": 401 Unauthorized',
+        'Failed to pull image "carbon8-system.invalid/rancher/mirrored-coredns-coredns:1.12.0": 401 Unauthorized',
       ),
     ].join('\n');
     const hint = mirrorPullFailureHint(events);
     expect(hint).toMatch(/k3s system image/);
-    expect(hint).toMatch(/vibecarbon-system\.invalid/);
+    expect(hint).toMatch(/carbon8-system\.invalid/);
     expect(hint).toContain('ghcr.io/hyperformant/mirrored-pause');
     expect(hint).toContain('ghcr.io/hyperformant/mirrored-coredns-coredns');
     expect(hint).toMatch(/must be public/);
@@ -46,7 +46,7 @@ describe('mirrorPullFailureHint', () => {
 
   it('names a ghcr mirror package (the registry pod itself) the same way', () => {
     const events = row(
-      'vibecarbon',
+      'carbon8',
       'local-registry-7f9',
       'Failed',
       'Failed to pull image "ghcr.io/hyperformant/registry:2.8.3@sha256:abc": failed to authorize: 401 Unauthorized',
@@ -61,7 +61,7 @@ describe('mirrorPullFailureHint', () => {
     expect(
       mirrorPullFailureHint(
         row(
-          'vibecarbon',
+          'carbon8',
           'app-1',
           'Failed',
           'Failed to pull image "docker.io/library/nginx:1": not found',
@@ -75,7 +75,7 @@ describe('mirrorPullFailureHint', () => {
           'kube-system',
           'coredns-abc',
           'Pulled',
-          'Successfully pulled image "vibecarbon-system.invalid/rancher/mirrored-coredns-coredns:1.12.0"',
+          'Successfully pulled image "carbon8-system.invalid/rancher/mirrored-coredns-coredns:1.12.0"',
         ),
       ),
     ).toBeNull();

@@ -12,7 +12,7 @@ describe('Generated Project Lint and Build', () => {
   const projectDir = () => join(tempDir, projectName);
 
   beforeAll(() => {
-    tempDir = createTempDir('vibecarbon-build-');
+    tempDir = createTempDir('carbon8-build-');
 
     // Without this the project under test would be pnpm-based when run through
     // `pnpm test:integration` and npm-based when vitest is invoked directly, so
@@ -47,7 +47,7 @@ describe('Generated Project Lint and Build', () => {
       );
     }
 
-    // `vibecarbon create` only writes package-lock.json (lockfile-only) so
+    // `carbon8 create` only writes package-lock.json (lockfile-only) so
     // the scaffold is fast. `npm run build` needs the full node_modules tree
     // to resolve `vite` and `esbuild` from .bin/ — install it here.
     //
@@ -75,7 +75,7 @@ describe('Generated Project Lint and Build', () => {
     } catch (error: unknown) {
       const err = error as { stdout?: string; stderr?: string; message?: string };
       throw new Error(
-        'npm ci rejected the lockfile `vibecarbon create` generated. Do NOT relax this to ' +
+        'npm ci rejected the lockfile `carbon8 create` generated. Do NOT relax this to ' +
           '`npm install` — the Dockerfile and the scaffolded CI workflow both run a strict ' +
           '`npm ci`, so this would ship a project whose first build fails.\n' +
           `stdout: ${err.stdout || '(empty)'}\nstderr: ${err.stderr || '(empty)'}\n${err.message}`,

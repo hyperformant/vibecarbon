@@ -185,7 +185,7 @@ describe('k8s-ha failover with mixed standby types (DigitalOcean sfo3 + tor1)', 
         'class from your primary (master: premium Intel in tor1, premium AMD in sfo3; db: ' +
         'premium Intel in tor1, premium AMD in sfo3; worker: premium Intel in tor1, premium ' +
         'AMD in sfo3), so a failover may run slower than your primary. Both locations sell ' +
-        'premium Intel servers this size or larger: once this deploy finishes, run vibecarbon ' +
+        'premium Intel servers this size or larger: once this deploy finishes, run carbon8 ' +
         'scale prod and pick premium Intel sizes for each role to put both sides on one class',
     ]);
     expect(vi.mocked(clack.log.warn)).toHaveBeenCalledTimes(1);

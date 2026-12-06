@@ -141,7 +141,7 @@ describe('planContainerTargets', () => {
 const pod = (over: Record<string, unknown>) => ({
   metadata: {
     name: 'app-7d9f8b5c6-abcde',
-    namespace: 'vibecarbon',
+    namespace: 'carbon8',
     ownerReferences: [{ kind: 'ReplicaSet', name: 'app-7d9f8b5c6' }],
   },
   status: {
@@ -300,7 +300,7 @@ describe('podDisplayName', () => {
         pod({
           metadata: {
             name: 'metabase-5f6d7c8b9-xyz12',
-            namespace: 'vibecarbon',
+            namespace: 'carbon8',
             ownerReferences: [{ kind: 'ReplicaSet', name: 'metabase-5f6d7c8b9' }],
           },
         }),
@@ -314,7 +314,7 @@ describe('podDisplayName', () => {
         pod({
           metadata: {
             name: 'db-0',
-            namespace: 'vibecarbon',
+            namespace: 'carbon8',
             ownerReferences: [{ kind: 'StatefulSet', name: 'db' }],
           },
         }),
@@ -323,7 +323,7 @@ describe('podDisplayName', () => {
   });
 
   it('falls back to the pod name with no owner', () => {
-    expect(podDisplayName(pod({ metadata: { name: 'lonely', namespace: 'vibecarbon' } }))).toBe(
+    expect(podDisplayName(pod({ metadata: { name: 'lonely', namespace: 'carbon8' } }))).toBe(
       'lonely',
     );
   });
@@ -332,7 +332,7 @@ describe('podDisplayName', () => {
     const p = pod({
       metadata: {
         name: 'app-5b8f9c7dxz-q2w4r',
-        namespace: 'vibecarbon',
+        namespace: 'carbon8',
         labels: { 'pod-template-hash': '5b8f9c7dxz' },
         ownerReferences: [{ kind: 'ReplicaSet', name: 'app-5b8f9c7dxz' }],
       },
@@ -344,7 +344,7 @@ describe('podDisplayName', () => {
     const p = pod({
       metadata: {
         name: 'traefik-7xk9pq2mvs-abc',
-        namespace: 'vibecarbon',
+        namespace: 'carbon8',
         ownerReferences: [{ kind: 'ReplicaSet', name: 'traefik-7xk9pq2mvs' }],
       },
     });
@@ -355,7 +355,7 @@ describe('podDisplayName', () => {
     const p = pod({
       metadata: {
         name: 'web-abc-x',
-        namespace: 'vibecarbon',
+        namespace: 'carbon8',
         ownerReferences: [{ kind: 'ReplicaSet', name: 'web-abc' }],
       },
     });
@@ -370,14 +370,14 @@ describe('rowsFromPods', () => {
       pod({
         metadata: {
           name: 'db-0',
-          namespace: 'vibecarbon',
+          namespace: 'carbon8',
           ownerReferences: [{ kind: 'StatefulSet', name: 'db' }],
         },
       }),
       pod({
         metadata: {
           name: 'redis-9b7c2z-q',
-          namespace: 'vibecarbon',
+          namespace: 'carbon8',
           ownerReferences: [{ kind: 'ReplicaSet', name: 'redis-9b7c2z' }],
         },
         status: {
@@ -411,7 +411,7 @@ describe('rowsFromPods', () => {
     ],
   };
 
-  it('puts vibecarbon-namespace pods in app rows, sorted by name, with the row shape', () => {
+  it('puts carbon8-namespace pods in app rows, sorted by name, with the row shape', () => {
     const { app } = rowsFromPods(list);
     expect(app).toEqual([
       {
@@ -794,7 +794,7 @@ describe('checkRemoteContainers', () => {
         kind: 'Pod',
         metadata: {
           name: 'app-bcd12-x',
-          namespace: 'vibecarbon',
+          namespace: 'carbon8',
           ownerReferences: [{ kind: 'ReplicaSet', name: 'app-bcd12' }],
         },
         status: {
@@ -811,7 +811,7 @@ describe('checkRemoteContainers', () => {
         },
       },
       { kind: 'Node', status: { conditions: [{ type: 'Ready', status: 'True' }] } },
-      { kind: 'Job', metadata: { name: 'backup-1', namespace: 'vibecarbon' } },
+      { kind: 'Job', metadata: { name: 'backup-1', namespace: 'carbon8' } },
     ];
     const sshKubectl = vi.fn(async () => JSON.stringify({ kind: 'List', items }));
     const out = await checkWithContract(

@@ -133,7 +133,7 @@ describe('the database check carries the read', () => {
     const sshRun = vi.fn(async () => 'STATE=true\nIMAGE=x\nPRE_LEDGER=t\n');
     await expect(
       assertDbMadeByThisStack(['1.1.1.1'], KEY, 'acme', { sshRun, warn }),
-    ).rejects.toThrow('created by an older vibecarbon stack');
+    ).rejects.toThrow('created by an older carbon8 stack');
     expect(warn).toHaveBeenCalledTimes(2);
   });
 

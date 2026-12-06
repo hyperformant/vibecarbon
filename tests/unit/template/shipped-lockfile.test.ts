@@ -1,5 +1,5 @@
 /**
- * The template's committed lockfile is project payload: `vibecarbon create`
+ * The template's committed lockfile is project payload: `carbon8 create`
  * copies carbon/package-lock.json into every new npm project instead of a
  * full `npm install`. Pinned here: (1) the lockfile matches
  * carbon/package.json, or the project's Docker build and CI fail untouched;
@@ -76,7 +76,7 @@ describe('template lockfile is in sync with template package.json', () => {
     // but only as long as nobody regenerates the lock in a way that prunes
     // them (`--omit=optional`, or a platform-restricted install). If that
     // happens, `npm ci` on a Mac silently installs no esbuild binary and the
-    // very first `vibecarbon up` fails on a project the user never touched.
+    // very first `carbon8 up` fails on a project the user never touched.
     const { packages } = readJson(LOCK_PATH);
     const esbuildVariants = Object.keys(packages).filter((p) => p.includes('@esbuild/'));
 
@@ -157,7 +157,7 @@ describe('writeTemplateLockfile', () => {
 });
 
 describe('seedLockfileFromTemplate (upgrade)', () => {
-  // vibecarbon-web, 2026-09-15: `upgrade` bumped @vitejs/plugin-react
+  // carbon8-web, 2026-09-15: `upgrade` bumped @vitejs/plugin-react
   // 6.0.5→6.1.1 and its `npm install` against the project's STALE lock hit
   // ERESOLVE (the optional @rolldown/plugin-babel peer chain wants
   // @babel/core 8); the Docker `npm ci` then died the same way mid-deploy.

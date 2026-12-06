@@ -2,7 +2,7 @@
  * Traefik loads the routes the deploy renders and routes through them.
  *
  * On servers Traefik reads no Docker API: every route is a file in
- * volumes/traefik/ (renderTraefikRoutes writes vibecarbon-routes.yml). If the
+ * volumes/traefik/ (renderTraefikRoutes writes carbon8-routes.yml). If the
  * file does not load, a deploy finishes and every request answers 404.
  * `.github/workflows/docker-newest.yml` runs this on the newest docker-ce and
  * Compose, and with the Traefik ref the version channel is about to publish;
@@ -132,7 +132,7 @@ describeDocker('Traefik on the rendered file routes, on the Docker under test', 
             /^--(providers\.|entrypoints\.web\.|global\.|log\.)/.test(flag),
           ),
           volumes: ['./dynamic:/etc/traefik/dynamic:ro'],
-          networks: ['vibecarbon-network'],
+          networks: ['carbon8-network'],
         },
         backend: {
           image: BUSYBOX,
@@ -144,11 +144,11 @@ describeDocker('Traefik on the rendered file routes, on the Docker under test', 
             '-c',
             `echo ${ANSWER} > /tmp/index.html; mkdir -p /tmp/cgi-bin; ${CGI_ENV}; exec httpd -f -p 8080 -h /tmp`,
           ],
-          networks: ['vibecarbon-network'],
+          networks: ['carbon8-network'],
         },
-        probe: { image: BUSYBOX, networks: ['vibecarbon-network'] },
+        probe: { image: BUSYBOX, networks: ['carbon8-network'] },
       },
-      networks: { 'vibecarbon-network': {} },
+      networks: { 'carbon8-network': {} },
     };
     writeFileSync(join(dir, 'live.json'), JSON.stringify(live, null, 2));
     compose(['up', '-d', '--quiet-pull', 'traefik', 'backend']);

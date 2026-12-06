@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Secret scanner for the vibecarbon-managed pre-commit hook. Runs offline,
-// without the vibecarbon CLI installed.
+// Secret scanner for the carbon8-managed pre-commit hook. Runs offline,
+// without the carbon8 CLI installed.
 //
 // What counts as a secret (the rules, the allowlist match, the files never
 // opened) lives in scripts/lib/secret-scan-rules.js, the same file the CLI's
@@ -22,7 +22,7 @@ import {
 
 function loadAllowlist() {
   try {
-    return parseAllowlist(readFileSync(join(process.cwd(), '.vibecarbonignore'), 'utf-8'));
+    return parseAllowlist(readFileSync(join(process.cwd(), '.carbon8ignore'), 'utf-8'));
   } catch {
     return [];
   }
@@ -79,7 +79,7 @@ async function main() {
     process.stderr.write(`    -> ${f.match}\n`);
   }
   process.stderr.write(
-    '\nIf a finding is a false positive, add it to .vibecarbonignore at the repo root:\n',
+    '\nIf a finding is a false positive, add it to .carbon8ignore at the repo root:\n',
   );
   process.stderr.write('  - one entry per line\n');
   process.stderr.write('  - literal substring match, OR `regex:<pattern>` for a regex\n');

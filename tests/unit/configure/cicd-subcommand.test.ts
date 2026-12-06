@@ -34,11 +34,11 @@ const uncommittedLine = vi.fn(() => 'COMMIT THESE');
 vi.mock('../../../src/lib/uncommitted-changes.js', async (orig) => ({
   ...((await orig()) as object),
   snapshotFiles: () => new Map(),
-  uncommittedChanges: () => ['.vibecarbon.json'],
+  uncommittedChanges: () => ['.carbon8.json'],
   uncommittedChangesLine: () => uncommittedLine(),
 }));
 
-// PR 7 added `vibecarbon configure cicd <env>` as a subcommand. The actual
+// PR 7 added `carbon8 configure cicd <env>` as a subcommand. The actual
 // body invokes process.exit() on missing pre-conditions and dynamic-imports
 // gh-CLI / Pulumi-state machinery, so we don't end-to-end the function here.
 // What we DO pin: the help text and the menu wiring.
@@ -68,14 +68,14 @@ describe('configure cicd help (A3e)', () => {
   });
 
   it('the cicd examples say what each form does', () => {
-    const cicd = examples.filter((e) => e.command.startsWith('vibecarbon configure cicd'));
+    const cicd = examples.filter((e) => e.command.startsWith('carbon8 configure cicd'));
     expect(cicd).toEqual([
       {
-        command: 'vibecarbon configure cicd',
+        command: 'carbon8 configure cicd',
         description: 'Install the GitHub Actions build workflow',
       },
       {
-        command: 'vibecarbon configure cicd prod',
+        command: 'carbon8 configure cicd prod',
         description: "The same, then let prod's cluster pull from your repo",
       },
     ]);

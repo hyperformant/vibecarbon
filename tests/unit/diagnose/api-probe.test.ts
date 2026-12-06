@@ -1,5 +1,5 @@
 /**
- * `vibecarbon diagnose`: the bounded read each cluster gets first
+ * `carbon8 diagnose`: the bounded read each cluster gets first
  * (`kubectl get --raw /readyz`, 15 s). A cluster whose api server never
  * answers is skipped with the reason, where each of its reads would have
  * waited out its own minute (review of #642). A server that answers, even

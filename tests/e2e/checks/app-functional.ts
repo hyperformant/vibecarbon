@@ -404,7 +404,7 @@ export async function checkAppApiMeAuthenticated(
  * Verify the OPERATOR can log into their own deployed app as the configured
  * super-admin. This is distinct from the throwaway signup/signin checks below
  * — those prove the auth *pipeline* works for a brand-new user; this proves the
- * admin user from `vibecarbon create` was actually provisioned in PRODUCTION
+ * admin user from `carbon8 create` was actually provisioned in PRODUCTION
  * (the app's startup bootstrap creates it; see auth/bootstrap-admin.ts).
  *
  * RCA 2026-05-30: createAdminUser ran on compose-ha only — compose-single, k8s,
@@ -864,7 +864,7 @@ interface PresignBody {
 }
 
 /**
- * The environment's app storage as `.vibecarbon.json` records it. The upload
+ * The environment's app storage as `.carbon8.json` records it. The upload
  * check runs straight away on a new bucket, as a customer's first upload does:
  * it has no settle wait of its own, so a bucket that is not ready fails here.
  */
@@ -875,7 +875,7 @@ export interface AppStorage {
   endpoint: string;
   /** The environment's name; its bucket ends with `-<envName>-storage` unless pinned. */
   envName?: string;
-  /** `.vibecarbon.json` environments.<env>.s3.bucketPin, when the operator pinned the bucket. */
+  /** `.carbon8.json` environments.<env>.s3.bucketPin, when the operator pinned the bucket. */
   bucketPin?: string;
 }
 
@@ -913,7 +913,7 @@ export async function checkFileUploadRoundtrip(
     appFetch?: typeof safeFetch;
     transfer?: PresignedTransfer;
     /**
-     * The app bucket the environment records (`.vibecarbon.json`
+     * The app bucket the environment records (`.carbon8.json`
      * environments.<env>.s3.bucket): the bucket deploy created and put the
      * CORS rule on. When given, a presigned URL for any other bucket fails as
      * `bucket`, before the preflight, instead of surfacing as a CORS 403.
@@ -969,7 +969,7 @@ export async function checkFileUploadRoundtrip(
     if (deps.expectedBucket && bucket !== deps.expectedBucket) {
       return fail(
         'bucket',
-        `the app presigned against bucket ${JSON.stringify(bucket)}, but the environment's bucket (.vibecarbon/state.json s3.bucket, the one deploy created and configured CORS on) is ${JSON.stringify(deps.expectedBucket)}`,
+        `the app presigned against bucket ${JSON.stringify(bucket)}, but the environment's bucket (.carbon8/state.json s3.bucket, the one deploy created and configured CORS on) is ${JSON.stringify(deps.expectedBucket)}`,
         { key, bucket, expectedBucket: deps.expectedBucket },
       );
     }
@@ -1056,7 +1056,7 @@ export async function checkFileUploadRoundtrip(
 // ---------------------------------------------------------------------------
 
 /**
- * The env's app storage from `.vibecarbon.json` (environments.<env>: its
+ * The env's app storage from `.carbon8.json` (environments.<env>: its
  * provider and s3 block), or null when it records no bucket. Read from the
  * same file deploy writes, so the upload check compares the app's presigned
  * bucket against the bucket deploy created and configured CORS on, and runs

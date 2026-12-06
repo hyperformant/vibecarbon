@@ -7,7 +7,7 @@
 # Each database lineage archives under its own folder of the environment's
 # prefix, named by its system identifier (pg_controldata):
 #
-#   <WALG_S3_PREFIX_BASE>/<system identifier>/{basebackups_005,wal_005,vibecarbon-fence.json}
+#   <WALG_S3_PREFIX_BASE>/<system identifier>/{basebackups_005,wal_005,carbon8-fence.json}
 #
 # A destroyed and redeployed environment is a new database with a new system
 # identifier, so it never archives into, or takes over the newest base of, the
@@ -28,7 +28,7 @@
 #
 # THIS FILE IS THE SINGLE SOURCE OF TRUTH FOR BOTH DEPLOY TIERS. compose mounts
 # it at /etc/postgresql/walg-env.sh; k8s ships a byte-identical copy in the
-# vibecarbon-wal-archive ConfigMap (carbon/k8s/base/backup/configmap-walg.yaml),
+# carbon8-wal-archive ConfigMap (carbon/k8s/base/backup/configmap-walg.yaml),
 # pinned by tests/unit/deploy/walg-archive-script-parity.test.ts.
 # The wal-g WRITE-GUARD role (src/lib/deploy/walg-role.js WALG_ROLE_PARSE_SH,
 # carried verbatim): one word in a file OUTSIDE PGDATA (k8s: a sibling subPath
@@ -38,7 +38,7 @@
 # every writer of WAL or base backups treats as "do not write".
 # Test seams, for the script tests only: VC_WALG_ROLE_FILE here (the file),
 # VC_WALG_ROLE_DIR in db-guard.sh (its directory).
-vc_walg_role_file="${VC_WALG_ROLE_FILE:-/var/lib/vibecarbon/role/walg-role}"
+vc_walg_role_file="${VC_WALG_ROLE_FILE:-/var/lib/carbon8/role/walg-role}"
 VC_WALG_ROLE=""
 if [ -f "$vc_walg_role_file" ] && [ ! -L "$vc_walg_role_file" ]; then
     case "$(cat "$vc_walg_role_file" 2>/dev/null)" in

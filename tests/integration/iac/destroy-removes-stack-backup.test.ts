@@ -37,7 +37,7 @@ const program = async () => ({ token: pulumi.secret('integration-sentinel') });
 function projectDir(name: string) {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+  writeFileSync(join(dir, '.carbon8.json'), '{}\n');
   return dir;
 }
 
@@ -59,7 +59,7 @@ describe.runIf(hasPulumi || process.env.CI)('destroying a stack', () => {
   beforeEach(() => {
     mkdirSync(backend, { recursive: true });
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+    process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
     __resetStatePassphraseForTests();
     __resetStateProbesForTests();
   });

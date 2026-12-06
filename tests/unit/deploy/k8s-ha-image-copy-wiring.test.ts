@@ -104,7 +104,7 @@ describe('a stalled resize on one cluster keeps its next step through the fan-ou
       new Error(`Vultr has kept the database server ${side}-db ... so the deploy stopped here`),
       {
         name: 'ResizeStallError',
-        hint: `check the Vultr console first ...\n  vibecarbon deploy e4 -mode k8s-ha -y`,
+        hint: `check the Vultr console first ...\n  carbon8 deploy e4 -mode k8s-ha -y`,
       },
     );
 
@@ -121,7 +121,7 @@ describe('a stalled resize on one cluster keeps its next step through the fan-ou
       /^HA deploy failed: standby: Vultr has kept the database server standby-db/,
     );
     expect((err as Error & { hint?: string }).hint).toBe(
-      'check the Vultr console first ...\n  vibecarbon deploy e4 -mode k8s-ha -y',
+      'check the Vultr console first ...\n  carbon8 deploy e4 -mode k8s-ha -y',
     );
   });
 

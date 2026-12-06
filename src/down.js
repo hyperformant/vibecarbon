@@ -1,5 +1,5 @@
 /**
- * vibecarbon down
+ * carbon8 down
  *
  * Wrapper around `<pm> dev:stop` that auto-detects the project's package manager.
  * Stops Docker services (Postgres, Traefik, etc.) for the current project.
@@ -12,7 +12,7 @@ import { introCommand } from './lib/cli/intro.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import { requireTTYOrFlags } from './lib/cli/tty-guard.js';
 import { localComposeEnv } from './lib/images.js';
-import { findOrphanStacks, formatStackPath, listVibecarbonStacks } from './lib/local-stacks.js';
+import { findOrphanStacks, formatStackPath, listCarbon8Stacks } from './lib/local-stacks.js';
 import { assertInProjectDir } from './lib/project-guard.js';
 
 /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string }} */
@@ -42,7 +42,7 @@ export const SPEC = {
  * yes (default no). `-y` and non-interactive runs always keep volumes.
  */
 export async function removeOrphanStacks({
-  list = listVibecarbonStacks,
+  list = listCarbon8Stacks,
   find = findOrphanStacks,
   run: exec = execFileSync,
   confirm = p.confirm,
@@ -127,7 +127,7 @@ export async function removeOrphanStacks({
     let deleteThem = false;
     if (!yes && isTTY) {
       log.info(
-        `if you moved this project, keep them, then set COMPOSE_PROJECT_NAME=${project} in the new folder's .env before \`vibecarbon up\` there to reuse them`,
+        `if you moved this project, keep them, then set COMPOSE_PROJECT_NAME=${project} in the new folder's .env before \`carbon8 up\` there to reuse them`,
       );
       deleteThem =
         (await confirm({
@@ -163,8 +163,8 @@ export async function run(args = []) {
     return;
   }
 
-  // Project guard runs first so an accidental `vibecarbon down` from a
-  // parent directory emits the canonical "not in a Vibecarbon project"
+  // Project guard runs first so an accidental `carbon8 down` from a
+  // parent directory emits the canonical "not in a Carbon8 project"
   // message instead of a confusing package.json error.
   assertInProjectDir();
 

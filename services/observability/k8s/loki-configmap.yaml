@@ -8,7 +8,7 @@ kind: ConfigMap
 metadata:
   name: loki-config
   labels:
-    app: vibecarbon-loki
+    app: carbon8-loki
     component: observability
 data:
   loki-config.yaml: |

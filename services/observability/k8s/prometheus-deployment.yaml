@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: prometheus
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 spec:
   replicas: 1
@@ -11,11 +11,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: vibecarbon-prometheus
+      app: carbon8-prometheus
   template:
     metadata:
       labels:
-        app: vibecarbon-prometheus
+        app: carbon8-prometheus
         component: observability
     spec:
       serviceAccountName: prometheus

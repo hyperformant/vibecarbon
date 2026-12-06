@@ -191,7 +191,7 @@ describe('the next deploy opens the state bucket the destroy kept', () => {
     }
   });
 
-  it('a pin taken out of .vibecarbon.json before the destroy: the next deploy derives the name', async () => {
+  it('a pin taken out of .carbon8.json before the destroy: the next deploy derives the name', async () => {
     // The pin is the one hand-set key. With it gone the project has no named
     // bucket, so a new environment gets the project's own, not the old pin.
     const config = project(['prod'], { pin: PIN });

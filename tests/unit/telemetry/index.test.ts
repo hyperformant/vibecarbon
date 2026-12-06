@@ -40,11 +40,11 @@ const opts = () => ({ env: {} as NodeJS.ProcessEnv, cwd, stateDir, fetchImpl });
 describe('recordCommandStart', () => {
   it('POSTs the exact event payload — and nothing more', async () => {
     const projectId = '3f0c1b9e-5d2a-4c7e-9b1f-0a6d8e4c2b17';
-    writeFileSync(join(cwd, '.vibecarbon.json'), JSON.stringify({ ...manifest, projectId }));
+    writeFileSync(join(cwd, '.carbon8.json'), JSON.stringify({ ...manifest, projectId }));
     recordCommandStart('deploy', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     const [url, init] = fetchImpl.mock.calls[0];
-    expect(url).toBe('https://vibecarbon.com/api/v1/telemetry/events');
+    expect(url).toBe('https://carbon8.dev/api/v1/telemetry/events');
     const body = JSON.parse(init.body);
     expect(Object.keys(body).sort()).toEqual([
       'arch',
@@ -71,10 +71,10 @@ describe('recordCommandStart', () => {
   it('a project with no id sends a null project_id and writes nothing', async () => {
     // create writes the id; telemetry only reads it.
     const written = JSON.stringify(manifest);
-    writeFileSync(join(cwd, '.vibecarbon.json'), written);
+    writeFileSync(join(cwd, '.carbon8.json'), written);
     recordCommandStart('status', opts());
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    expect(readFileSync(join(cwd, '.vibecarbon.json'), 'utf-8')).toBe(written);
+    expect(readFileSync(join(cwd, '.carbon8.json'), 'utf-8')).toBe(written);
     const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
     expect(body.project_id).toBeNull();
     expect(body.provider).toBe('hetzner');
@@ -107,7 +107,7 @@ describe('reportCrash', () => {
     await reportCrash('deploy', new Error('boom'), opts());
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0];
-    expect(url).toBe('https://vibecarbon.com/api/v1/telemetry/errors');
+    expect(url).toBe('https://carbon8.dev/api/v1/telemetry/errors');
     const body = JSON.parse(init.body);
     expect(body.error_name).toBe('Error');
     expect(body.fingerprint).toMatch(/^[0-9a-f]{16}$/);

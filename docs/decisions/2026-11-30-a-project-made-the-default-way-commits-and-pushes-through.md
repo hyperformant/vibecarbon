@@ -11,7 +11,7 @@ literal first argument, with join/resolve, `dirname()`, a template string or
 `+`, directly or through a variable; a file call, glob, `cwd` or command
 argument on a `..` literal; `git`, run directly or in a command line; or a
 path through `carbon/`. Template-only tests never ship and are exempt.
-test.yml's template job now runs in a project `vibecarbon create -pm npm`
+test.yml's template job now runs in a project `carbon8 create -pm npm`
 makes from the commit in `$RUNNER_TEMP`: its own `npm ci`, typecheck, the
 pre-commit and pre-push hooks create wrote, the db tier with no database
 (as the project's build workflow runs it in `npm test`, so every file loads
@@ -22,7 +22,7 @@ from the project root), and the build. Only the lockfile audit still runs in
 
 The pre-commit hook create writes (`src/lib/project-hooks.js`) skips lint
 until `node_modules` exists, as the pre-push hook already did; the secret
-scan still runs. vibecarbon's own commits and pushes (`configure cicd`'s
+scan still runs. carbon8's own commits and pushes (`configure cicd`'s
 k8s/ tree, a push-mode compose deploy's build workflow) go through
 `src/lib/project-git.js`: the hooks still run, what git and they print is
 captured and shown only when a step stops, then one line names the step and

@@ -24,7 +24,7 @@ import { SERVER_OWNER_LABELS } from './create-timeout.js';
  */
 
 /**
- * The labels that make a server vibecarbon's, as the destroy sweep's
+ * The labels that make a server carbon8's, as the destroy sweep's
  * isEnvironmentOwnedServer reads them too.
  */
 export const OWNERSHIP_KEYS = Object.freeze([
@@ -284,12 +284,12 @@ const theKept = (o) =>
 const another = (o) => (o.name ? `another ${o.what} named ${o.name}` : `another unnamed ${o.what}`);
 
 const opening = (stackName) =>
-  `Your servers in ${stackName} are updated, but vibecarbon left their user data in plain text in the Pulumi state.`;
+  `Your servers in ${stackName} are updated, but carbon8 left their user data in plain text in the Pulumi state.`;
 
 /**
  * What the user reads when unfinished creates may have left something in
  * their account: servers of ours the provider lists untracked, resources
- * vibecarbon can't tell were made, and resources a later run made again,
+ * carbon8 can't tell were made, and resources a later run made again,
  * which the user keeps (named by id), with only another of the same type and
  * name to look for. Names each one that bills while it exists, never the one
  * to keep. Each needs the console, then another deploy, which clears the
@@ -302,19 +302,19 @@ export function pendingCreatesBlock(stackName, { untracked, others, providerName
   const many = items.length > 1;
   const sentences = [
     opening(stackName),
-    `An earlier run started creating ${listing(items)} and didn't finish, and the state keeps ${many ? 'a record of each create' : 'a record of that create'}, which has to go before vibecarbon can seal it.`,
+    `An earlier run started creating ${listing(items)} and didn't finish, and the state keeps ${many ? 'a record of each create' : 'a record of that create'}, which has to go before carbon8 can seal it.`,
   ];
   if (untracked.length > 0) {
     const them = untracked.length > 1;
     sentences.push(
-      `${listing(untracked.map((s) => `${s.name} (id ${s.id})`))} ${them ? 'are' : 'is'} running in your account without Pulumi tracking ${them ? 'them' : 'it'}, so you're billed for ${them ? 'them' : 'it'} and no vibecarbon command will remove ${them ? 'them' : 'it'}: delete ${them ? 'them' : 'it'} in your ${providerName} console.`,
+      `${listing(untracked.map((s) => `${s.name} (id ${s.id})`))} ${them ? 'are' : 'is'} running in your account without Pulumi tracking ${them ? 'them' : 'it'}, so you're billed for ${them ? 'them' : 'it'} and no carbon8 command will remove ${them ? 'them' : 'it'}: delete ${them ? 'them' : 'it'} in your ${providerName} console.`,
     );
   }
   const unconfirmed = others.filter((o) => !o.kept);
   if (unconfirmed.length > 0) {
     const them = unconfirmed.length > 1;
     sentences.push(
-      `vibecarbon can't tell whether ${them ? 'those creates' : 'that create'} made ${listing(unconfirmed.map(theOther))}, so check your ${providerName} console for ${them ? 'them' : 'it'} and delete ${them ? "any that are this project's" : "it if it's this project's"}.`,
+      `carbon8 can't tell whether ${them ? 'those creates' : 'that create'} made ${listing(unconfirmed.map(theOther))}, so check your ${providerName} console for ${them ? 'them' : 'it'} and delete ${them ? "any that are this project's" : "it if it's this project's"}.`,
     );
     const billing = unconfirmed.filter((o) => o.billing);
     if (billing.length > 0) {
@@ -330,7 +330,7 @@ export function pendingCreatesBlock(stackName, { untracked, others, providerName
     const them = remade.length > 1;
     sentences.push(
       `Keep ${listing(remade.map(theKept))}: a later run made ${them ? 'them' : 'it'} again, and ${them ? "they're the ones" : "it's the one"} this project uses.`,
-      `vibecarbon can't tell whether the earlier ${them ? 'creates' : 'create'} also made ${listing(remade.map(another), 'or')}, so check your ${providerName} console for ${them ? 'those' : 'one'} and delete ${them ? "any that are this project's" : "it if it's this project's"}.`,
+      `carbon8 can't tell whether the earlier ${them ? 'creates' : 'create'} also made ${listing(remade.map(another), 'or')}, so check your ${providerName} console for ${them ? 'those' : 'one'} and delete ${them ? "any that are this project's" : "it if it's this project's"}.`,
     );
     const billing = remade.filter((o) => o.billing);
     if (billing.length > 0) {
@@ -359,7 +359,7 @@ export function pendingLookupFailed(stackName, servers, reason) {
   return [
     opening(stackName),
     `An earlier run started creating ${listing(servers.map((s) => `the ${s.noun} ${s.name}`))} and didn't finish.`,
-    `Before it drops ${them ? 'the records of those creates' : 'the record of that create'}, vibecarbon checks whether ${them ? 'those servers exist' : 'that server exists'}, and the check failed (${reason.replace(/\.$/, '')}).`,
+    `Before it drops ${them ? 'the records of those creates' : 'the record of that create'}, carbon8 checks whether ${them ? 'those servers exist' : 'that server exists'}, and the check failed (${reason.replace(/\.$/, '')}).`,
     'The next deploy checks again.',
   ].join(' ');
 }

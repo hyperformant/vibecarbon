@@ -69,7 +69,7 @@ afterAll(() => {
 });
 
 function mintSelfSignedLocalhost() {
-  const dir = createTempDir('vibecarbon-staging-probe-ca-');
+  const dir = createTempDir('carbon8-staging-probe-ca-');
   tempDirs.push(dir);
   execFileSync(
     'openssl',

@@ -147,9 +147,7 @@ describe('sourceFiles', () => {
 
 describe('REPO_ROOT and readRepoFile', () => {
   it('REPO_ROOT is the directory holding this package, with no trailing separator', () => {
-    expect(JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).name).toBe(
-      'vibecarbon',
-    );
+    expect(JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8')).name).toBe('carbon8');
     expect(REPO_ROOT).toBe(join(import.meta.dirname, '..', '..', '..'));
     expect(REPO_ROOT.endsWith('/')).toBe(false);
   });
@@ -161,7 +159,7 @@ describe('REPO_ROOT and readRepoFile', () => {
       vi.resetModules();
       const fresh = await import('../../_shared/source-files.js');
       expect(fresh.REPO_ROOT).toBe(REPO_ROOT);
-      expect(fresh.readRepoFile('package.json')).toContain('"name": "vibecarbon"');
+      expect(fresh.readRepoFile('package.json')).toContain('"name": "carbon8"');
     } finally {
       cwd.mockRestore();
     }

@@ -59,7 +59,7 @@ describe('M2: auditComposeWalgRole reads the role file and audits; it moves noth
     const m = make('primary');
     await expect(m.go()).resolves.toEqual({ ok: true });
     expect(m.audit).toHaveBeenCalledOnce();
-    expect(m.commands[0]).toContain('/opt/myapp/.vibecarbon-role/walg-role');
+    expect(m.commands[0]).toContain('/opt/myapp/.carbon8-role/walg-role');
     expect(m.commands.some((c) => c.includes('walg-role.tmp'))).toBe(false);
     expect(m.commands.some((c) => c.includes('up -d'))).toBe(false);
   });
@@ -98,7 +98,7 @@ describe('M3: k8s preflight refuses a config the swap could not persist', () => 
           { resolveCreds },
         ),
       ).rejects.toThrow('exit 1');
-      expect(error.mock.calls[0][0]).toMatch(/Run `vibecarbon deploy` first/);
+      expect(error.mock.calls[0][0]).toMatch(/Run `carbon8 deploy` first/);
       expect(resolveCreds).not.toHaveBeenCalled();
     } finally {
       exit.mockRestore();

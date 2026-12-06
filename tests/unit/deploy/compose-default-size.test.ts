@@ -2,7 +2,7 @@
  * The deploy wizard sizes a new environment from the role defaults
  * (getRegionDefaults, src/lib/sizing.js): compose takes `composeType`, the
  * cheapest orderable 2 GB+ server in the region, or 4 GB+ with the
- * observability add-on (composeFloor), never the k8s db default. A type the env already has on record (a flag or .vibecarbon.json)
+ * observability add-on (composeFloor), never the k8s db default. A type the env already has on record (a flag or .carbon8.json)
  * always wins, even when the catalog now has a cheaper one: a rerun never
  * resizes behind the operator's back.
  *
@@ -210,7 +210,7 @@ describe('deploy wizard default sizes', () => {
         'orderable nearby: hel1 (cx23 $7.09/mo), fsn1 (cpx22 $23.59/mo)',
     );
     const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
-    expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod -region hel1');
+    expect(hint.split('\n').at(-1)).toBe('  carbon8 deploy prod -region hel1');
   });
 
   it('P7: a US region names only US regions', async () => {
@@ -240,7 +240,7 @@ describe('deploy wizard default sizes', () => {
         'and none is orderable in the other regions on this continent either',
     );
     const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
-    expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod -server-type <type>');
+    expect(hint.split('\n').at(-1)).toBe('  carbon8 deploy prod -server-type <type>');
     expect(providerWrites).toEqual([]);
   });
 

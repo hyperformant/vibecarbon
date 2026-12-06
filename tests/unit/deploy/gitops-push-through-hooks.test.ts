@@ -8,7 +8,7 @@
  * between the spinner lines.
  *
  * Runs deployK8sGitOps for real against a local bare origin, with the hooks
- * `vibecarbon create` writes and the package manager they call stubbed on
+ * `carbon8 create` writes and the package manager they call stubbed on
  * PATH, so a test sees which script ran and decides whether it passes.
  */
 import { execFileSync } from 'node:child_process';
@@ -104,7 +104,7 @@ afterEach(() => {
 function hookedProject({ modules = true, preCommit = preCommitHook('npm') } = {}) {
   const made = withGitOrigin(createdK8sProject());
   writeFileSync(
-    join(made.project, '.vibecarbon.json'),
+    join(made.project, '.carbon8.json'),
     `${JSON.stringify({ projectName: 'proj' })}\n`,
   );
   const hooks = join(made.project, '.git', 'hooks');
@@ -236,7 +236,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
       // What each cluster holds first: nothing changed there.
       'nothing on prod changed: prod is not handed to flux yet.\n' +
         'git commit stopped at your pre-commit hook, which runs tools from node_modules, and this ' +
-        'project has none yet. run npm install in it, then rerun vibecarbon configure cicd prod',
+        'project has none yet. run npm install in it, then rerun carbon8 configure cicd prod',
     );
     // What the hook printed is shown once, above the line, not under the spinner.
     expect(shown).toHaveBeenCalledTimes(1);
@@ -268,7 +268,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
       // What each cluster holds first: nothing changed there.
       'nothing on prod changed: prod is not handed to flux yet.\n' +
         'git commit stopped, and what git and your pre-commit hook (lint and the secret scan) ' +
-        'printed is above. fix what it names, then rerun vibecarbon configure cicd prod',
+        'printed is above. fix what it names, then rerun carbon8 configure cicd prod',
     );
     const printed = String(shown.mock.calls[0]?.[0]);
     expect(printed).toContain('HOOK-NOISE from npm run lint');
@@ -286,7 +286,7 @@ describe('configure cicd commits and pushes through the project hooks', () => {
       // What each cluster holds first: nothing changed there.
       'nothing on prod changed: prod is not handed to flux yet.\n' +
         'git push to origin main stopped, and what git and your pre-push hook (the tests) printed ' +
-        'is above. fix what it names, then rerun vibecarbon configure cicd prod',
+        'is above. fix what it names, then rerun carbon8 configure cicd prod',
     );
     expect(String(shown.mock.calls[0]?.[0])).toContain('HOOK-NOISE from npm run test:prepush');
     expect(originMain(origin)).toBeNull();

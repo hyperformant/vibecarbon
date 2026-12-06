@@ -1,11 +1,11 @@
 /**
- * Census: every path that creates or replaces Secret/vibecarbon-tls goes
+ * Census: every path that creates or replaces Secret/carbon8-tls goes
  * through buildRestoredTlsSecret (src/lib/deploy/tls-snapshot.js), which
  * writes cert-manager's `controller.cert-manager.io/fao` label and its
  * annotations: a Secret that gains the label moves between cert-manager's
  * caches, reads NotFound for a moment, and the certificate is re-issued.
  * Over every text file under src/, carbon/, scripts/ and services/:
- *   1. a vibecarbon-tls Secret manifest (named literally or via a same-file
+ *   1. a carbon8-tls Secret manifest (named literally or via a same-file
  *      constant; YAML, JSON or a JS object) appears only in tls-snapshot.js;
  *   2. no imperative kubectl write names the Secret (`create secret tls`, or
  *      create/patch/label/annotate/replace/edit/apply of it, even multi-line);
@@ -23,7 +23,7 @@ const ROOTS = ['src', 'carbon', 'scripts', 'services'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.git', 'coverage']);
 const TEXT_EXTS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.sh', '.yaml', '.yml', '.json', '.tpl'];
 const BUILDER_FILE = 'src/lib/deploy/tls-snapshot.js';
-const SECRET = 'vibecarbon-tls';
+const SECRET = 'carbon8-tls';
 
 type SourceFile = { path: string; text: string };
 
@@ -39,9 +39,9 @@ function readTree(root: string): SourceFile[] {
   }));
 }
 
-/** Identifiers a file binds to the literal 'vibecarbon-tls'. */
+/** Identifiers a file binds to the literal 'carbon8-tls'. */
 function secretNameConstants(text: string): string[] {
-  const re = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*['"`]vibecarbon-tls['"`]/g;
+  const re = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*['"`]carbon8-tls['"`]/g;
   return [...text.matchAll(re)].map((m) => m[1]);
 }
 
@@ -55,7 +55,7 @@ function namesSecret(value: string, consts: string[]): boolean {
 /** `kind: Secret`, `"kind": "Secret"`, `kind: 'Secret'`, never `kind: SecretStore`. */
 const KIND_SECRET = /["']?\bkind["']?\s*:\s*["'`]?Secret(?![\w-])/g;
 
-/** `file:line` of every Secret manifest whose name is vibecarbon-tls. */
+/** `file:line` of every Secret manifest whose name is carbon8-tls. */
 function tlsSecretManifests(path: string, text: string): string[] {
   const consts = secretNameConstants(text);
   const hits: string[] = [];
@@ -120,13 +120,11 @@ function censusViolations(root: string): string[] {
 const FILES = readTree(REPO_ROOT);
 
 describe('the census matchers', () => {
-  it('see a YAML, JSON or JS Secret manifest named vibecarbon-tls, directly or by constant', () => {
-    const yaml = ['apiVersion: v1', 'kind: Secret', 'metadata:', '  name: vibecarbon-tls'].join(
-      '\n',
-    );
+  it('see a YAML, JSON or JS Secret manifest named carbon8-tls, directly or by constant', () => {
+    const yaml = ['apiVersion: v1', 'kind: Secret', 'metadata:', '  name: carbon8-tls'].join('\n');
     expect(tlsSecretManifests('a.yaml', yaml)).toEqual(['a.yaml:2']);
     const js = [
-      "const TLS = 'vibecarbon-tls';",
+      "const TLS = 'carbon8-tls';",
       'const m = [',
       "  'kind: Secret',",
       "  'metadata:',",
@@ -136,48 +134,44 @@ describe('the census matchers', () => {
     ].join('\n');
     expect(tlsSecretManifests('b.js', js)).toEqual(['b.js:3']);
     const json =
-      '{\n  "apiVersion": "v1",\n  "kind": "Secret",\n  "metadata": { "name": "vibecarbon-tls" }\n}';
+      '{\n  "apiVersion": "v1",\n  "kind": "Secret",\n  "metadata": { "name": "carbon8-tls" }\n}';
     expect(tlsSecretManifests('c.json', json)).toEqual(['c.json:3']);
     const oneLine = [
-      "const N = 'vibecarbon-tls';",
+      "const N = 'carbon8-tls';",
       "const s = { metadata: { name: N }, kind: 'Secret', data: {} };",
       "const t = { kind: 'Secret', metadata: { name: N } };",
     ].join('\n');
     expect(tlsSecretManifests('d.js', oneLine)).toEqual(['d.js:2', 'd.js:3']);
-    const other = ['kind: Secret', 'metadata:', '  name: vibecarbon-app-secrets'].join('\n');
+    const other = ['kind: Secret', 'metadata:', '  name: carbon8-app-secrets'].join('\n');
     expect(tlsSecretManifests('e.yaml', other)).toEqual([]);
     expect(
-      tlsSecretManifests('f.yaml', 'kind: SecretStore\nmetadata:\n  name: vibecarbon-tls'),
+      tlsSecretManifests('f.yaml', 'kind: SecretStore\nmetadata:\n  name: carbon8-tls'),
     ).toEqual([]);
   });
 
   it('see imperative kubectl writes of the Secret, on one line or across an argv array', () => {
     const w = (t: string) => imperativeWrites('x', t).length > 0;
-    expect(w('kubectl create secret tls vibecarbon-tls --cert=a --key=b')).toBe(true);
+    expect(w('kubectl create secret tls carbon8-tls --cert=a --key=b')).toBe(true);
     expect(w('kubectl create secret tls other --cert=a --key=b')).toBe(true);
-    expect(w('kubectl -n vibecarbon label secret vibecarbon-tls a=b')).toBe(true);
-    expect(w('kubectl annotate secret/vibecarbon-tls a=b')).toBe(true);
-    expect(w("['patch', 'secret', 'vibecarbon-tls', '-n', 'vibecarbon']")).toBe(true);
-    expect(w("const NAME = 'vibecarbon-tls';\nrun(['label', 'secret', NAME, 'a=b']);")).toBe(true);
+    expect(w('kubectl -n carbon8 label secret carbon8-tls a=b')).toBe(true);
+    expect(w('kubectl annotate secret/carbon8-tls a=b')).toBe(true);
+    expect(w("['patch', 'secret', 'carbon8-tls', '-n', 'carbon8']")).toBe(true);
+    expect(w("const NAME = 'carbon8-tls';\nrun(['label', 'secret', NAME, 'a=b']);")).toBe(true);
     expect(
       w(
-        "const NAME = 'vibecarbon-tls';\nawait runKubectl([\n  'patch',\n  'secret',\n  NAME,\n  '-n',\n  'vibecarbon',\n]);",
+        "const NAME = 'carbon8-tls';\nawait runKubectl([\n  'patch',\n  'secret',\n  NAME,\n  '-n',\n  'carbon8',\n]);",
       ),
     ).toBe(true);
-    expect(w('kubectl create secret generic vibecarbon-tls \\\n  --from-file=tls.crt=a')).toBe(
-      true,
-    );
-    expect(w('kubectl get secret vibecarbon-tls -n vibecarbon -o json')).toBe(false);
-    expect(w('kubectl create secret generic vibecarbon-app-secrets --from-literal=a=b')).toBe(
-      false,
-    );
+    expect(w('kubectl create secret generic carbon8-tls \\\n  --from-file=tls.crt=a')).toBe(true);
+    expect(w('kubectl get secret carbon8-tls -n carbon8 -o json')).toBe(false);
+    expect(w('kubectl create secret generic carbon8-app-secrets --from-literal=a=b')).toBe(false);
     expect(
-      w("const NAME = 'vibecarbon-tls';\nrun(['apply', '-f', '-']);\nget(['secret', NAME]);"),
+      w("const NAME = 'carbon8-tls';\nrun(['apply', '-f', '-']);\nget(['secret', NAME]);"),
     ).toBe(false);
   });
 });
 
-describe('Secret/vibecarbon-tls writer census', () => {
+describe('Secret/carbon8-tls writer census', () => {
   it('finds the files it walks', () => {
     expect(FILES.some((f) => f.path === BUILDER_FILE)).toBe(true);
     expect(FILES.length).toBeGreaterThan(100);
@@ -200,22 +194,19 @@ describe('Secret/vibecarbon-tls writer census', () => {
     };
     plant(
       BUILDER_FILE,
-      "const K = 'vibecarbon-tls';\nexport const m = { kind: 'Secret', metadata: { name: K } };\n",
+      "const K = 'carbon8-tls';\nexport const m = { kind: 'Secret', metadata: { name: K } };\n",
     );
-    plant('src/clean.js', "run(['get', 'secret', 'vibecarbon-tls']);\n");
+    plant('src/clean.js', "run(['get', 'secret', 'carbon8-tls']);\n");
     expect(censusViolations(root)).toEqual([]);
     plant(
       'src/lib/rogue.js',
-      "const NAME = 'vibecarbon-tls';\nawait kubectl([\n  'label',\n  'secret',\n  NAME,\n  'a=b',\n]);\n",
+      "const NAME = 'carbon8-tls';\nawait kubectl([\n  'label',\n  'secret',\n  NAME,\n  'a=b',\n]);\n",
     );
-    plant(
-      'carbon/k8s/rogue.json',
-      '{ "kind": "Secret", "metadata": { "name": "vibecarbon-tls" } }\n',
-    );
-    plant('scripts/rogue.sh', 'kubectl create secret tls vibecarbon-tls --cert=c --key=k\n');
+    plant('carbon/k8s/rogue.json', '{ "kind": "Secret", "metadata": { "name": "carbon8-tls" } }\n');
+    plant('scripts/rogue.sh', 'kubectl create secret tls carbon8-tls --cert=c --key=k\n');
     plant(
       'services/x/rogue.yaml',
-      'apiVersion: v1\nkind: Secret\nmetadata:\n  name: vibecarbon-tls\n',
+      'apiVersion: v1\nkind: Secret\nmetadata:\n  name: carbon8-tls\n',
     );
     expect(censusViolations(root).sort()).toEqual(
       [

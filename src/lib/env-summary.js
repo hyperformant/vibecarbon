@@ -25,7 +25,7 @@ export function maskEnvValue(key, value, isSecretFn) {
 /**
  * Render currently-set env vars as `KEY = value` lines, skipping unset values.
  *
- * Detection is env-based so it works whether the user ran `vibecarbon configure`
+ * Detection is env-based so it works whether the user ran `carbon8 configure`
  * or edited .env.local by hand.
  *
  * @param {Record<string, string>} env - Environment snapshot (e.g., from loadEnvVariables).

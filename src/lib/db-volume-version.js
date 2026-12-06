@@ -6,7 +6,7 @@
  * major's files. Postgres then refuses to start ("database files are
  * incompatible with server"), the container crash-loops, and compose only
  * reports "unhealthy". The same happens to every project when the db image
- * moves to a new major. `vibecarbon up` asks this before it starts anything.
+ * moves to a new major. `carbon8 up` asks this before it starts anything.
  */
 
 import { execFileSync } from 'node:child_process';

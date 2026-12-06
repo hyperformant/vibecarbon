@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "Log explorer for all vibecarbon services via Loki",
+  "description": "Log explorer for all carbon8 services via Loki",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
@@ -137,7 +137,7 @@
   "refresh": "30s",
   "schemaVersion": 38,
   "style": "dark",
-  "tags": ["vibecarbon", "logs"],
+  "tags": ["carbon8", "logs"],
   "templating": {
     "list": [
       {
@@ -173,7 +173,7 @@
   "timepicker": {},
   "timezone": "",
   "title": "Logs",
-  "uid": "vibecarbon-logs",
+  "uid": "carbon8-logs",
   "version": 1,
   "weekStart": ""
 }

@@ -4,7 +4,7 @@
  * production-only React crash once white-screened the app while every API
  * check stayed green (2026-05-26). Playwright (`playwright-core`) drives the
  * system Chrome (`executablePath`), so nothing downloads a browser. With no
- * Chrome the check is a `skip`, never a pass; set VIBECARBON_CHROME_PATH or
+ * Chrome the check is a `skip`, never a pass; set CARBON8_CHROME_PATH or
  * PUPPETEER_EXECUTABLE_PATH to enable it in CI.
  */
 
@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, chromium } from 'playwright-core';
-import { vibecarbonHome } from '../../../src/lib/vibecarbon-home.js';
+import { carbon8Home } from '../../../src/lib/carbon8-home.js';
 import type { VerificationResult } from '../scenarios/types.js';
 import { chromeHostResolverRules } from '../utils/dns-pin.js';
 import { resolveCheckIp } from './health.js';
@@ -93,7 +93,7 @@ function fail(
 /** Locate a Chrome/Chromium binary, or null if none is available. */
 function findChrome(): string | null {
   const envPaths = [
-    process.env.VIBECARBON_CHROME_PATH,
+    process.env.CARBON8_CHROME_PATH,
     process.env.PUPPETEER_EXECUTABLE_PATH,
     process.env.CHROME_PATH,
   ].filter((p): p is string => Boolean(p));
@@ -141,7 +141,7 @@ function findChrome(): string | null {
 /** Save a screenshot to the diagnostics dir; returns the path or undefined. */
 async function captureScreenshot(page: import('playwright-core').Page, label: string) {
   try {
-    const dir = join(vibecarbonHome(), 'logs');
+    const dir = join(carbon8Home(), 'logs');
     mkdirSync(dir, { recursive: true });
     const path = join(dir, `frontend-${label}-${Date.now()}.png`);
     await page.screenshot({ path, fullPage: true });
@@ -161,7 +161,7 @@ export async function runFrontendSmokeChecks(domain: string): Promise<Verificati
   if (!chrome) {
     return [
       skip(
-        'No Chrome/Chromium binary found — set VIBECARBON_CHROME_PATH or PUPPETEER_EXECUTABLE_PATH to enable the frontend render check.',
+        'No Chrome/Chromium binary found — set CARBON8_CHROME_PATH or PUPPETEER_EXECUTABLE_PATH to enable the frontend render check.',
         start,
       ),
     ];

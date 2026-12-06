@@ -1,5 +1,5 @@
 /**
- * Census: a file `vibecarbon upgrade` ships (safe or merge) must never depend
+ * Census: a file `carbon8 upgrade` ships (safe or merge) must never depend
  * on a template file upgrade refuses to ship (never). Otherwise an upgraded
  * project runs the new script against the old dependency, or mounts a path
  * that does not exist on disk (Docker then mounts an empty directory there).
@@ -75,9 +75,9 @@ describe('upgrade ships every file a shipped file depends on', () => {
     // on the server before the stack starts. Each entry says who.
     const RUNTIME_DIRS: Record<string, string> = {
       // The wal-g role (D7): composeWalgRoleWriteShell (walg-role.js) makes
-      // /opt/<project>/.vibecarbon-role and writes walg-role in it before
+      // /opt/<project>/.carbon8-role and writes walg-role in it before
       // every compose `up` (deploy's write-node-roles, scale's replacement).
-      '.vibecarbon-role': 'composeWalgRoleWriteShell',
+      '.carbon8-role': 'composeWalgRoleWriteShell',
     };
     expect(mounts.some((m) => m.source in RUNTIME_DIRS)).toBe(true);
     // The core files only: an add-on's compose file mounts directories its

@@ -21,14 +21,14 @@ describe('selectE2EDbImage', () => {
   it('release present: no override', async () => {
     const d = deps([RELEASE, DEV]);
     await expect(selectE2EDbImage(d)).resolves.toEqual({ ref: RELEASE, source: 'release' });
-    expect(d.env.VIBECARBON_DB_IMAGE).toBeUndefined();
+    expect(d.env.CARBON8_DB_IMAGE).toBeUndefined();
     expect(d.manifestExists).toHaveBeenCalledTimes(1);
   });
 
-  it('release missing, dev present: sets VIBECARBON_DB_IMAGE to the sha12 dev tag', async () => {
+  it('release missing, dev present: sets CARBON8_DB_IMAGE to the sha12 dev tag', async () => {
     const d = deps([DEV]);
     await expect(selectE2EDbImage(d)).resolves.toEqual({ ref: DEV, source: 'dev' });
-    expect(d.env.VIBECARBON_DB_IMAGE).toBe(DEV);
+    expect(d.env.CARBON8_DB_IMAGE).toBe(DEV);
   });
 
   it('both missing: fails fast naming the sha and what to do', async () => {
@@ -36,10 +36,10 @@ describe('selectE2EDbImage', () => {
     const err = await selectE2EDbImage(d).catch((e) => e);
     expect(err).toBeInstanceOf(E2EDbImageError);
     expect(err.message).toMatch(
-      /dev image for 0123456789ab not published yet .*push the branch and wait for publish-db-image-dev, or set VIBECARBON_DB_IMAGE/,
+      /dev image for 0123456789ab not published yet .*push the branch and wait for publish-db-image-dev, or set CARBON8_DB_IMAGE/,
     );
     expect(err.message).toMatch(/gh workflow run publish-db-image-dev\.yml --ref <branch>/);
-    expect(d.env.VIBECARBON_DB_IMAGE).toBeUndefined();
+    expect(d.env.CARBON8_DB_IMAGE).toBeUndefined();
   });
 
   it('dirty image inputs: fails before any registry lookup', async () => {
@@ -50,9 +50,9 @@ describe('selectE2EDbImage', () => {
     expect(d.manifestExists).not.toHaveBeenCalled();
   });
 
-  it('an operator-set VIBECARBON_DB_IMAGE wins, with no checks', async () => {
+  it('an operator-set CARBON8_DB_IMAGE wins, with no checks', async () => {
     const d = deps([], ['docker/wal-g/Dockerfile']);
-    d.env.VIBECARBON_DB_IMAGE = 'ghcr.io/x/pg:t';
+    d.env.CARBON8_DB_IMAGE = 'ghcr.io/x/pg:t';
     await expect(selectE2EDbImage(d)).resolves.toEqual({
       ref: 'ghcr.io/x/pg:t',
       source: 'override',

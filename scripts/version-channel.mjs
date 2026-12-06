@@ -275,8 +275,14 @@ export function setOf(release) {
 
 const READER = 'src/lib/version-channel.js';
 const IMAGES = 'src/lib/images.js';
-/** What releases up to v0.55.2 fetch, frozen in their code. */
-const LEGACY_URL = 'https://raw.githubusercontent.com/hyperformant/vibecarbon/channel/channel.json';
+// The repo was hyperformant/vibecarbon until 2026-12-06. Releases up to v0.56.0
+// fetch under that name, frozen in their code, and GitHub serves a renamed
+// repo's files under both names, so they still read these files.
+const OLD_REPO_RAW = 'https://raw.githubusercontent.com/hyperformant/vibecarbon/channel';
+/** What releases up to v0.55.2 fetch. */
+const LEGACY_URL = `${OLD_REPO_RAW}/channel.json`;
+/** What v0.56.0 fetches: the file every later release reads, under the old name. */
+const OLD_NAME_URL = `${OLD_REPO_RAW}/lines.json`;
 const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 const NAME = '[A-Z][A-Z0-9_]*';
 const IMAGE_TAG = /^v?\d{1,9}(?:\.\d{1,9}){1,3}$/;
@@ -396,7 +402,7 @@ export function readReleases({ tags, has, show } = localTags) {
     if (!has(tag, READER)) continue;
     const url = show(tag, READER).match(/^export const CHANNEL_URL =\s*'([^'\n]*)';$/m)?.[1];
     if (url === LEGACY_URL) legacy.push(tag);
-    else if (url === CHANNEL_URL) current.push(tag);
+    else if (url === CHANNEL_URL || url === OLD_NAME_URL) current.push(tag);
     else throw new Error(`${tag}: ${READER} fetches neither channel.json nor lines.json`);
   }
   if (legacy.length === 0) {

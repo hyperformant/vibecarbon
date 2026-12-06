@@ -133,7 +133,7 @@ describe.runIf(hasPulumi || process.env.CI)(
     beforeAll(() => {
       mkdirSync(backend);
       mkdirSync(projectDir);
-      writeFileSync(join(projectDir, '.vibecarbon.json'), '{}\n');
+      writeFileSync(join(projectDir, '.carbon8.json'), '{}\n');
       writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
     });
     afterAll(() => {
@@ -146,7 +146,7 @@ describe.runIf(hasPulumi || process.env.CI)(
       process.env.PULUMI_BACKEND_URL = `file://${backend}`;
       process.env.FAKECLOUD_FILE = cloudFile;
       process.env.PATH = `${PLUGIN_DIR}:${process.env.PATH}`;
-      process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+      process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
       __resetStatePassphraseForTests();
       __resetStateProbesForTests();
       // The destroy's own narration, off the test output.

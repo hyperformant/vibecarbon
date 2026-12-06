@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Lays out every kustomization vibecarbon applies, rendered the way a deploy
+ * Lays out every kustomization carbon8 applies, rendered the way a deploy
  * renders it, under <outDir> for scripts/lint-infra.sh's `k8s` target to
  * build and schema-check. Values are stand-ins; the shapes are the deploy's.
  *

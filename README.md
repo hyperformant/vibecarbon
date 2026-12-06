@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/banner-dark.svg">
-    <img src="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/banner-light.svg" alt="Vibecarbon" width="200" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/banner-dark.svg">
+    <img src="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/banner-light.svg" alt="Carbon8" width="320" />
   </picture>
 </p>
 
@@ -10,11 +10,11 @@
 <p align="center">Launch full-stack apps in minutes on the VPS provider of your choice. Auth, billing, and AI-guardrails built-in. Automated backup, restore, scale, replication, and failover.</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/vibecarbon"><img src="https://img.shields.io/npm/v/vibecarbon?color=0a7ea4&label=npm" alt="npm version" /></a>
-  <a href="https://www.npmjs.com/package/vibecarbon"><img src="https://img.shields.io/badge/npm-provenance%20attested-0a7ea4" alt="npm provenance attested (SLSA build provenance via Trusted Publishing)" /></a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/hyperformant/vibecarbon"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.scorecard.dev%2Fprojects%2Fgithub.com%2Fhyperformant%2Fvibecarbon&query=%24.score&label=openssf%20scorecard&color=informational" alt="OpenSSF Scorecard" /></a>
+  <a href="https://www.npmjs.com/package/carbon8"><img src="https://img.shields.io/npm/v/carbon8?color=0a7ea4&label=npm" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/carbon8"><img src="https://img.shields.io/badge/npm-provenance%20attested-0a7ea4" alt="npm provenance attested (SLSA build provenance via Trusted Publishing)" /></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/hyperformant/carbon8"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.scorecard.dev%2Fprojects%2Fgithub.com%2Fhyperformant%2Fcarbon8&query=%24.score&label=openssf%20scorecard&color=informational" alt="OpenSSF Scorecard" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT" /></a>
-  <a href="https://discord.gg/up8Z9sX6M6"><img src="https://img.shields.io/badge/discord-join%20the%20community-5865F2" alt="Join the vibecarbon Discord" /></a>
+  <a href="https://discord.gg/up8Z9sX6M6"><img src="https://img.shields.io/badge/discord-join%20the%20community-5865F2" alt="Join the carbon8 Discord" /></a>
 </p>
 
 <p align="center">
@@ -27,13 +27,13 @@
 
 ---
 
-Vibecarbon is a full-stack SaaS starter that combines React 19, Vite, Tailwind v4, Hono, Better Auth, and your own Postgres, with automated DevOps built in.
+Carbon8 is a full-stack SaaS starter that combines React 19, Vite, Tailwind v4, Hono, Better Auth, and your own Postgres, with automated DevOps built in.
 
 Skip the choice between vendor lock-in and DIY infrastructure. Ship an application with authentication, billing, teams, email, blog, docs, and i18n already wired up, then put it in production without a dedicated DevOps engineer.
 
 It's built for the way software gets written now: AI agents work inside mandatory guardrails (row-level security on every table, secret scanning before anything is committed, confirmation gates on destructive operations), so building fast never has to mean shipping leaks.
 
-Vibecarbon handles Docker Compose and Kubernetes, high availability with one-command failover, worker scaling, and automated backups. The complete stack stays self-contained under one flag you chose, yours to keep, move, or delete. Choose the provider underneath, and choose again whenever you want: your infrastructure choice stays reversible.
+Carbon8 handles Docker Compose and Kubernetes, high availability with one-command failover, worker scaling, and automated backups. The complete stack stays self-contained under one flag you chose, yours to keep, move, or delete. Choose the provider underneath, and choose again whenever you want: your infrastructure choice stays reversible.
 
 ---
 
@@ -43,8 +43,8 @@ Vibecarbon handles Docker Compose and Kubernetes, high availability with one-com
   <tr>
     <td width="112" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/sovereign-dark.svg">
-        <img src="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/sovereign-light.svg" alt="Sovereign" width="88" height="88" />
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/sovereign-dark.svg">
+        <img src="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/sovereign-light.svg" alt="Sovereign" width="88" height="88" />
       </picture>
     </td>
     <td><strong>Sovereign</strong> · <em>Privacy within borders</em><br />Full-stack self-contained. Infrastructure, code, data, and integrations under your complete control.</td>
@@ -52,8 +52,8 @@ Vibecarbon handles Docker Compose and Kubernetes, high availability with one-com
   <tr>
     <td width="112" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/agnostic-dark.svg">
-        <img src="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/agnostic-light.svg" alt="Agnostic" width="88" height="88" />
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/agnostic-dark.svg">
+        <img src="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/agnostic-light.svg" alt="Agnostic" width="88" height="88" />
       </picture>
     </td>
     <td><strong>Agnostic</strong> · <em>Modular and portable</em><br />Swap components, move hosting providers. All the batteries included, but easily changed.</td>
@@ -61,8 +61,8 @@ Vibecarbon handles Docker Compose and Kubernetes, high availability with one-com
   <tr>
     <td width="112" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/grounded-dark.svg">
-        <img src="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/grounded-light.svg" alt="Grounded" width="88" height="88" />
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/grounded-dark.svg">
+        <img src="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/grounded-light.svg" alt="Grounded" width="88" height="88" />
       </picture>
     </td>
     <td><strong>Grounded</strong> · <em>Rooted in transparency</em><br />Open source under MIT, CLI and template alike. Everything transparent all the way down.</td>
@@ -70,8 +70,8 @@ Vibecarbon handles Docker Compose and Kubernetes, high availability with one-com
   <tr>
     <td width="112" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/agentic-dark.svg">
-        <img src="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/pillars/agentic-light.svg" alt="Agentic" width="88" height="88" />
+        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/agentic-dark.svg">
+        <img src="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/pillars/agentic-light.svg" alt="Agentic" width="88" height="88" />
       </picture>
     </td>
     <td><strong>Agentic</strong> · <em>AI-native guardrails</em><br />Security and governance built in. Architected for software built by agents.</td>
@@ -93,33 +93,33 @@ Vibecarbon handles Docker Compose and Kubernetes, high availability with one-com
 
 ```bash
 # 1. Install the CLI globally
-npm install -g vibecarbon
+npm install -g carbon8
 
 # 2. Create a new project
-vibecarbon create my-app
+carbon8 create my-app
 
-# Lost at any point? Run vibecarbon ? (vibecarbon next on zsh)
+# Lost at any point? Run carbon8 ? (carbon8 next on zsh)
 
 # 3. Start local development
 cd my-app
-vibecarbon up
+carbon8 up
 
 # 4. Deploy an environment
-vibecarbon deploy
+carbon8 deploy
 
 # 5. Tear down an environment
-vibecarbon destroy
+carbon8 destroy
 ```
 
 > [!TIP]
-> Every command takes `-h` for detailed usage: try `vibecarbon deploy -h`.
+> Every command takes `-h` for detailed usage: try `carbon8 deploy -h`.
 
 ---
 
 ## Commands
 
 ```bash
-vibecarbon <command> [options]
+carbon8 <command> [options]
 ```
 
 ### Dev: create, run, and evolve your project
@@ -128,7 +128,7 @@ vibecarbon <command> [options]
 | Command | What it does |
 | :------ | :----------- |
 | **`?`** / **`next`** | Tell me what to do next, and offer to run it |
-| **`create <project-name>`** | Create a new Vibecarbon project |
+| **`create <project-name>`** | Create a new Carbon8 project |
 | **`up`** | Start the local development environment |
 | **`down`** | Stop the local development environment |
 | **`down -orphans`** | Remove local stacks whose project folder is gone or moved |
@@ -161,7 +161,7 @@ vibecarbon <command> [options]
 | Command | What it does |
 | :------ | :----------- |
 | **`shell [env]`** | Open an interactive bash with KUBECONFIG and cloud credentials exported |
-| **`diagnose [env]`** | Dump cluster state (nodes, pods, Flux, network) to ~/.vibecarbon/diag-* |
+| **`diagnose [env]`** | Dump cluster state (nodes, pods, Flux, network) to ~/.carbon8/diag-* |
 | **`console <node>`** | Open Hetzner's web VNC console for a node |
 | **`access [subcommand]`** | Manage the SSH and k8s-API operator-CIDR allowlist |
 <!-- END GENERATED: commands debug -->
@@ -184,16 +184,16 @@ One stack for every client project. Consistent, production-ready foundation with
 
 ---
 
-## Where Vibecarbon Fits
+## Where Carbon8 Fits
 
-If you already self-host with tools like [Coolify](https://coolify.io) or [Dokploy](https://dokploy.com), Vibecarbon lives in the same world: the stack, the state, and the data are yours, with no platform lock-in. The difference is where it starts.
+If you already self-host with tools like [Coolify](https://coolify.io) or [Dokploy](https://dokploy.com), Carbon8 lives in the same world: the stack, the state, and the data are yours, with no platform lock-in. The difference is where it starts.
 
 | | You bring | You get |
 |---|---|---|
 | **Coolify / Dokploy** | An app you've already built | A self-hosted PaaS dashboard that deploys it |
-| **Vibecarbon** | An idea | The SaaS codebase itself (auth, billing, teams, admin) plus a CLI that deploys and operates it across Hetzner, DigitalOcean, Linode, Vultr, or Scaleway, from a single Docker Compose server to Kubernetes with one-command failover (mode support varies by provider; see [Architecture](#architecture)), switchable per environment |
+| **Carbon8** | An idea | The SaaS codebase itself (auth, billing, teams, admin) plus a CLI that deploys and operates it across Hetzner, DigitalOcean, Linode, Vultr, or Scaleway, from a single Docker Compose server to Kubernetes with one-command failover (mode support varies by provider; see [Architecture](#architecture)), switchable per environment |
 
-Same family, different starting point. If your app already exists, those tools are great homes for it. If you're starting a SaaS from zero, Vibecarbon hands you the application *and* the infrastructure.
+Same family, different starting point. If your app already exists, those tools are great homes for it. If you're starting a SaaS from zero, Carbon8 hands you the application *and* the infrastructure.
 
 ---
 
@@ -248,7 +248,7 @@ Same family, different starting point. If your app already exists, those tools a
 One CLI, three deploy modes, picked per environment. Every mode includes automated SSL and backups; monitoring dashboards are an optional add-on.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hyperformant/vibecarbon/main/docs/assets/architecture.svg" alt="vibecarbon deploy fans out to three scenarios: compose (one server), k8s (k3s cluster, autoscaling workers), and k8s-ha (multi-region, one-command failover), all landing on Hetzner, DigitalOcean, Linode, Vultr, or Scaleway" width="880" />
+  <img src="https://raw.githubusercontent.com/hyperformant/carbon8/main/docs/assets/architecture.svg" alt="carbon8 deploy fans out to three scenarios: compose (one server), k8s (k3s cluster, autoscaling workers), and k8s-ha (multi-region, one-command failover), all landing on Hetzner, DigitalOcean, Linode, Vultr, or Scaleway" width="880" />
 </p>
 
 ---
@@ -314,7 +314,7 @@ _Latest green CI runs: Hetzner Cloud `20e286a` (2026-11-27) · DigitalOcean `217
 ## What it costs to run
 
 <!-- BEGIN:cost-grid -->
-You pay your cloud provider directly, and vibecarbon starts every new project on the cheapest servers you can order today that fit the measured load. This is the monthly bill for one environment at those default sizes.
+You pay your cloud provider directly, and carbon8 starts every new project on the cheapest servers you can order today that fit the measured load. This is the monthly bill for one environment at those default sizes.
 
 **What each mode runs**
 
@@ -343,13 +343,13 @@ Plus object storage for backups and uploads, billed once per provider account an
 
 ## License
 
-The CLI, template and carbon-autoscaler image are MIT licensed, see [LICENSE](./LICENSE). The Postgres and Node runtime images package upstream software under those projects' own licenses. The Vibecarbon name and logo are covered by [TRADEMARK.md](./TRADEMARK.md).
+The CLI, template and carbon-autoscaler image are MIT licensed, see [LICENSE](./LICENSE). The Postgres and Node runtime images package upstream software under those projects' own licenses. The Carbon8 name and logo are covered by [TRADEMARK.md](./TRADEMARK.md).
 
 ---
 
 ## Support
 
 - Discord: [join the community](https://discord.gg/up8Z9sX6M6) for help, showcase, and announcements
-- GitHub Issues: [Report bugs or request features](https://github.com/hyperformant/vibecarbon/issues)
-- GitHub: [github.com/hyperformant/vibecarbon](https://github.com/hyperformant/vibecarbon)
+- GitHub Issues: [Report bugs or request features](https://github.com/hyperformant/carbon8/issues)
+- GitHub: [github.com/hyperformant/carbon8](https://github.com/hyperformant/carbon8)
 

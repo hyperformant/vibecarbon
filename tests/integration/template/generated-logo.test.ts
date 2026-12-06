@@ -1,6 +1,6 @@
 /**
- * `vibecarbon create` must generate a name-specific logo (Space Grotesk
- * wordmark) into the new project, replacing the shipped Vibecarbon wordmark,
+ * `carbon8 create` must generate a name-specific logo (Space Grotesk
+ * wordmark) into the new project, replacing the template's placeholder wordmark,
  * while leaving the hex icon untouched.
  */
 
@@ -19,12 +19,12 @@ describe('create generates a name-specific logo', () => {
     dir = undefined;
   });
 
-  it('replaces the Vibecarbon wordmark with a generated one and keeps the icon', () => {
+  it('replaces the placeholder wordmark with one for the project and keeps the icon', () => {
     dir = realProject();
     const wordmark = readFileSync(join(dir, 'src/client/assets/logo-wordmark-dark.svg'), 'utf8');
 
-    // Generation ran: the wordmark differs from the shipped Vibecarbon one and
-    // carries our generator's fingerprint (fill="#ffffff"; the original is "white").
+    // Generation ran for this project's name: the wordmark differs from the
+    // template's, which is the generator's output for another name.
     expect(wordmark).not.toBe(templateAsset('logo-wordmark-dark.svg'));
     expect(wordmark).toContain('fill="#ffffff"');
     expect(wordmark).toMatch(/viewBox="0 0 [\d.]+ 1012"/);

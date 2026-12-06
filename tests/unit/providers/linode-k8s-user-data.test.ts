@@ -147,7 +147,7 @@ describe('LinodeProvider k8s user-data statics', () => {
     expect(rendered).toContain(`csi_fetch_mirrored ${CSI_URL} /root/csi-driver.yaml`);
     expect(rendered).toContain('&& kubectl apply -f /root/csi-driver.yaml; then');
     expect(rendered).not.toContain(`kubectl apply -f ${CSI_URL}`);
-    expect(rendered).toContain('name: linode-block-storage-vibecarbon');
+    expect(rendered).toContain('name: linode-block-storage-carbon8');
     expect(rendered).toContain('provisioner: linodebs.csi.linode.com');
     expect(rendered).toContain('reclaimPolicy: Delete');
     expect(rendered).toContain('allowVolumeExpansion: true');
@@ -156,7 +156,7 @@ describe('LinodeProvider k8s user-data statics', () => {
     expect(rendered).toContain('--advertise-address "$PRIVATE_IP"');
     // the marker comes after the StorageClass
     expect(rendered.indexOf('touch /tmp/k3s-ready')).toBeGreaterThan(
-      rendered.indexOf('linode-block-storage-vibecarbon'),
+      rendered.indexOf('linode-block-storage-carbon8'),
     );
   });
 

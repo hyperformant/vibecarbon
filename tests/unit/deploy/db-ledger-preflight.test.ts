@@ -1,7 +1,7 @@
 /**
  * Compose refuses to swap the stack on a database the retired stack made.
  *
- * Final review I3: after `vibecarbon upgrade`, `docker compose up
+ * Final review I3: after `carbon8 upgrade`, `docker compose up
  * --remove-orphans` dropped the old services, our image booted on the old
  * PGDATA (every table present, no drizzle ledger), the baseline failed on its
  * first CREATE and the app reported MIGRATIONS_FAILED: production down past
@@ -101,7 +101,7 @@ describe('parseDbLedgerProbe', () => {
 });
 
 describe('assertDbMadeByThisStack', () => {
-  const key = '/p/.vibecarbon/deploy_key_prod';
+  const key = '/p/.carbon8/deploy_key_prod';
 
   it('passes a first deploy and a ledgered database, one read per server', async () => {
     const sshRun = vi
@@ -124,10 +124,10 @@ describe('assertDbMadeByThisStack', () => {
     );
     expect(err).toBeInstanceOf(Error);
     const msg = String(err.message);
-    expect(msg).toContain('created by an older vibecarbon stack');
+    expect(msg).toContain('created by an older carbon8 stack');
     expect(msg).toContain('Nothing has been changed on the server');
-    expect(msg).toContain('`vibecarbon backup <env>`');
-    expect(msg).toContain('`vibecarbon destroy <env>`, then `vibecarbon deploy <env>`');
+    expect(msg).toContain('`carbon8 backup <env>`');
+    expect(msg).toContain('`carbon8 destroy <env>`, then `carbon8 deploy <env>`');
     expect(msg).toContain('by hand');
     expect(msg).toContain(`ssh -i ${key} root@1.1.1.1`);
     expect(msg).toContain('docker exec acme-db pg_dump -U postgres --data-only');
@@ -138,7 +138,7 @@ describe('assertDbMadeByThisStack', () => {
     const sshRun = vi.fn().mockResolvedValueOnce(running('f')).mockResolvedValueOnce(running('t'));
     await expect(
       assertDbMadeByThisStack(['1.1.1.1', '2.2.2.2'], key, PROJECT, { sshRun }),
-    ).rejects.toThrow(/database on 2\.2\.2\.2 was created by an older vibecarbon stack/);
+    ).rejects.toThrow(/database on 2\.2\.2\.2 was created by an older carbon8 stack/);
   });
 
   it('a read that fails is a refusal, not a pass', async () => {

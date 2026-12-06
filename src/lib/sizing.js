@@ -191,7 +191,7 @@ function serversMonthly(Provider, location, types) {
  * k8s peaks (tests/results/e2e.db memory_used_mb, Hetzner, observability on,
  * 2026-10-22): master 1,559 MB -> 4; db 659 MB -> 2; worker 1,050 MB -> 4.
  *
- * One table for every provider, never hand-tuned; `vibecarbon scale -type` is
+ * One table for every provider, never hand-tuned; `carbon8 scale -type` is
  * the way up. Costs: scripts/cost-grid.js.
  * Why: docs/decisions/2026-10-31-default-sizes-are-the-cheapest-in-stock-servers-that-fit.md
  * and docs/decisions/2026-12-02-compose-starts-at-2-gb-the-observability-add-on-keeps-4-gb.md
@@ -630,7 +630,7 @@ function commonClassAt(Provider, regionA, regionB, floors) {
 /**
  * The line an HA deploy prints about its sides' CPU classes: which class both
  * run, or a warning naming each differing role's class per side, whether a
- * failover may run slower (`CPU_CLASS_ORDER`), and the fix (`vibecarbon scale`)
+ * failover may run slower (`CPU_CLASS_ORDER`), and the fix (`carbon8 scale`)
  * or that no class is sold in both; where `HA_MIXES_CLASSES`, a difference is
  * info with no fix. null with one class, no live catalog, or
  * sides matching on several classes or none. Lower case: `haClassMessage`
@@ -708,7 +708,7 @@ export function haClassNote(
       : '';
   const remedy = common
     ? `Both locations sell ${haClassLabel(Provider, common)} servers this size or larger: once this ` +
-      `deploy finishes, run vibecarbon scale ${environment} and pick ` +
+      `deploy finishes, run carbon8 scale ${environment} and pick ` +
       (roles.length > 1
         ? `${haClassLabel(Provider, common)} sizes for each role`
         : `a ${haClassLabel(Provider, common)} size`) +

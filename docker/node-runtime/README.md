@@ -1,6 +1,6 @@
 # ghcr.io/hyperformant/node-runtime (Alpine + the node binary)
 
-The base every vibecarbon app image runs on. `carbon/Dockerfile` builds the app
+The base every carbon8 app image runs on. `carbon/Dockerfile` builds the app
 in a `node:` builder stage, then its runner stage is `FROM ${RUNTIME_IMAGE}`,
 whose default is `NODE_RUNTIME_IMAGE` from `src/lib/images.js`, byte for byte
 (`tests/unit/deploy/image-digest-census.test.ts`).
@@ -88,7 +88,7 @@ on), so move both in that PR. Dependabot never touches carbon's
 pnpm node-runtime:build-local    # builds this directory, tags it NODE_RUNTIME_IMAGE
 ```
 
-`docker build` and `docker compose build` (so `vibecarbon up` and a local
+`docker build` and `docker compose build` (so `carbon8 up` and a local
 deploy build) then find the tag in the local image store and never contact the
 registry. Nothing is pushed. The local image shadows the published one under
 the same tag until you remove it:

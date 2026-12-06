@@ -7,7 +7,7 @@
  * .github/workflows .nvmrc && git commit && git push`", the fully committed
  * ones too, and none named the other files the first run had changed:
  * docker-compose.prod.yml, the k8s/ files with the GitHub refs, and
- * .vibecarbon.json (cicdEnabled and the GitHub pair), which stayed
+ * .carbon8.json (cicdEnabled and the GitHub pair), which stayed
  * uncommitted to the end.
  */
 import { execFileSync } from 'node:child_process';
@@ -74,7 +74,7 @@ describe('configure cicd: what this run left to commit', () => {
     destroyRealProject(project);
   });
 
-  it('names exactly the files it changed, .vibecarbon.json among them, and the command ends its line', () => {
+  it('names exactly the files it changed, .carbon8.json among them, and the command ends its line', () => {
     const out = configureCicd();
     const changed = git('status', '--porcelain', '--untracked-files=all')
       .split('\n')
@@ -84,8 +84,8 @@ describe('configure cicd: what this run left to commit', () => {
     expect(changed).toEqual(
       expect.arrayContaining([
         'docker-compose.prod.yml',
-        '.github/workflows/vibecarbon-build.yml',
-        '.vibecarbon.json',
+        '.github/workflows/carbon8-build.yml',
+        '.carbon8.json',
       ]),
     );
     const command = COMMAND_LINE.exec(out);
@@ -169,8 +169,8 @@ describe('configure cicd: what this run left to commit', () => {
       // The kubeconfig is here, so the run reaches the firewall gate, which
       // has a token but no address it may let in (CI trusts only a saved
       // list), and exits 1 from inside operator-ip-gate.js.
-      mkdirSync(join(project, '.vibecarbon'), { recursive: true });
-      writeFileSync(join(project, '.vibecarbon', 'kubeconfig-e1'), 'apiVersion: v1\n', {
+      mkdirSync(join(project, '.carbon8'), { recursive: true });
+      writeFileSync(join(project, '.carbon8', 'kubeconfig-e1'), 'apiVersion: v1\n', {
         mode: 0o600,
       });
       const gated = run('e1', { HETZNER_API_TOKEN: 'not-a-real-token', CI: 'true' });

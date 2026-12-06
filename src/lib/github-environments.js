@@ -3,9 +3,9 @@
  * shell interpolation).
  *
  * The one write is seedBuildVars: the repo-level VITE_* variables the build
- * workflow (vibecarbon-build.yml) bakes into the app image. Nothing at GitHub
+ * workflow (carbon8-build.yml) bakes into the app image. Nothing at GitHub
  * reaches a cluster any more: `configure cicd <env>` hands each k8s cluster
- * to Flux from the operator's machine, `vibecarbon deploy <env>` applies its
+ * to Flux from the operator's machine, `carbon8 deploy <env>` applies its
  * secrets from .env.local, and no provider token goes to GitHub
  * (applyCloudSecrets in src/lib/deploy/k8s/k3s.js hands it to the cluster).
  */
@@ -28,13 +28,13 @@ async function setVariable(key, value) {
 
 /**
  * Seed repo-level GitHub Actions variables that the build workflow
- * (vibecarbon-build.yml) reads as `--build-arg` inputs. Vite inlines these
+ * (carbon8-build.yml) reads as `--build-arg` inputs. Vite inlines these
  * VITE_* values into the browser bundle at image-build time; without them the
  * CI-built GHCR image ships empty client config (project name, repo URL).
  *
  * These are non-secret build inputs (everything VITE_* is shipped to
  * browsers), so they go to repo VARIABLES, not secrets.
- * Repo-level (not per-environment) because vibecarbon-build.yml builds one
+ * Repo-level (not per-environment) because carbon8-build.yml builds one
  * push-triggered image per repo, which every environment runs. So none of
  * them may differ per environment: the public origin and analytics reach the
  * browser at request time from the app's runtime env instead

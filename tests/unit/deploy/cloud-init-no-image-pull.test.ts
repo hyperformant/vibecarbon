@@ -43,7 +43,7 @@ describe('cloud-init pulls images only through the detached compose boot pull', 
     const runcmd = yaml.slice(yaml.indexOf('\nruncmd:\n'));
     const starts = runcmd.split('\n').filter((l) => l.includes('boot-pull.sh'));
     expect(starts).toEqual([
-      "  - [sh, -c, 'setsid nohup /usr/local/lib/vibecarbon/boot-pull.sh > /dev/null 2>&1 < /dev/null &']",
+      "  - [sh, -c, 'setsid nohup /usr/local/lib/carbon8/boot-pull.sh > /dev/null 2>&1 < /dev/null &']",
     ]);
   });
 

@@ -7,7 +7,7 @@
  * Cold deploy:
  *   1. Preflight (docker, ssh, kubectl; server-type architecture).
  *   2. Start the app image build in the background (startAppImageBuild).
- *   3. Generate or reuse the SSH keypair (.vibecarbon/deploy_key_<env>).
+ *   3. Generate or reuse the SSH keypair (.carbon8/deploy_key_<env>).
  *   4. Pulumi up; cloud-init installs k3s and the provider's CCM/CSI.
  *   5. Wait for SSH and `/tmp/k3s-ready` on the master (onInfraReady).
  *   6. Fetch the kubeconfig; hand the API token over (applyCloudSecrets).
@@ -198,7 +198,7 @@ import { assertTokenSeesCluster, newTokenChecks } from './token-sees-cluster.js'
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-// The vibecarbon CLI's OWN bundled k8s manifest tree (the `carbon/k8s/`
+// The carbon8 CLI's OWN bundled k8s manifest tree (the `carbon/k8s/`
 // shipped inside the installed package), as opposed to `projectDir/k8s` —
 // the per-project copy `create` lays down. Both feed the `k3s-apply` step:
 // the project copy via applyKustomization, this one via the conditional
@@ -209,7 +209,7 @@ export const BUNDLED_K8S_DIR = join(__dirname, '../../../../carbon/k8s');
 // The S3-egress-VPC-allowance manifest (M3 Task 9c) — three additive
 // NetworkPolicies (the app and db S3-purposed sibling policies).
 // DO-only + conditional, so it lives OUTSIDE the base kustomization (mirrors
-// carbon/k8s/base/repl-gateway/repl-gateway.yaml: read from the vibecarbon
+// carbon/k8s/base/repl-gateway/repl-gateway.yaml: read from the carbon8
 // CLI's OWN bundled template — not projectDir — so a re-deploy with an
 // updated CLI picks up this fix even against an environment whose
 // `projectDir/k8s/base` predates this task, e.g. the DO kept rig). See
@@ -223,7 +223,7 @@ const S3_EGRESS_VPC_MANIFEST = join(BUNDLED_K8S_DIR, 'base/s3-egress-vpc/s3-egre
  * `Dockerfile` itself (the recipe, though .dockerignore keeps it out of the
  * context) and `.dockerignore` (which files reach the daemon).
  *
- * Not the whole project dir: that would fold in `.vibecarbon/` (rewritten by
+ * Not the whole project dir: that would fold in `.carbon8/` (rewritten by
  * every deploy) and the k8s tree (a manifest edit must re-apply, not
  * rebuild). `tests/unit/deploy/k3s-build-gate-inputs.test.ts` pins this list
  * against the shipped Dockerfile.
@@ -652,7 +652,7 @@ export async function applyKustomization(dir, { env, master, description, render
 // These capture with `silent: true` (pipes), then re-emit through
 // `process.stdout.write`: withDeployLog tees the deploy log by patching this
 // process's writers, and an `inherit` child bypasses them, so its output
-// would reach the terminal but never ~/.vibecarbon/logs/. A diagnostic goes
+// would reach the terminal but never ~/.carbon8/logs/. A diagnostic goes
 // to both (unlike runKubectlWithRetry's routine output, log only).
 
 /** Lines kept from any single diagnostic capture (a log file, not a database). */
@@ -974,7 +974,7 @@ export async function renderCarbonAutoscalerConfig({
         cloudInit,
         serverLabels: {
           'cluster-autoscaler/node': 'worker-pool',
-          'managed-by': 'vibecarbon',
+          'managed-by': 'carbon8',
           environment,
           cluster: clusterName,
         },
@@ -995,7 +995,7 @@ export async function renderCarbonAutoscalerConfig({
 
 /**
  * Map acmeServer → the ClusterIssuer name that `applyK3sManifests` renders
- * into `Certificate/vibecarbon-tls`. Both issuers solve HTTP-01 through the
+ * into `Certificate/carbon8-tls`. Both issuers solve HTTP-01 through the
  * Traefik ingress class (carbon/k8s/infra/cert-manager-resources/
  * cluster-issuers.yaml), for every DNS provider.
  *
@@ -1007,7 +1007,7 @@ export function pickIssuerName({ acmeServer }) {
 }
 
 /**
- * Build the `dnsNames` list of the rendered `Certificate/vibecarbon-tls`.
+ * Build the `dnsNames` list of the rendered `Certificate/carbon8-tls`.
  *
  * The apex alone: k8s routes every app and add-on by path on the apex, and
  * HTTP-01 cannot issue a wildcard.
@@ -1083,14 +1083,14 @@ export function k8sTlsIdentity({ projectDir, domain }) {
 
 /**
  * Generate or reuse an SSH keypair for this environment.
- * Stored under projectDir/.vibecarbon/deploy_key_<env>{,.pub}.
+ * Stored under projectDir/.carbon8/deploy_key_<env>{,.pub}.
  *
  * @param {string} projectDir
  * @param {string} environment
  * @returns {Promise<{privateKeyPath: string, publicKey: string}>}
  */
 export async function ensureSshKey(projectDir, environment) {
-  const dir = join(projectDir, '.vibecarbon');
+  const dir = join(projectDir, '.carbon8');
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const privateKeyPath = sshKeyPathFor(environment, projectDir);
   const publicKeyPath = `${privateKeyPath}.pub`;
@@ -1113,7 +1113,7 @@ export async function ensureSshKey(projectDir, environment) {
       '-f',
       privateKeyPath,
       '-C',
-      `vibecarbon-${environment}`,
+      `carbon8-${environment}`,
       '-q',
     ],
     { silent: true },
@@ -1128,7 +1128,7 @@ export async function ensureSshKey(projectDir, environment) {
 /**
  * Build the standard SSH host-key opts for k3s deploy SSH calls.
  *
- * Pinned per-env known_hosts file under `.vibecarbon/known_hosts_<env>` —
+ * Pinned per-env known_hosts file under `.carbon8/known_hosts_<env>`:
  * `accept-new` adds entries on first connect, then strict-checks on reuse.
  * `GlobalKnownHostsFile=/dev/null` ignores the system-wide file. Crucially we
  * also bypass the operator's `~/.ssh/known_hosts` — Hetzner recycles public
@@ -1136,7 +1136,7 @@ export async function ensureSshKey(projectDir, environment) {
  * otherwise reject the connection with "REMOTE HOST IDENTIFICATION HAS
  * CHANGED" (observed during early k3s real-infra testing).
  *
- * @param {string} khPath - absolute path to .vibecarbon/known_hosts_<env>
+ * @param {string} khPath - absolute path to .carbon8/known_hosts_<env>
  * @returns {string[]} -o argv tokens for ssh/scp
  */
 function sshHostKeyOpts(khPath) {
@@ -1399,7 +1399,7 @@ export function loadShippedEnv(projectDir) {
 /**
  * Build the local container image and return its tag.
  *
- * Tag: `vibecarbon-local/<projectName>:<sha>[-dirty]-<utcTimestamp>`
+ * Tag: `carbon8-local/<projectName>:<sha>[-dirty]-<utcTimestamp>`
  * (buildLocalImage), naming no cluster: the build starts before the master's
  * private IP exists. deliverAppImage retags it
  * `<masterPrivateIp>:5000/<projectName>:<same tag>` (registryImageTag), the
@@ -1563,7 +1563,7 @@ async function captureK3sInstallDiag(host, sshKeyPath, khPath) {
 }
 
 /**
- * Generated infra passwords that land in Secret `vibecarbon-infra-secrets`,
+ * Generated infra passwords that land in Secret `carbon8-infra-secrets`,
  * never in the app's. Each is read by key only by the pod that uses it
  * (DB_PASSWORD: the db and the migrate init container, never the app).
  * REPL_PASSWORD no pod reads; the reseed reads it back over SSH.
@@ -1600,12 +1600,12 @@ function redisPassword(envLocal) {
 }
 
 /**
- * The values of Secret `vibecarbon-app-secrets` (the app reads it whole via
+ * The values of Secret `carbon8-app-secrets` (the app reads it whole via
  * envFrom): runtime keys (buildAppRuntimeEnv), object-storage keys
  * (appStorageCredential), the Redis add-on's REDIS_URL (`redis` Service).
  * No infra password, cloud or DNS token ever lands here. Pure, for testing.
  *
- * `environment` becomes VIBECARBON_ENV. `domain` becomes SITE_URL
+ * `environment` becomes CARBON8_ENV. `domain` becomes SITE_URL
  * (`https://<domain>`): the public origin is per environment, so it lives
  * here, not in k8s/base, which every environment on a Flux branch shares.
  * No VC_ENV: k8s renders the WAL-G prefix from s3Config.walgPrefix.
@@ -1619,22 +1619,22 @@ export function buildAppSecretData({ envLocal, s3Config, environment, domain }) 
   const redis = redisPassword(envLocal);
   if (redis) extras.REDIS_URL = `redis://:${redis}@redis:6379`;
   const serverEnv = { ...envLocal };
-  // VIBECARBON_ENV: the operator's environment name, for the restart notice's
-  // `vibecarbon update <env>` hint (k8s-ha stack names lose their role suffix).
-  if (environment) serverEnv.VIBECARBON_ENV = environmentForStack(environment);
+  // CARBON8_ENV: the operator's environment name, for the restart notice's
+  // `carbon8 update <env>` hint (k8s-ha stack names lose their role suffix).
+  if (environment) serverEnv.CARBON8_ENV = environmentForStack(environment);
   if (domain) serverEnv.SITE_URL = `https://${domain}`;
   // A key left out here leaves the Secret on the next apply (secret-apply.js).
   return buildAppRuntimeEnv(serverEnv, extras);
 }
 
 /**
- * The values of Secret `vibecarbon-infra-secrets`: the infra passwords
+ * The values of Secret `carbon8-infra-secrets`: the infra passwords
  * (INFRA_SECRET_KEYS, each whenever `.env` holds it), WAL-G's credentials
  * file and the backup bucket name. Every consumer reads it by key, never whole, and the
  * app container reads none of it (only the migrate init container reads
  * DB_PASSWORD, to run the migrations as the owner). Also the Secret that
  * carries the restore marker (RESTORE_MARKER_KEYS, src/lib/walg/restore-marker.js):
- * `vibecarbon restore` patches it in, and `deploy -restore` passes its
+ * `carbon8 restore` patches it in, and `deploy -restore` passes its
  * resolved `restore` point so the marker lands with the rest, before the db
  * StatefulSet applies. Without one no marker key is written, so an apply
  * leaves a restore's patched keys alone: they are the patch's fields, not
@@ -1665,7 +1665,7 @@ export function buildInfraSecretData({ envLocal, s3Config, backupTarget, restore
 }
 
 /** The app pod-template annotation that records the Secrets' resourceVersions. */
-export const APP_SECRETS_SHA_ANNOTATION = 'vibecarbon.dev/app-secrets-sha';
+export const APP_SECRETS_SHA_ANNOTATION = 'carbon8.dev/app-secrets-sha';
 
 /**
  * The resourceVersions of the two Secrets the app pod reads: the app Secret
@@ -1687,11 +1687,11 @@ export const APP_SECRETS_SHA_ANNOTATION = 'vibecarbon.dev/app-secrets-sha';
 export async function readAppSecretVersions({ env }) {
   const versions = [];
   for (const [label, name] of [
-    ['app', 'vibecarbon-app-secrets'],
-    ['infra', 'vibecarbon-infra-secrets'],
+    ['app', 'carbon8-app-secrets'],
+    ['infra', 'carbon8-infra-secrets'],
   ]) {
     const out = await runKubectlWithRetry(
-      ['-n', 'vibecarbon', 'get', 'secret', name, '-o', 'jsonpath={.metadata.resourceVersion}'],
+      ['-n', 'carbon8', 'get', 'secret', name, '-o', 'jsonpath={.metadata.resourceVersion}'],
       {
         env,
         captureStdout: true,
@@ -1918,7 +1918,7 @@ export const READER_ROLLOUT_TIMEOUT_S = 300;
  * The workload kinds whose pods the reader checks look at (listWorkloads):
  * what keeps a pod running from a template, and CronJobs, which start one
  * from theirs on schedule. A Job or a bare pod is not looked at: either has
- * read what it reads once it runs, and none of vibecarbon's or upstream's
+ * read what it reads once it runs, and none of carbon8's or upstream's
  * readers is one.
  */
 export const WORKLOAD_KINDS = 'deployments,statefulsets,daemonsets,cronjobs';
@@ -2119,7 +2119,7 @@ export async function restartSecretReaders({
  * The provider's id for the cluster's master server as the master node
  * carries it: its spec.providerID less ProviderClass.PROVIDER_ID_PREFIX,
  * which the cloud controller sets when it first initializes the node. For a
- * deploy whose record predates the masterId output (vibecarbon 0.50 and
+ * deploy whose record predates the masterId output (carbon8 0.50 and
  * older); undefined unless exactly one control-plane node names one.
  *
  * @param {{env: NodeJS.ProcessEnv, ProviderClass: typeof import('../../providers/base.js').BaseProvider}} args
@@ -2182,7 +2182,7 @@ function assertTokenSeesThisCluster({
 /**
  * Hand the provider API token to the cluster: the CCM/CSI Secrets
  * (ProviderClass.k8sCloudSecrets), one server-side apply (field manager
- * vibecarbon-cli, --force-conflicts) on every deploy, outside the k3s-apply
+ * carbon8-cli, --force-conflicts) on every deploy, outside the k3s-apply
  * gate, so a changed token arrives on the next deploy. An unchanged apply
  * leaves the Secret alone
  * (tests/integration/docker/k8s-cloud-secrets-takeover.test.ts).
@@ -2256,21 +2256,21 @@ export async function applyCloudSecrets({
 }
 
 /**
- * Apply the two in-cluster Secrets, `vibecarbon-app-secrets` and
- * `vibecarbon-infra-secrets`, from the project's `.env`: server-side on stdin
+ * Apply the two in-cluster Secrets, `carbon8-app-secrets` and
+ * `carbon8-infra-secrets`, from the project's `.env`: server-side on stdin
  * (applySecrets), idempotent, and a key no longer written leaves the Secret.
  * Must run BEFORE the base/ apply: the app and the db StatefulSet read them.
  *
  * `backupTarget` is the dedicated backups bucket; without it backup.sh falls
  * back to the storage bucket, where restore never looks.
  * `restore` writes the restore marker (buildInfraSecretData).
- * `walgRole` is then recorded as the ConfigMap vibecarbon-db-role
+ * `walgRole` is then recorded as the ConfigMap carbon8-db-role
  * (walg-role.js), which the db reads on every start, so it must exist before
  * base/ creates the pod.
  *
  * @param {{kubeconfig: string, envLocal: Record<string,string>, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, restore?: {backup: string, target: string, recoveryConf: string}|null, walgRole: 'primary'|'standby', environment?: string, domain?: string}} args
  */
-export async function applyVibecarbonSecrets({
+export async function applyCarbon8Secrets({
   kubeconfig,
   envLocal,
   s3Config,
@@ -2287,17 +2287,17 @@ export async function applyVibecarbonSecrets({
   // so each kubectl call goes through runKubectlWithRetry — apiserver
   // transients during k3s warm-up otherwise kill the deploy here too.
   const namespaceYaml = await runKubectlWithRetry(
-    ['create', 'namespace', 'vibecarbon', '--dry-run=client', '-o', 'yaml'],
-    { env, captureStdout: true, description: 'applyVibecarbonSecrets: render namespace yaml' },
+    ['create', 'namespace', 'carbon8', '--dry-run=client', '-o', 'yaml'],
+    { env, captureStdout: true, description: 'applyCarbon8Secrets: render namespace yaml' },
   );
   await runKubectlWithRetry(['apply', '-f', '-'], {
     env,
     input: namespaceYaml,
-    description: 'applyVibecarbonSecrets: kubectl apply namespace/vibecarbon',
+    description: 'applyCarbon8Secrets: kubectl apply namespace/carbon8',
   });
   const secrets = {
-    'vibecarbon-app-secrets': buildAppSecretData({ envLocal, s3Config, environment, domain }),
-    'vibecarbon-infra-secrets': buildInfraSecretData({
+    'carbon8-app-secrets': buildAppSecretData({ envLocal, s3Config, environment, domain }),
+    'carbon8-infra-secrets': buildInfraSecretData({
       envLocal,
       s3Config,
       backupTarget,
@@ -2307,11 +2307,11 @@ export async function applyVibecarbonSecrets({
   await applySecrets({
     env,
     secrets: Object.entries(secrets).map(([name, values]) => ({
-      namespace: 'vibecarbon',
+      namespace: 'carbon8',
       name,
       manifest: secretManifest(name, values),
     })),
-    description: 'applyVibecarbonSecrets',
+    description: 'applyCarbon8Secrets',
   });
   // The intent must exist before the base apply creates the db pod, which
   // reads it at container start. deployK3s sets it on every deploy
@@ -2324,23 +2324,23 @@ export async function applyVibecarbonSecrets({
     await runKubectlWithRetry(k8sWalgRoleIntentApplyArgv(), {
       env,
       input: dbRoleConfigMapManifest(walgRole),
-      description: 'applyVibecarbonSecrets: kubectl apply ConfigMap/vibecarbon-db-role',
+      description: 'applyCarbon8Secrets: kubectl apply ConfigMap/carbon8-db-role',
     });
   }
 }
 
 /**
  * Provision the SCOPED secret + config the isolated Grafana needs in the
- * `vibecarbon-observability` namespace (H-9). Secrets/ConfigMaps are
+ * `carbon8-observability` namespace (H-9). Secrets/ConfigMaps are
  * namespace-scoped, so Grafana's `grafana-secrets`/`grafana-config` refs would
  * resolve to nothing after the namespace move.
  *
  * SECURITY: this deliberately ships ONLY the three keys Grafana reads —
  * ADMIN_EMAIL + ADMIN_PASSWORD (its login) and SITE_URL (root URL) — NOT the
- * whole vibecarbon-app-secrets bundle. No DB / service-role / JWT material crosses
+ * whole carbon8-app-secrets bundle. No DB / service-role / JWT material crosses
  * into the observability namespace, so a Grafana/observability compromise can't
  * read app credentials. Values are piped via stdin (never argv), same as
- * applyVibecarbonSecrets.
+ * applyCarbon8Secrets.
  *
  * Must run BEFORE the observability apply so the Grafana
  * Deployment finds its secret/config on first schedule.
@@ -2349,7 +2349,7 @@ export async function applyVibecarbonSecrets({
  */
 export async function applyObservabilitySecrets({ kubeconfig, envLocal, domain }) {
   const env = { ...process.env, KUBECONFIG: kubeconfig };
-  const ns = 'vibecarbon-observability';
+  const ns = 'carbon8-observability';
   // Ensure the namespace exists before landing the Secret/ConfigMap. The
   // observability kustomization also creates it (idempotent), but that apply
   // runs after this so Grafana starts clean.
@@ -2415,7 +2415,7 @@ export async function applyObservabilitySecrets({ kubeconfig, envLocal, domain }
  * @param {{storageClass: string, namespace?: string, env: NodeJS.ProcessEnv}} args
  *   `env` must already carry KUBECONFIG.
  */
-export async function assertDbStorageClass({ storageClass, namespace = 'vibecarbon', env }) {
+export async function assertDbStorageClass({ storageClass, namespace = 'carbon8', env }) {
   if (!storageClass) {
     throw new Error(
       'assertDbStorageClass: no storageClass, ProviderClass.K8S_STORAGE_CLASS is empty. ' +
@@ -2464,7 +2464,7 @@ export async function assertDbStorageClass({ storageClass, namespace = 'vibecarb
         `  kubectl -n ${namespace} scale statefulset ${DB_STATEFULSET} --replicas=0\n` +
         `  kubectl -n ${namespace} delete pvc ${name}\n` +
         '  then re-run deploy. If this cluster holds the only copy of the data, take a ' +
-        'wal-g backup first and bring it back with `vibecarbon restore` afterwards.',
+        'wal-g backup first and bring it back with `carbon8 restore` afterwards.',
     );
   }
 
@@ -2503,7 +2503,7 @@ export function dbPodListArgs() {
   return [
     'kubectl',
     '-n',
-    'vibecarbon',
+    'carbon8',
     'get',
     'pods',
     '-l',
@@ -2658,7 +2658,7 @@ async function describeDbPods(env) {
       .slice(0, 160);
     return (
       `Could not list the db pod to report what state it is in (${detail}). ` +
-      `Check it by hand with \`kubectl -n vibecarbon get pods -l ${DB_POD_SELECTOR}\`.`
+      `Check it by hand with \`kubectl -n carbon8 get pods -l ${DB_POD_SELECTOR}\`.`
     );
   }
 }
@@ -2713,7 +2713,7 @@ export async function awaitDbRollout({
         waitRollout(
           [
             '-n',
-            'vibecarbon',
+            'carbon8',
             'rollout',
             'status',
             `statefulset/${DB_STATEFULSET}`,
@@ -2837,7 +2837,7 @@ export function buildDbManifestValues({
 
 /**
  * The sha the db pod template records for the wal-archive ConfigMap
- * (`vibecarbon.dev/wal-archive-sha`). The hash covers the WHOLE ConfigMap
+ * (`carbon8.dev/wal-archive-sha`). The hash covers the WHOLE ConfigMap
  * file rather than just the script body: it needs no YAML parsing, cannot
  * drift from how the file is applied, and the only cost of the extra breadth
  * is one db roll if someone edits a comment in that file.
@@ -2884,12 +2884,12 @@ export async function auditRls({ kubeconfig }) {
 }
 
 /**
- * The deploy's live wal-g role write: the intent (vibecarbon-db-role) and the
+ * The deploy's live wal-g role write: the intent (carbon8-db-role) and the
  * role file in the running db container, through setK8sWalgRole. deployK3s
  * runs it on every deploy, outside the k3s-apply skip gate and once the db is
  * up, so a redeploy that did not restart the db
  * (or skipped the apply altogether) still converges the file. A deploy whose
- * role vibecarbon-db-role already proves does not exec at all (recordLive; the
+ * role carbon8-db-role already proves does not exec at all (recordLive; the
  * header of walg-role.js says why that is sound). Throws when the
  * file does not read back the role, which fails the deploy: a db whose role
  * file is wrong would hold or drop WAL behind a green deploy. The errors are
@@ -2918,7 +2918,7 @@ export async function writeDeployWalgRole({ kubectl, role, envName }) {
   if (result.reason === 'no-role-mount') {
     throw new Error(
       `the db rollout did not give ${DB_POD} the wal-g role mount (${WALG_ROLE_DIR}); ` +
-        `check the db StatefulSet template and \`kubectl -n vibecarbon get pod ${DB_POD} -o yaml\``,
+        `check the db StatefulSet template and \`kubectl -n carbon8 get pod ${DB_POD} -o yaml\``,
     );
   }
   const detail = result.error ? `: ${result.error.message}` : '';
@@ -3079,7 +3079,7 @@ function renderK8sPlaceholders(dir, values, label, { minVolumeGi = 0 } = {}) {
   // rendered path stays recognizable in `kubectl` error output/logs, and so
   // any argv/log matching on the addon name (e.g. tests asserting the
   // observability apply ran) still finds it after the path swap.
-  const tmpDir = makeTempDir(`vibecarbon-k8s-${label}-${basename(dir)}-`);
+  const tmpDir = makeTempDir(`carbon8-k8s-${label}-${basename(dir)}-`);
   const entries = Object.entries(values);
   const copyInto = (srcDir, destDir) => {
     for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
@@ -3134,7 +3134,7 @@ const REGISTRY_MANIFEST = 'registry/local-registry.yaml';
 /** The Traefik Deployment, relative to `k8s/base`. */
 const TRAEFIK_MANIFEST = 'traefik/deployment.yaml';
 
-/** The vibecarbon-tls Certificate, relative to `k8s/base`. */
+/** The carbon8-tls Certificate, relative to `k8s/base`. */
 const CERTIFICATE_MANIFEST = 'traefik/certificate.yaml';
 
 /**
@@ -3212,7 +3212,7 @@ function addDbReplicationHostPort(rendered) {
   if (!existsSync(kustomization)) {
     throw new Error(
       'renderK8sBase: k8s/base/db/kustomization.yaml is missing, so the k8s-ha replication ' +
-        'hostPort cannot be added to the db StatefulSet. Run `vibecarbon upgrade` to restore it.',
+        'hostPort cannot be added to the db StatefulSet. Run `carbon8 upgrade` to restore it.',
     );
   }
   const text = readFileSync(kustomization, 'utf-8');
@@ -3220,7 +3220,7 @@ function addDbReplicationHostPort(rendered) {
     throw new Error(
       'renderK8sBase: k8s/base/db/kustomization.yaml already declares patches, so the ' +
         'k8s-ha replication hostPort cannot be added to the db StatefulSet. Move those ' +
-        'patches elsewhere, or run `vibecarbon upgrade` to restore the shipped file.',
+        'patches elsewhere, or run `carbon8 upgrade` to restore the shipped file.',
     );
   }
   const patch = {
@@ -3242,7 +3242,7 @@ function addDbReplicationHostPort(rendered) {
 /**
  * Render `k8s/base` into a temp copy: the db StatefulSet placeholders
  * (buildDbManifestValues), `{{K8S_STORAGE_CLASS}}` (db and add-on PVCs), the
- * registry's `{{MASTER_PRIVATE_IP}}` and the vibecarbon-tls Certificate
+ * registry's `{{MASTER_PRIVATE_IP}}` and the carbon8-tls Certificate
  * (renderTlsCertificateManifest). A temp copy, because the placeholders must
  * resolve before the immutable objects are created, and the operator's tree
  * must stay clean.
@@ -3299,7 +3299,7 @@ export function renderK8sBase(
 }
 
 /**
- * The vibecarbon-backup-settings ConfigMap an environment's backup CronJob
+ * The carbon8-backup-settings ConfigMap an environment's backup CronJob
  * reads: its retention, and where it saves the TLS Secret (none: no
  * snapshot). applyK3sManifests pipes it to kubectl; it is in no manifest
  * tree, so no Flux reconcile can touch it.
@@ -3398,7 +3398,7 @@ export function renderS3EgressVpcManifest(template, vpcCidrs) {
 }
 
 // The isolated observability stack's namespace (services/observability/k8s).
-const OBSERVABILITY_NAMESPACE = 'vibecarbon-observability';
+const OBSERVABILITY_NAMESPACE = 'carbon8-observability';
 
 /**
  * Pilot-light standby: hold every declared add-on workload at zero. Each
@@ -3497,18 +3497,18 @@ export function assertDeployRestorePoint({ restore }) {
 
 /** The kubectl patch that clears the k8s restore marker, for operator messages. */
 function clearMarkerCommand() {
-  return `kubectl -n vibecarbon patch secret vibecarbon-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`;
+  return `kubectl -n carbon8 patch secret carbon8-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`;
 }
 
-/** The restore marker on vibecarbon-infra-secrets, decoded; {} when unset or absent. */
+/** The restore marker on carbon8-infra-secrets, decoded; {} when unset or absent. */
 async function readRestoreMarker(env) {
   const out = await runKubectlWithRetry(
     [
       '-n',
-      'vibecarbon',
+      'carbon8',
       'get',
       'secret',
-      'vibecarbon-infra-secrets',
+      'carbon8-infra-secrets',
       '--ignore-not-found',
       '-o',
       'jsonpath={.data}',
@@ -3577,7 +3577,7 @@ async function readRestoreSwapState(env, marker) {
 }
 
 /**
- * What the cluster's restore marker (vibecarbon-infra-secrets) lets this
+ * What the cluster's restore marker (carbon8-infra-secrets) lets this
  * deploy do. Read-only; runs in deployK3s once the cluster answers, outside
  * every step gate.
  *
@@ -3600,19 +3600,19 @@ export async function assertRestoreMarkerState({ env, restore, operatorEnv }) {
     const lineage = marker.lineage ? ` -lineage ${marker.lineage}` : '';
     const finish =
       marker.origin === 'deploy'
-        ? [`  vibecarbon deploy ${operatorEnv} -restore ${point}${lineage}`]
+        ? [`  carbon8 deploy ${operatorEnv} -restore ${point}${lineage}`]
         : marker.origin === 'restore'
-          ? [`  vibecarbon restore ${operatorEnv} -source ${point}${lineage}`]
+          ? [`  carbon8 restore ${operatorEnv} -source ${point}${lineage}`]
           : [
-              `  vibecarbon restore ${operatorEnv} -source ${point}${lineage}`,
-              `(or, on an environment deploy -restore was bringing up: vibecarbon deploy ${operatorEnv} -restore ${point}${lineage})`,
+              `  carbon8 restore ${operatorEnv} -source ${point}${lineage}`,
+              `(or, on an environment deploy -restore was bringing up: carbon8 deploy ${operatorEnv} -restore ${point}${lineage})`,
             ];
     const { state, previous } = await readRestoreSwapState(env, marker);
     const before = previous
       ? `the database from before is kept in ${PREVIOUS_PGDATA_PATH}`
       : 'there was no database before it';
     const head = [
-      `a restore of ${marker.backup} (target ${marker.target || 'latest'}) is pending on this cluster (the marker on vibecarbon-infra-secrets).`,
+      `a restore of ${marker.backup} (target ${marker.target || 'latest'}) is pending on this cluster (the marker on carbon8-infra-secrets).`,
       state === 'retired'
         ? 'A plain deploy stops here until the marker is cleared.'
         : 'A plain deploy would leave it to the next db pod start, unproven, so it stops here.',
@@ -3632,7 +3632,7 @@ export async function assertRestoreMarkerState({ env, restore, operatorEnv }) {
               'The restored copy was proven writable and the database from before it was retired; ' +
                 'only clearing the marker did not finish. Clear it, then remove the retired copy:',
               `  ${clearMarkerCommand()}`,
-              `  kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} -- sh -c '${REMOVE_DISCARD_SH}'`,
+              `  kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} -- sh -c '${REMOVE_DISCARD_SH}'`,
             ]
           : state === 'swapped'
             ? [
@@ -3652,7 +3652,7 @@ export async function assertRestoreMarkerState({ env, restore, operatorEnv }) {
     throw new Error(lines.join('\n'));
   }
   const sts = await runKubectlWithRetry(
-    ['-n', 'vibecarbon', 'get', 'statefulset', DB_STATEFULSET, '--ignore-not-found', '-o', 'name'],
+    ['-n', 'carbon8', 'get', 'statefulset', DB_STATEFULSET, '--ignore-not-found', '-o', 'name'],
     { env, captureStdout: true, description: 'assertRestoreMarkerState: get the db StatefulSet' },
   );
   if (!String(sts ?? '').trim()) return;
@@ -3661,7 +3661,7 @@ export async function assertRestoreMarkerState({ env, restore, operatorEnv }) {
     [
       `deploy -restore seeds a new database, and this cluster already runs one (statefulset/${DB_STATEFULSET}).`,
       'Restore into the running environment:',
-      `  vibecarbon restore ${operatorEnv} -source ${restore.target !== 'latest' ? restore.target : restore.backup}${restore.lineage ? ` -lineage ${restore.lineage}` : ''}`,
+      `  carbon8 restore ${operatorEnv} -source ${restore.target !== 'latest' ? restore.target : restore.backup}${restore.lineage ? ` -lineage ${restore.lineage}` : ''}`,
       'or destroy it first and run deploy -restore again.',
     ].join('\n'),
   );
@@ -3691,7 +3691,7 @@ function dbPsql(env) {
 /**
  * Finish a `deploy -restore` once the db rollout is Ready: the restored
  * primary must have left recovery and prove writable (only 'writable' or
- * 'lifted' is a proof). Then, as `vibecarbon restore` does: rename the
+ * 'lifted' is a proof). Then, as `carbon8 restore` does: rename the
  * previous cluster out of `.vc-prev` (a fresh cluster has none: the swap
  * leaves no empty one), clear the marker so a later pod restart boots
  * normally, and remove the discard.
@@ -3709,7 +3709,7 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
     envConfig: undefined,
     exec: dbPsql(env),
   });
-  const inDb = `kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} --`;
+  const inDb = `kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} --`;
   if (!PROVEN_WRITABLE_STATES.includes(proof)) {
     throw new Error(
       [
@@ -3720,11 +3720,11 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
         `  ${inDb} sh -c '${RETIRE_PREVIOUS_SH}'`,
         `  ${clearMarkerCommand()}`,
         `  ${inDb} sh -c '${REMOVE_DISCARD_SH}'`,
-        `  vibecarbon deploy ${operatorEnv ?? environment}`,
+        `  carbon8 deploy ${operatorEnv ?? environment}`,
       ].join('\n'),
     );
   }
-  // The bounds `vibecarbon restore` gives the same two scripts: a rename, and
+  // The bounds `carbon8 restore` gives the same two scripts: a rename, and
   // an `rm -rf` of a whole cluster.
   const execInDb = (script, description, timeout) =>
     runKubectlWithRetry(dbExecArgv(['sh', '-c', script]), { env, description, timeout });
@@ -3733,10 +3733,10 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
     await runKubectlWithRetry(
       [
         '-n',
-        'vibecarbon',
+        'carbon8',
         'patch',
         'secret',
-        'vibecarbon-infra-secrets',
+        'carbon8-infra-secrets',
         '--type=merge',
         '-p',
         JSON.stringify({ stringData: restoreMarkerStringData(null) }),
@@ -3755,7 +3755,7 @@ export async function finishDeployRestore({ env, restore, environment, operatorE
           'The app has not rolled. Finish, one command at a time:',
         `  ${clearMarkerCommand()}`,
         `  ${inDb} sh -c '${REMOVE_DISCARD_SH}'`,
-        `  vibecarbon deploy ${operatorEnv ?? environment}`,
+        `  carbon8 deploy ${operatorEnv ?? environment}`,
       ].join('\n'),
     );
   }
@@ -3785,7 +3785,7 @@ export async function waitForTraefikRollout({
 }) {
   try {
     const out = await run(
-      ['kubectl', '-n', 'vibecarbon', 'rollout', 'status', 'deployment/traefik', '--timeout=120s'],
+      ['kubectl', '-n', 'carbon8', 'rollout', 'status', 'deployment/traefik', '--timeout=120s'],
       { silent: true, env },
     );
     if (typeof out === 'string' && out) log(out);
@@ -3812,7 +3812,7 @@ export async function waitForTraefikRollout({
  * Apply cert-manager, the app and infra Secrets and the k8s/infra + k8s/base
  * kustomizations (db StatefulSet rendered), wait for the db, deliver the app
  * image (primary only), patch the app to it, and wait for rollout. No Flux
- * on this path; Flux is opt-in via `vibecarbon configure cicd`.
+ * on this path; Flux is opt-in via `carbon8 configure cicd`.
  *
  * @param {{kubeconfig: string, projectDir: string, projectName: string, imageTag: string, dbImageTag: string, envLocal: Record<string,string>, domain: string, s3Config?: {accessKey: string, secretKey: string, bucket: string, endpoint: string, region: string}, backupTarget?: import('../../backups-bucket.js').BackupsTarget|null, backupConfig?: {schedule?: string, retentionDays?: number}, restore?: {backup: string, target: string, recoveryConf: string, sizeBytes: number}|null, apiToken?: string, providerId?: string, ProviderClass?: typeof import('../../providers/base.js').BaseProvider, region?: string, environment?: string, minWorkers?: number, maxWorkers?: number, caBoundsMin?: number, sshKeyName?: string, workerServerType?: string, k3sToken?: string, masterIp?: string, sshKeyPath?: string, basePull?: Promise<unknown>, onNamespaceReady?: () => void, masterPrivateIp?: string, vpcCidr?: string, role?: 'primary'|'standby', inFlight?: Record<string, any>, perfPrefix?: string, operatorEnv?: string, masterId?: string|number|null, tokenChecks?: Set<string>, nodesJoined?: () => Promise<unknown>, describeAttachRefusal?: Function, gitops?: object|null}} args
  *   `restore` (resolveDeployRestorePoint) puts the restore marker in the infra
@@ -3820,7 +3820,7 @@ export async function waitForTraefikRollout({
  *   the primary must promote and prove writable (finishDeployRestore) before
  *   the marker clears and the app rolls.
  * @returns {Promise<{ tlsRestoredAt: string|null }>} when this apply's TLS
- *   restore wrote Secret/vibecarbon-tls (null when it wrote nothing), for the
+ *   restore wrote Secret/carbon8-tls (null when it wrote nothing), for the
  *   TLS phase's re-issue check (tls-reissue-watch.js)
  */
 export async function applyK3sManifests({
@@ -3870,7 +3870,7 @@ export async function applyK3sManifests({
   // it at infra-ready, ruling R3), or undefined for a Dockerfile without
   // the RUNTIME_IMAGE ARG. deliverImage awaits it and owns its failure.
   basePull,
-  // Called once the `vibecarbon` namespace exists (applyVibecarbonSecrets
+  // Called once the `carbon8` namespace exists (applyCarbon8Secrets
   // creates it). The k8s-ha fan-out starts the replication transport on it.
   onNamespaceReady,
   // perfPrefix tags internal sub-stage perf timings — see deployK3s.
@@ -3938,7 +3938,7 @@ export async function applyK3sManifests({
   const caEnv = ProviderClass.k8sAutoscalerEnv();
   // The schedule and retention this environment runs backups with, validated
   // before anything is created; rendered into the CronJob (renderK8sBase) and
-  // the vibecarbon-backup-settings ConfigMap applied below
+  // the carbon8-backup-settings ConfigMap applied below
   // (backupSettingsManifest).
   resolveBackupSettings(backupConfig);
   // Pilot-light: on the standby cluster nothing app-tier runs until a
@@ -4040,7 +4040,7 @@ export async function applyK3sManifests({
   // either: it runs in kube-system on the master's host network, from its own
   // kustomization (k8s/base/cluster-autoscaler, applied standalone) and its
   // own carbon-autoscaler-config Secret; no cert-manager resource, no
-  // vibecarbon-namespace object, no NetworkPolicy (hostNetwork) is involved.
+  // carbon8-namespace object, no NetworkPolicy (hostNetwork) is involved.
   // The order inside is unchanged: Secret, apply, set image, then the zero
   // (pilot standby) or the rollout wait. The app is still patched only after
   // this settles (awaited with the image delivery before step 6), so the CA
@@ -4148,7 +4148,7 @@ export async function applyK3sManifests({
       });
       // 5a'. Apply cluster-autoscaler manifests SEPARATELY. CA lives in
       //      kube-system but base/'s parent kustomization sets
-      //      `namespace: vibecarbon`, whose namespace transformer would
+      //      `namespace: carbon8`, whose namespace transformer would
       //      override our kube-system metadata. Mirrors the CCM/CSI
       //      separate-install pattern (those are commented in
       //      base/kustomization.yaml and applied via cloud-init). The
@@ -4285,7 +4285,7 @@ export async function applyK3sManifests({
           );
         } catch (err) {
           // Capture runs through runDeployDiagnostic (silent:true + re-emit) so
-          // every byte lands in ~/.vibecarbon/logs/<env>-<ts>.log. The previous
+          // every byte lands in ~/.carbon8/logs/<env>-<ts>.log. The previous
           // `silent: false` version wrote to inherited fds, which the deploy-log
           // tee cannot see — on the 2026-07-31 e3 run it left a bare header and
           // cost a blind RCA. See the "Deploy-time diagnostic capture" block.
@@ -4326,7 +4326,7 @@ export async function applyK3sManifests({
   //    The control-plane pin predates the private --advertise-address that
   //    fixed its incident; it stays, since removing it changes scheduling on
   //    every cluster for no gain.
-  const certManagerDir = makeTempDir('vibecarbon-cert-manager-');
+  const certManagerDir = makeTempDir('carbon8-cert-manager-');
   try {
     writeCertManagerKustomization(certManagerDir);
     await perfAsync(`deploy.${perfPrefix}.certManager.install`, () =>
@@ -4466,21 +4466,21 @@ export async function applyK3sManifests({
   }
   // 4. Create the app and infra Secrets BEFORE base/ — base/'s Deployment
   //    and StatefulSet reference them; without them kubelet fails container
-  //    creation with `secret "vibecarbon-app-secrets" not found`.
+  //    creation with `secret "carbon8-app-secrets" not found`.
   //    With `deploy -restore` the infra Secret also carries the restore
   //    marker, so the db pod's first boot restores that backup.
-  //    The db's wal-g role intent (vibecarbon-db-role) lands here too, so
+  //    The db's wal-g role intent (carbon8-db-role) lands here too, so
   //    the db pod base/ creates starts with it.
   //
   // Derive the wal-g WRITE-GUARD role (NOT a path segment) from the explicit
   // `role` option — the k8s-ha fan-out passes role: 'primary' / 'standby';
   // single-cluster deploys leave role undefined → 'primary'. Recorded as the
-  // db's role intent (vibecarbon-db-role), which db-guard.sh writes to the
+  // db's role intent (carbon8-db-role), which db-guard.sh writes to the
   // role file wal-archive.sh + the backup CronJob read, so both no-op on the
   // standby. The S3 prefix itself stays canonical.
   const walgRole = role === 'standby' ? 'standby' : 'primary';
   await perfAsync(`deploy.${perfPrefix}.secrets`, () =>
-    applyVibecarbonSecrets({
+    applyCarbon8Secrets({
       kubeconfig,
       envLocal,
       s3Config,
@@ -4527,7 +4527,7 @@ export async function applyK3sManifests({
         `(single-ACME-issuer policy; promote annotation carries ${issuerName})`,
     );
   }
-  // Where the backup CronJob saves the vibecarbon-tls Secret: the env backup
+  // Where the backup CronJob saves the carbon8-tls Secret: the env backup
   // bucket (none: no snapshot) under backups/<project>/<env>/tls/<ca>.
   const tlsSnapshotPrefix = backupTarget?.bucket
     ? tlsSnapshotS3Prefix({
@@ -4561,7 +4561,7 @@ export async function applyK3sManifests({
       minVolumeGi: ProviderClass.K8S_MIN_VOLUME_GI,
     },
   );
-  // When this deploy's restore wrote Secret/vibecarbon-tls (operator clock),
+  // When this deploy's restore wrote Secret/carbon8-tls (operator clock),
   // returned so the TLS phase can tell a re-issue after it.
   let tlsRestoredAt = null;
   // Its reads are records, never gates: a short bound each.
@@ -4577,7 +4577,7 @@ export async function applyK3sManifests({
     await perfAsync(`deploy.${perfPrefix}.certManager.leader`, () =>
       awaitCertManagerLeader({ env }),
     );
-    // The last issued certificate goes back into Secret/vibecarbon-tls before
+    // The last issued certificate goes back into Secret/carbon8-tls before
     // this apply creates the Certificate, so cert-manager finds a Secret that
     // matches it and does not issue (tls-restore.js holds the overwrite rule).
     // The issuing cluster only: a pilot standby serves its self-signed
@@ -4629,10 +4629,10 @@ export async function applyK3sManifests({
   }
   // The per-environment retention the backup CronJob reads (in no manifest
   // tree, so no Flux reconcile can touch it).
-  await runKubectlWithRetry(['-n', 'vibecarbon', 'apply', '-f', '-'], {
+  await runKubectlWithRetry(['-n', 'carbon8', 'apply', '-f', '-'], {
     env,
     input: backupSettingsManifest(backupConfig, { tlsSnapshotPrefix }),
-    description: 'applyK3sManifests: kubectl apply ConfigMap/vibecarbon-backup-settings',
+    description: 'applyK3sManifests: kubectl apply ConfigMap/carbon8-backup-settings',
   });
   if (pilotStandby) {
     // Pilot-light: nothing app-tier runs on the 2-node standby. The count is
@@ -4730,7 +4730,7 @@ export async function applyK3sManifests({
     await perfAsync(`deploy.${perfPrefix}.localRegistry.wait`, async () => {
       try {
         await runKubectlWithRetry(
-          ['-n', 'vibecarbon', 'rollout', 'status', 'deployment/local-registry', '--timeout=120s'],
+          ['-n', 'carbon8', 'rollout', 'status', 'deployment/local-registry', '--timeout=120s'],
           {
             env,
             description: 'applyK3sManifests: kubectl rollout status deployment/local-registry',
@@ -4754,21 +4754,21 @@ export async function applyK3sManifests({
     registryServing.reject(err);
     throw err;
   }
-  // 5b. No SITE_URL patch: the app's public origin is in vibecarbon-app-secrets
-  //     (buildAppSecretData), written in step 4, not in vibecarbon-config,
+  // 5b. No SITE_URL patch: the app's public origin is in carbon8-app-secrets
+  //     (buildAppSecretData), written in step 4, not in carbon8-config,
   //     which Flux applies from a tree every environment shares. (Nor is the
-  //     vibecarbon-tls Certificate patched: renderK8sBase renders it with
+  //     carbon8-tls Certificate patched: renderK8sBase renders it with
   //     this deploy's names and issuer before the apply.)
   // 5c'. Isolated observability stack (H-9). Applied SEPARATELY from k8s/base for
   //      the SAME reason as cluster-autoscaler above: base/'s parent kustomization
-  //      sets `namespace: vibecarbon`, whose namespace transformer would override
-  //      the observability namespace and pull the stack back into vibecarbon —
+  //      sets `namespace: carbon8`, whose namespace transformer would override
+  //      the observability namespace and pull the stack back into carbon8,
   //      defeating the isolation. The child kustomization
-  //      (k8s/base/observability) sets `namespace: vibecarbon-observability`,
+  //      (k8s/base/observability) sets `namespace: carbon8-observability`,
   //      which only holds when applied standalone like this. Gated on the dir
-  //      existing (present only after `vibecarbon add observability`).
+  //      existing (present only after `carbon8 add observability`).
   //
-  //      NOTE: the gitops/Flux deploy path (flux/clusters/*/vibecarbon.yaml) still
+  //      NOTE: the gitops/Flux deploy path (flux/clusters/*/carbon8.yaml) still
   //      reconciles only k8s/base, so it does NOT yet apply this — tracked as a
   //      follow-up. Removing observability from base/ (add.js) means gitops loses
   //      the stack until that Flux Kustomization lands.
@@ -4778,7 +4778,7 @@ export async function applyK3sManifests({
   // isolation), so this is normally always true — but the guard is harmless
   // belt-and-suspenders: if base were hand-edited to include observability, it
   // keeps the separate isolated apply and the base aggregation mutually exclusive
-  // (no double-apply into both the vibecarbon and vibecarbon-observability
+  // (no double-apply into both the carbon8 and carbon8-observability
   // namespaces).
   const baseKustPath = join(projectDir, 'k8s/base/kustomization.yaml');
   const baseAggregatesObservability =
@@ -4913,7 +4913,7 @@ export async function applyK3sManifests({
   await runKubectlWithRetry(
     [
       '-n',
-      'vibecarbon',
+      'carbon8',
       'patch',
       'deployment/app',
       '--type=strategic',
@@ -4958,7 +4958,7 @@ export async function applyK3sManifests({
     const rollout = perfAsync(`deploy.${perfPrefix}.rolloutApp`, async () => {
       const rolloutArgs = [
         '-n',
-        'vibecarbon',
+        'carbon8',
         'rollout',
         'status',
         'deployment/app',
@@ -5035,7 +5035,7 @@ export async function applyK3sManifests({
   // 9b. Wait for the app to report its migrations applied and its super
   //     admin ready (one probe). The app migrates, then creates the admin
   //     at startup from ADMIN_EMAIL / ADMIN_PASSWORD (delivered through the
-  //     vibecarbon-app-secrets envFrom, see buildAppSecretData) once the database
+  //     carbon8-app-secrets envFrom, see buildAppSecretData) once the database
   //     answers; the deploy is not done until the operator can sign in.
   //     Runs on restore too (a backup predating the admin still gets one).
   //     SKIPPED on a pilot standby: its app tier is zeroed until failover,
@@ -5075,11 +5075,11 @@ export async function applyK3sManifests({
       await runKubectlWithRetry(
         [
           '-n',
-          'vibecarbon',
+          'carbon8',
           'delete',
           'pod',
           '-l',
-          'app=vibecarbon-traefik',
+          'app=carbon8-traefik',
           '--force',
           '--grace-period=0',
         ],
@@ -5478,7 +5478,7 @@ export async function reapInFlight(inFlight) {
  * manifests, cert-manager and the app rollout. A k8s-ha standby delivers
  * nothing of its own: the primary's image is copied into its registry.
  * `onInfraReady` fires once the nodes answer and `onNamespaceReady` once the
- * `vibecarbon` namespace exists, so the HA fan-out can start on signals.
+ * `carbon8` namespace exists, so the HA fan-out can start on signals.
  *
  * @param {K3sDeployOptions} options
  * @returns {Promise<{masterIp: string, floatingIp?: string, dbIp: string, dbPrivateIp: string, masterPrivateIp: string, workerIps: string[], networkId: string|number, kubeconfig: string, sshKeyPath: string, imageTag: string|null, gitops: boolean}>}
@@ -5591,7 +5591,7 @@ async function deployK3sSteps(options, inFlight) {
       }
     : await ensureSshKey(projectDir, options.environment);
 
-  // Per-env known_hosts file. host-keys.js: <projectDir>/.vibecarbon/known_hosts_<env>.
+  // Per-env known_hosts file. host-keys.js: <projectDir>/.carbon8/known_hosts_<env>.
   // Used by every SSH/SCP call below so we never read or pollute the
   // operator's ~/.ssh/known_hosts (which would otherwise reject reconnects
   // when Hetzner recycles a public IP).
@@ -5642,7 +5642,7 @@ async function deployK3sSteps(options, inFlight) {
       minWorkers,
       maxWorkers,
       k3sVersion: k3sVersion(),
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
       allowedSshIps: allowedCidrs,
       allowedK8sApiIps: allowedCidrs,
       // k8s-ha: the replication rule (UDP 51821) from the peer's database
@@ -5847,7 +5847,7 @@ async function deployK3sSteps(options, inFlight) {
     ),
   );
 
-  // First-boot timing (`[perf] deploy.<perfPrefix>.<node>.boot.*`, VIBECARBON_PERF only):
+  // First-boot timing (`[perf] deploy.<perfPrefix>.<node>.boot.*`, CARBON8_PERF only):
   // queued now, read once the command is over (lib/deploy/boot-timing.js).
   if (bootTimingDue) {
     queueBootTiming(
@@ -5876,9 +5876,9 @@ async function deployK3sSteps(options, inFlight) {
     }
   }
 
-  // HA fan-out hook: the `vibecarbon` namespace exists, so the replication
+  // HA fan-out hook: the `carbon8` namespace exists, so the replication
   // gateways can be applied into it. Fired from applyK3sManifests right after
-  // applyVibecarbonSecrets creates it, or below when the apply is skipped.
+  // applyCarbon8Secrets creates it, or below when the apply is skipped.
   // Same contract as onInfraReady: never awaited, never fails this deploy.
   const signalNamespaceReady = () => {
     try {
@@ -6161,7 +6161,7 @@ async function deployK3sSteps(options, inFlight) {
     imageInRegistry: () =>
       primaryRegistryHasImage({ masterIp, sshKeyPath: privateKeyPath, imageTag }),
   });
-  // When the apply's restore wrote Secret/vibecarbon-tls; null when it did
+  // When the apply's restore wrote Secret/carbon8-tls; null when it did
   // not (or the apply was skipped). The TLS phase reads it.
   let tlsRestoredAt = null;
   if (!skipApply) {
@@ -6254,7 +6254,7 @@ async function deployK3sSteps(options, inFlight) {
   //     deploy whose apply was skipped) keeps whatever role file it had. The
   //     intent and the file are set to this deploy's role and read back
   //     before the audit, so the audit reads the role this deploy set; a role
-  //     vibecarbon-db-role already proves needs no exec. A skipped apply
+  //     carbon8-db-role already proves needs no exec. A skipped apply
   //     waited for no db and rolled none, so it waits on the pod's Ready from
   //     the API: the write never races a starting pod, and a deploy with
   //     nothing to do does not exec only to ask if the db is up. The db pod

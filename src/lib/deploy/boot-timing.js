@@ -10,7 +10,7 @@
  * carbon/cloud-init/ scripts write with one-letter ids (PHASE_IDS; Hetzner caps
  * user data at 32 KiB): a plain mark starts a sequential phase, `<id>.begin` /
  * `<id>.end` bracket a background span. Cold provisions only, once per node (a
- * sentinel beside the log). Only with VIBECARBON_PERF=1; never fails a command.
+ * sentinel beside the log). Only with CARBON8_PERF=1; never fails a command.
  */
 
 import { perfEnabled, perfRecord } from '../perf.js';

@@ -86,7 +86,7 @@ describe('cloudflare-guided-setup guide', () => {
   it('falls back to a placeholder name when projectName is missing', () => {
     displayApiTokenGuide(undefined);
     const text = strip(clackMock.note.mock.calls[0][0]);
-    expect(text).toContain('vibecarbon');
+    expect(text).toContain('carbon8');
   });
 });
 

@@ -407,7 +407,7 @@ describe('failover never resizes a standby server', () => {
     expect(standby.find((s) => s.role === 'db')?.size).toBe('cx33');
     expect(result).toMatchObject({ sizes: { master: 'cx23', db: 'cx33', worker: 'cx23' } });
     expect(said).toContain(
-      "the standby's database server runs cx33, not cx23 as .vibecarbon/state.json records, so it " +
+      "the standby's database server runs cx33, not cx23 as .carbon8/state.json records, so it " +
         `stays on cx33: ${WHY}`,
     );
   });
@@ -487,7 +487,7 @@ describe('failover never resizes a standby server', () => {
         "removes both first and starts every worker on cx23: a cluster's workers all take one " +
         `size, and ${WHY}`,
     );
-    expect(said.join('\n')).not.toMatch(/vibecarbon scale/);
+    expect(said.join('\n')).not.toMatch(/carbon8 scale/);
   });
 
   it('a resumed failover keeps the workers its unfinished run brought up: they may carry the promoted app', async () => {
@@ -505,9 +505,9 @@ describe('failover never resizes a standby server', () => {
     expect(said).toContain(
       "the standby's 1 worker runs cpx31, as the unfinished run of this failover brought it up, " +
         'so it stays: the promoted app may run on it. to change its size once the failover has ' +
-        'finished, run this after `vibecarbon deploy e4` has rebuilt the old primary, since ' +
+        'finished, run this after `carbon8 deploy e4` has rebuilt the old primary, since ' +
         'scale waits for that. it sizes every role on both clusters to <id>, so leave off -type ' +
-        "and -y to pick each role's size:\n  vibecarbon scale e4 -type <id> -y",
+        "and -y to pick each role's size:\n  carbon8 scale e4 -type <id> -y",
     );
   });
 
@@ -664,9 +664,9 @@ describe('failover never resizes a standby server', () => {
     expect(standby.filter((s) => s.role === 'worker')).toHaveLength(2);
     expect(err.logLines?.slice(1)).toEqual([
       `Revert to 1 worker FAILED (its preview would have resized a server, and ${WHY.slice(0, -1)}; ` +
-        'this is a bug in vibecarbon, please report it with this log).',
+        'this is a bug in carbon8, please report it with this log).',
       'proj-e4-standby-db (db) would have gone from cx33 to cx23',
-      'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` to ' +
+      'Leftover workers may exist in stack e4-standby; re-run `carbon8 failover e4` to ' +
         'finish the failover.',
     ]);
   });
@@ -752,7 +752,7 @@ describe('failover never resizes a standby server', () => {
 
     expect(minWorkersRun()).toEqual([0, 2, 0]);
     expect(err.logLines?.at(-1)).toBe(
-      'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` to ' +
+      'Leftover workers may exist in stack e4-standby; re-run `carbon8 failover e4` to ' +
         'finish the failover.',
     );
   });
@@ -804,10 +804,10 @@ describe('failover never resizes a standby server', () => {
     expect(standby.find((s) => s.role === 'db')?.size).toBe('cx33');
     expect(err.logLines?.slice(1)).toEqual([
       `Revert to 0 workers FAILED (its preview would have resized a server, and ${WHY.slice(0, -1)}; ` +
-        'this is a bug in vibecarbon, please report it with this log).',
+        'this is a bug in carbon8, please report it with this log).',
       'proj-e4-standby-db (db) would have gone from cx33 to cx23',
-      'Leftover workers may exist in stack e4-standby; re-run `vibecarbon failover e4` ' +
-        '(optionally with `-server-type <id>`) or `vibecarbon destroy e4` to clean up.',
+      'Leftover workers may exist in stack e4-standby; re-run `carbon8 failover e4` ' +
+        '(optionally with `-server-type <id>`) or `carbon8 destroy e4` to clean up.',
     ]);
   });
 
@@ -861,11 +861,11 @@ describe('the drain and the up plan from the state the size read refreshed', () 
 
 describe('the backstop: a converge that would still resize is refused at its preview', () => {
   const HINT_HEAD =
-    'this check should never fire, so it is a bug in vibecarbon: please report it at ' +
-    'https://github.com/hyperformant/vibecarbon/issues with this log so it gets fixed.';
+    'this check should never fire, so it is a bug in carbon8: please report it at ' +
+    'https://github.com/hyperformant/carbon8/issues with this log so it gets fixed.';
   const HINT_TAIL =
-    'a newer vibecarbon may already fix it, so update with npm i -g vibecarbon and run the ' +
-    'same failover again:\n  vibecarbon failover e4';
+    'a newer carbon8 may already fix it, so update with npm i -g carbon8 and run the ' +
+    'same failover again:\n  carbon8 failover e4';
 
   // A regression stand-in: nothing read from the state, so the converge
   // takes the record, which is behind the servers. The preview plans the
@@ -890,7 +890,7 @@ describe('the backstop: a converge that would still resize is refused at its pre
       'proj-e4-standby-db (db) would have gone from cx33 to cx23',
     ]);
     expect(err.hint).toBe(`${HINT_HEAD} nothing was changed. ${HINT_TAIL}`);
-    expect(err.hint).not.toMatch(/vibecarbon scale/);
+    expect(err.hint).not.toMatch(/carbon8 scale/);
   });
 
   it('a resize that lands between the drain and the up is caught by the up preview, and says what changed', async () => {

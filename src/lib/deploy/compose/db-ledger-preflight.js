@@ -113,7 +113,7 @@ export async function assertDbMadeByThisStack(ips, sshKeyPath, projectName, opti
       throw new Error(
         `Could not check the database on ${ip} before replacing the stack ` +
           `(${String(err?.message ?? err).slice(0, 200)}). Refusing to swap the stack without ` +
-          'knowing whether it holds data from an older vibecarbon stack.',
+          'knowing whether it holds data from an older carbon8 stack.',
       );
     }
     judgeServerVersions(ip, out, { sshKeyPath, warn, perfName });
@@ -128,19 +128,19 @@ export async function assertDbMadeByThisStack(ips, sshKeyPath, projectName, opti
       throw new Error(
         `Could not check the database on ${ip} before replacing the stack (${detail}). ` +
           'Refusing to swap the stack without knowing whether it holds data from an older ' +
-          `vibecarbon stack. ${how}`,
+          `carbon8 stack. ${how}`,
       );
     }
     throw new Error(
-      `The database on ${ip} was created by an older vibecarbon stack (${detail}). This ` +
+      `The database on ${ip} was created by an older carbon8 stack (${detail}). This ` +
         'version applies its migrations from a fresh baseline, and it cannot adopt a database ' +
         'that already has the tables without the migration ledger: deploying now would take ' +
         'production down after the old services are gone.\n' +
         'Nothing has been changed on the server. To move to this version:\n' +
-        '  1. Keep a copy: `vibecarbon backup <env>`, and dump the rows you want to keep ' +
+        '  1. Keep a copy: `carbon8 backup <env>`, and dump the rows you want to keep ' +
         `(\`ssh -i ${sshKeyPath} root@${ip}\`, then ` +
         `\`docker exec ${projectName}-db pg_dump -U postgres --data-only -t <table> postgres\`).\n` +
-        '  2. Start fresh: `vibecarbon destroy <env>`, then `vibecarbon deploy <env>`.\n' +
+        '  2. Start fresh: `carbon8 destroy <env>`, then `carbon8 deploy <env>`.\n' +
         '  3. Load the dumped rows into the new database by hand (the same ssh, then ' +
         `\`docker exec -i ${projectName}-db psql -U postgres postgres\`).`,
     );

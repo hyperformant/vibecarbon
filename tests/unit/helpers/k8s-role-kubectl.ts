@@ -9,7 +9,7 @@
  * `WALG_ROLE_FILE=<the role in the script>`. Anything else is undefined, for
  * the caller's own stub to answer.
  */
-const WALG_ROLE_DIR = '/var/lib/vibecarbon/role';
+const WALG_ROLE_DIR = '/var/lib/carbon8/role';
 
 export function k8sRoleReply(
   argv: string[],
@@ -34,14 +34,14 @@ export function k8sRoleReply(
               { name: 'data', mountPath: '/var/lib/postgresql/data', subPath: 'postgres-data' },
               { name: 'w', mountPath: '/usr/local/bin/db-guard.sh', subPath: 'db-guard.sh' },
               ...(roleMount
-                ? [{ name: 'data', mountPath: WALG_ROLE_DIR, subPath: 'vibecarbon-role' }]
+                ? [{ name: 'data', mountPath: WALG_ROLE_DIR, subPath: 'carbon8-role' }]
                 : []),
             ],
             env: [
               {
                 name: 'VC_WALG_ROLE_INTENT',
                 valueFrom: {
-                  configMapKeyRef: { name: 'vibecarbon-db-role', key: 'VC_WALG_ROLE_INTENT' },
+                  configMapKeyRef: { name: 'carbon8-db-role', key: 'VC_WALG_ROLE_INTENT' },
                 },
               },
             ],

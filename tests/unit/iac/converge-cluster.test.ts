@@ -192,7 +192,7 @@ describe('convergeClusterInfra', () => {
           resourcePreEvent: {
             metadata: {
               op: 'replace',
-              urn: 'urn:pulumi:e::vibecarbon::hcloud:index/server:Server::master',
+              urn: 'urn:pulumi:e::carbon8::hcloud:index/server:Server::master',
               new: { inputs: { labels: { role: 'master' } } },
             },
           },
@@ -459,7 +459,7 @@ describe('convergeClusterInfra', () => {
           resourcePreEvent: {
             metadata: {
               op: 'replace',
-              urn: 'urn:pulumi:e::vibecarbon::hcloud:index/server:Server::master',
+              urn: 'urn:pulumi:e::carbon8::hcloud:index/server:Server::master',
               new: { inputs: { labels: { role: 'master' } } },
             },
           },
@@ -485,15 +485,15 @@ describe('convergeClusterInfra', () => {
   // F4 (arch audit 2026-10-15): the persisted per-role types are reused
   // verbatim for every role a run does not override (scale with no `-type`,
   // the CA worker-pool re-patch). An ARM type hand-edited into
-  // .vibecarbon.json after deploy must be refused before any stack work,
+  // .carbon8.json after deploy must be refused before any stack work,
   // with the same message a flag gets.
-  it('(g) refuses an ARM type persisted in .vibecarbon.json before touching the stack', async () => {
+  it('(g) refuses an ARM type persisted in .carbon8.json before touching the stack', async () => {
     const { Provider, programCalls } = makeProvider();
     const args = baseArgs({
       envConfig: { minWorkers: 2, maxWorkers: 5, serverType: 'cpx22', workerServerType: 'cax21' },
     });
     await expect(convergeClusterInfra({ ...args, Provider })).rejects.toThrow(
-      ".vibecarbon/state.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
+      ".carbon8/state.json workerServerType: 'cax21' is an ARM (aarch64) Hetzner Cloud server type.",
     );
     expect(programCalls).toHaveLength(0);
     expect(getOrCreateStackMock).not.toHaveBeenCalled();
@@ -504,7 +504,7 @@ describe('convergeClusterInfra', () => {
     const { Provider } = makeProvider();
     const args = baseArgs({ envConfig: { minWorkers: 2, maxWorkers: 5, serverType: 'cax11' } });
     await expect(convergeClusterInfra({ ...args, Provider })).rejects.toThrow(
-      ".vibecarbon/state.json serverType: 'cax11' is an ARM",
+      ".carbon8/state.json serverType: 'cax11' is an ARM",
     );
   });
 
@@ -583,12 +583,12 @@ describe('convergeClusterInfra', () => {
     expect(programCalls[0]).not.toHaveProperty('priorMaster');
   });
   // A program that refuses to build (operatorCidrs emptied by hand in
-  // .vibecarbon.json) stops the converge before the stack is opened. The
+  // .carbon8.json) stops the converge before the stack is opened. The
   // error says so by name: failover skips its revert for it, which would only
   // build the same program again and report leftover workers never made.
   it('(j) a program that refuses to build: a ConvergeBuildError naming the refusal, before the stack opens', async () => {
     const refusal = new Error(
-      'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...)',
+      'allowedSshIps required (no default; pass operatorCidrs from .carbon8/state.json or set ALLOWED_SSH_IPS=...)',
     );
     const { Provider } = makeProvider();
     Provider.getK8sProgram.mockRejectedValueOnce(refusal);
@@ -600,8 +600,8 @@ describe('convergeClusterInfra', () => {
     expect((err as Error).cause).toBe(refusal);
     expect((err as Error).message).toBe(
       "Couldn't build the Pulumi program for unit-cluster-xyz from your project's config: " +
-        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json or set ALLOWED_SSH_IPS=...). ' +
-        "vibecarbon stopped before it previewed or changed any of the cluster's servers, so you can fix what it names and run this again.",
+        'allowedSshIps required (no default; pass operatorCidrs from .carbon8/state.json or set ALLOWED_SSH_IPS=...). ' +
+        "carbon8 stopped before it previewed or changed any of the cluster's servers, so you can fix what it names and run this again.",
     );
     expect((err as Error & { logLines: string[] }).logLines).toEqual([(err as Error).message]);
     expect(getOrCreateStackMock).not.toHaveBeenCalled();
@@ -617,7 +617,7 @@ describe('convergeClusterInfra', () => {
     const err = await convergeClusterInfra({ ...baseArgs(), Provider }).catch((e: Error) => e);
 
     expect((err as Error).message).toContain(
-      "config: Use a shorter project or environment name. vibecarbon stopped before it previewed or changed any of the cluster's servers",
+      "config: Use a shorter project or environment name. carbon8 stopped before it previewed or changed any of the cluster's servers",
     );
     expect((err as Error).message).not.toContain('buildLinodeK8sProgram');
   });
@@ -627,11 +627,11 @@ describe('convergeClusterInfra', () => {
     await convergeClusterInfra({
       ...baseArgs(),
       Provider,
-      rerunCommand: 'vibecarbon scale prod',
+      rerunCommand: 'carbon8 scale prod',
       side: 'standby',
     });
     expect(upStackMock.mock.calls[0][2]).toMatchObject({
-      resizeStall: { command: 'scale', rerunCommand: 'vibecarbon scale prod', side: 'standby' },
+      resizeStall: { command: 'scale', rerunCommand: 'carbon8 scale prod', side: 'standby' },
     });
 
     // Failover's up is watched too (it was not before 2026-11-30): its stop
@@ -641,13 +641,13 @@ describe('convergeClusterInfra', () => {
       ...baseArgs(),
       Provider,
       action: 'failover',
-      rerunCommand: 'vibecarbon failover prod -y',
+      rerunCommand: 'carbon8 failover prod -y',
       side: 'standby',
     });
     expect(upStackMock.mock.calls[0][2]).toMatchObject({
       resizeStall: {
         command: 'failover',
-        rerunCommand: 'vibecarbon failover prod -y',
+        rerunCommand: 'carbon8 failover prod -y',
         side: 'standby',
       },
     });
@@ -669,16 +669,16 @@ describe('convergeClusterInfra', () => {
       offMinutes: 20,
       since: new Date('2026-11-27T16:30:00Z'),
       reported: 'power_status stopped, status active, server_status ok',
-      rerunCommand: 'vibecarbon scale prod',
+      rerunCommand: 'carbon8 scale prod',
     });
     upStackMock.mockRejectedValueOnce(stall);
     const err = await convergeClusterInfra({
       ...baseArgs(),
       Provider,
-      rerunCommand: 'vibecarbon scale prod',
+      rerunCommand: 'carbon8 scale prod',
     }).catch((e: unknown) => e);
     expect(err).toBe(stall);
-    expect((err as { hint: string }).hint.endsWith('\n  vibecarbon scale prod')).toBe(true);
+    expect((err as { hint: string }).hint.endsWith('\n  carbon8 scale prod')).toBe(true);
 
     upStackMock.mockRejectedValueOnce(new Error('error: update failed\nDiagnostics: ...'));
     const other = await convergeClusterInfra({ ...baseArgs(), Provider }).catch((e: unknown) => e);
@@ -744,7 +744,7 @@ describe('convergeClusterInfra — a state the passphrase cannot read', () => {
       getStackOutputsMock.mockRejectedValue(failure);
       const { Provider, programCalls } = makeProvider();
       // The plain spinner, whose lines land in p.log.
-      vi.stubEnv('VIBECARBON_PLAIN', '1');
+      vi.stubEnv('CARBON8_PLAIN', '1');
       const p = await import('@clack/prompts');
       const success = vi.spyOn(p.log, 'success').mockImplementation(() => {});
       const error = vi.spyOn(p.log, 'error').mockImplementation(() => {});
@@ -794,7 +794,7 @@ describe('convergeClusterInfra — the k3s token probe builds only with a record
     const cause = new Error(message);
     getStackOutputsMock.mockRejectedValue(cause);
     const { Provider, programCalls } = makeProvider();
-    vi.stubEnv('VIBECARBON_PLAIN', '1');
+    vi.stubEnv('CARBON8_PLAIN', '1');
     const p = await import('@clack/prompts');
     const error = vi.spyOn(p.log, 'error').mockImplementation(() => {});
     try {
@@ -834,7 +834,7 @@ describe('convergeClusterInfra — the k3s token probe builds only with a record
       expect(programCalls[0].k3sToken).toBe(DERIVED);
       expect(programCalls[0].k3sTokenReplayed).toBe(false);
       expect(warn).toHaveBeenCalledWith(
-        "unit-cluster-xyz: no stack unit-cluster-xyz in the state backend yet. `vibecarbon scale` only changes a cluster you've already deployed and never creates one, so this run stops at the preview below without creating any servers.",
+        "unit-cluster-xyz: no stack unit-cluster-xyz in the state backend yet. `carbon8 scale` only changes a cluster you've already deployed and never creates one, so this run stops at the preview below without creating any servers.",
       );
       const said = JSON.stringify(warn.mock.calls);
       expect(said).not.toContain(DERIVED);
@@ -857,7 +857,7 @@ describe('convergeClusterInfra — the k3s token probe builds only with a record
     try {
       await convergeClusterInfra({ ...baseArgs(), Provider, action: 'failover' });
       expect(warn).toHaveBeenCalledWith(
-        "unit-cluster-xyz: no stack unit-cluster-xyz in the state backend yet. `vibecarbon failover` only changes a cluster you've already deployed and never creates one, so this run stops at the preview below without creating any servers.",
+        "unit-cluster-xyz: no stack unit-cluster-xyz in the state backend yet. `carbon8 failover` only changes a cluster you've already deployed and never creates one, so this run stops at the preview below without creating any servers.",
       );
     } finally {
       warn.mockRestore();

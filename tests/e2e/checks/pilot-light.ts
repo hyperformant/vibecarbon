@@ -3,7 +3,7 @@
  * over SSH to the standby master, never from the deploy's exit code. A deploy
  * leaves whichever cluster `ha.standby` names as a streaming replica with the
  * app tier and workers at zero:
- *   - pilot_light_deployments_zero: every Deployment in ns `vibecarbon` has 0 replicas.
+ *   - pilot_light_deployments_zero: every Deployment in ns `carbon8` has 0 replicas.
  *   - pilot_light_db_statefulset_ready: the `db` StatefulSet is 1/1.
  *   - pilot_light_autoscaler_zero: kube-system's `cluster-autoscaler` has 0 replicas.
  *   - pilot_light_zero_worker_nodes: no worker node is registered.
@@ -16,7 +16,7 @@ import type { VerificationResult } from '../scenarios/types.js';
 import { sshExecOnce } from '../utils/ssh.js';
 import { sshExecFailureKind } from './replication.js';
 
-const NAMESPACE = 'vibecarbon';
+const NAMESPACE = 'carbon8';
 const DB_STATEFULSET = 'db';
 const AUTOSCALER_NAMESPACE = 'kube-system';
 const AUTOSCALER_DEPLOYMENT = 'cluster-autoscaler';
@@ -61,7 +61,7 @@ function parseDeploymentList(json: string | null | undefined): K8sDeploymentSumm
  * in-cluster registry holds the app image failover's scale-up pulls, and
  * repl-gateway carries the standby db's replication to the primary (a
  * Deployment since #235; it was a bare Pod before). Everything else in ns
- * vibecarbon must be zeroed, the short-lived registry relay included.
+ * carbon8 must be zeroed, the short-lived registry relay included.
  * First live run (2026-07-17 e4) failed here because the check swept the
  * whole namespace — the deploy was correct, the assertion was not.
  */

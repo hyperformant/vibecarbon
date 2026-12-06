@@ -7,7 +7,7 @@
  * never phone home to GitHub on every visitor pageload (this exact fetch
  * was removed once before as vendor-specific and a privacy leak; the
  * contract lives in tests/component/nav-no-phone-home.test.tsx).
- * vibecarbon.com opts in by setting VITE_GITHUB_REPO_URL to its public
+ * carbon8.dev opts in by setting VITE_GITHUB_REPO_URL to its public
  * repo.
  *
  * Fetched client-side from the GitHub REST API (allowed in the CSP

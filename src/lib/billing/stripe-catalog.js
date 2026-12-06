@@ -1,6 +1,6 @@
 /**
  * Stripe catalog fetch — pulls the customer's live products + prices so
- * `vibecarbon configure` (Billing → Stripe) can let them pick which products to
+ * `carbon8 configure` (Billing → Stripe) can let them pick which products to
  * activate and snapshot the display fields into the project.
  *
  * Contains NO secrets in its output — product names, amounts, and price IDs are

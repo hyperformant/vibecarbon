@@ -1,5 +1,5 @@
 /**
- * Ladder step selection and the deployed-environment menu for `vibecarbon ?`
+ * Ladder step selection and the deployed-environment menu for `carbon8 ?`
  * ("what's next" guide).
  *
  * Pure library: no clack, no colors, no printing, no process.exit. This
@@ -38,7 +38,7 @@ function makeStep({ id, title, why, command, blocksTerminal = false, optional = 
     title,
     why,
     command,
-    display: command ? ['vibecarbon', ...command].join(' ') : null,
+    display: command ? ['carbon8', ...command].join(' ') : null,
     canLaunch: command !== null,
     blocksTerminal,
     optional,

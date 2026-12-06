@@ -55,7 +55,7 @@ export const dockerhubLoginStep = () =>
  * Make the server's ghcr.io login match the pull credential the deploy
  * resolved (ctx.ghcrPull): the read:packages token for a private image, none
  * for a public one or a local or direct build. Every compose deploy, so the
- * first one after an upgrade takes off a gh token an older vibecarbon left.
+ * first one after an upgrade takes off a gh token an older carbon8 left.
  */
 export const ghcrLoginStep = () => defineStep({ name: 'ghcr-login', effect: 'ghcrLogin' });
 

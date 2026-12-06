@@ -17,7 +17,7 @@ import { sshRun } from '../../../ssh.js';
 import { MANIFEST_DIGEST_SH, parseLocalRegistryRef, standbyImageRef } from '../image-delivery.js';
 import { REGISTRY_RELAY_SOURCE_HOST, withRegistryRelay } from './index.js';
 
-const COPY_NAMESPACE = 'vibecarbon-imgcopy';
+const COPY_NAMESPACE = 'carbon8-imgcopy';
 const RELAY_UNREACHABLE = 'primary registry unreachable through the relay';
 const EXIT_UNREACHABLE = 5;
 
@@ -187,7 +187,7 @@ export async function copyAppImageToStandby({
 export function buildStandbyImageCheckScript() {
   return `set -eu
 ${MANIFEST_DIGEST_SH}
-IMAGE=$(kubectl -n vibecarbon get deployment app -o jsonpath='{.spec.template.spec.containers[0].image}')
+IMAGE=$(kubectl -n carbon8 get deployment app -o jsonpath='{.spec.template.spec.containers[0].image}')
 echo "IMAGE=$IMAGE"
 case "$IMAGE" in
   *:5000/*)
@@ -242,7 +242,7 @@ export async function assertStandbyHasAppImage({ standbyIp, sshKeyPath, run }) {
   if (!kv.DIGEST) {
     throw Object.assign(
       new Error(
-        `standby registry lacks the app image ${ref}; redeploy (vibecarbon deploy) while the primary is up`,
+        `standby registry lacks the app image ${ref}; redeploy (carbon8 deploy) while the primary is up`,
       ),
       { standbyImage: { state: 'missing', ref } },
     );

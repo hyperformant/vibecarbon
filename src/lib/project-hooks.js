@@ -1,11 +1,11 @@
 /**
- * The git hooks `vibecarbon create` writes into a new project's .git/hooks.
+ * The git hooks `carbon8 create` writes into a new project's .git/hooks.
  *
  * Both gate the project's own tools (lint, tests), which live in
  * node_modules, and `create` installs nothing (install is opt-in, and
- * `vibecarbon up` installs on first run). So each hook steps aside while
+ * `carbon8 up` installs on first run). So each hook steps aside while
  * node_modules is absent and says, on one line ending with the command, how
- * to turn it on. vibecarbon's own commits
+ * to turn it on. carbon8's own commits
  * and pushes go through these hooks too (`configure cicd` commits the k8s/
  * tree and pushes it), so a hook that needed node_modules stopped the CLI on
  * a project made the default way (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md).
@@ -29,15 +29,15 @@ function runScript(packageManager) {
  */
 export function preCommitHook(packageManager) {
   return `#!/bin/sh
-# Pre-commit hook installed by vibecarbon create.
+# Pre-commit hook installed by carbon8 create.
 # Edit freely, but please keep the secret-scan step: it's the first
 # layer of defense against committing API keys, JWTs, private keys,
-# etc. \`vibecarbon deploy\` will refuse to push if it finds them
+# etc. \`carbon8 deploy\` will refuse to push if it finds them
 # anyway, so removing this just delays the failure.
 #
 # Lint no-ops gracefully if node_modules isn't present yet, like the
-# pre-push hook: a fresh \`vibecarbon create\` installs nothing, and
-# vibecarbon's own commits (configure cicd) go through this hook.
+# pre-push hook: a fresh \`carbon8 create\` installs nothing, and
+# carbon8's own commits (configure cicd) go through this hook.
 
 set -e
 
@@ -69,11 +69,11 @@ fi
  */
 export function prePushHook(packageManager) {
   return `#!/bin/sh
-# Pre-push hook installed by vibecarbon create.
+# Pre-push hook installed by carbon8 create.
 # Runs lint + unit + component + integration tests.
 #
 # No-ops gracefully if node_modules isn't present yet: a fresh
-# \`vibecarbon create\` lands you on a commit that's pushable
+# \`carbon8 create\` lands you on a commit that's pushable
 # before you've run \`${packageManager} install\`. Once deps land the hook gates
 # every subsequent push. Bypass at will with \`git push --no-verify\`.
 

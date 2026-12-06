@@ -35,7 +35,7 @@ export interface RunRow {
   finished_at: string | null;
   git_sha: string | null;
   git_branch: string | null;
-  vibecarbon_version: string | null;
+  carbon8_version: string | null;
   overall_status: string;
   machine_info: string | null;
 }
@@ -59,11 +59,11 @@ interface ScenarioRow {
   error_message: string | null;
   /** Project name (e.g. `testapp-compose-1714…`). Stable per scenario instance. */
   project_name: string | null;
-  /** Environment prefix passed to `vibecarbon deploy <env>` (e.g. `e1`). */
+  /** Environment prefix passed to `carbon8 deploy <env>` (e.g. `e1`). */
   env_prefix: string | null;
   /**
    * Total orphan-resource count surfaced by the post-destroy sweep.
-   * Non-zero means `vibecarbon destroy` silently no-op'd on at least one
+   * Non-zero means `carbon8 destroy` silently no-op'd on at least one
    * resource type. Subagents query `WHERE orphans_swept > 0` to find
    * destroy regressions across runs (e.g. PR 1BD's 25-firewall pagination
    * bug stayed buried for 5+ runs because this signal wasn't persisted).
@@ -174,7 +174,7 @@ CREATE TABLE IF NOT EXISTS runs (
   finished_at TEXT,
   git_sha TEXT,
   git_branch TEXT,
-  vibecarbon_version TEXT,
+  carbon8_version TEXT,
   overall_status TEXT DEFAULT 'running',
   machine_info TEXT
 );
@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS scenarios (
   project_name TEXT,
   env_prefix TEXT,
   -- Orphan-resource counts surfaced by the post-destroy sweep. Total > 0
-  -- means vibecarbon destroy silently no-op'd on at least one resource
+  -- means carbon8 destroy silently no-op'd on at least one resource
   -- type (the sweep is the safety net behind destroy). Subagents query
   -- WHERE orphans_swept > 0 to find destroy regressions across runs.
   -- Breakdown is JSON {servers, volumes, placementGroups, firewalls,
@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS verifications (
 );
 
 -- Per-CLI-invocation sub-stage timings emitted as [perf] stderr lines by
--- VIBECARBON_PERF=1. Persisting them lets reports diff a fresh run's
+-- CARBON8_PERF=1. Persisting them lets reports diff a fresh run's
 -- sub-stage durations against P50 of recent green runs to catch perf
 -- regressions before they show up as top-level step slowdowns.
 CREATE TABLE IF NOT EXISTS perf_substep (
@@ -364,7 +364,7 @@ export class E2EDb {
 
     // Runs
     this.insertRun = this.db.prepare(`
-      INSERT INTO runs (id, started_at, git_sha, git_branch, vibecarbon_version, overall_status, machine_info)
+      INSERT INTO runs (id, started_at, git_sha, git_branch, carbon8_version, overall_status, machine_info)
       VALUES (?, ?, ?, ?, ?, 'running', ?)
     `);
 
@@ -582,7 +582,7 @@ export class E2EDb {
     id: string;
     gitSha: string;
     gitBranch: string;
-    vibecarbonVersion: string;
+    carbon8Version: string;
     machineInfo: object;
   }): void {
     this.insertRun.run(
@@ -590,7 +590,7 @@ export class E2EDb {
       new Date().toISOString(),
       params.gitSha,
       params.gitBranch,
-      params.vibecarbonVersion,
+      params.carbon8Version,
       JSON.stringify(params.machineInfo),
     );
   }
@@ -639,7 +639,7 @@ export class E2EDb {
 
   /**
    * Persist post-destroy sweep findings to the scenario row. Total > 0 means
-   * `vibecarbon destroy` silently no-op'd on at least one resource type;
+   * `carbon8 destroy` silently no-op'd on at least one resource type;
    * the breakdown JSON tells subagents which destroy code path to fix.
    * Idempotent — last write wins (sweep runs at most once per scenario).
    */

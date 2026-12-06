@@ -168,7 +168,7 @@ export async function getZones(apiToken) {
     '/zones',
     'zones',
     ZONES_PER_PAGE,
-    `the Hetzner project has more than ${MAX_PAGES * ZONES_PER_PAGE} zones, more than vibecarbon reads`,
+    `the Hetzner project has more than ${MAX_PAGES * ZONES_PER_PAGE} zones, more than carbon8 reads`,
   );
 }
 
@@ -420,7 +420,7 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
 // writer and delete (dnsBackend). upsertApexAndWildcard below is this
 // backend's own: a write here returns an rrset, which holds every value at the
 // name, not one record. setupHA uses no health checks or load balancers:
-// failover is by hand, with `vibecarbon failover`.
+// failover is by hand, with `carbon8 failover`.
 export const { setupSimple, setupHA, deleteApexAndWildcard } = dnsBackend({
   label: 'Hetzner',
   records: (token, zoneId) => ({

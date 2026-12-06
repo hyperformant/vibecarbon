@@ -15,7 +15,7 @@ import {
 import { gitScrubbedEnv } from '../../_shared/git-env.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
-const FILES = ['a.yml', 'k8s/b.yaml', '.vibecarbon.json', 'new/workflow.yml', 'same.txt'];
+const FILES = ['a.yml', 'k8s/b.yaml', '.carbon8.json', 'new/workflow.yml', 'same.txt'];
 
 describe('uncommittedChanges', () => {
   let dir: string;
@@ -33,7 +33,7 @@ describe('uncommittedChanges', () => {
   beforeEach(() => {
     dir = createTempDir('vc-uncommitted-');
     git('init', '--quiet');
-    for (const rel of ['a.yml', 'k8s/b.yaml', '.vibecarbon.json', 'same.txt']) write(rel, 'v1\n');
+    for (const rel of ['a.yml', 'k8s/b.yaml', '.carbon8.json', 'same.txt']) write(rel, 'v1\n');
     git('add', '-A');
     git('commit', '-m', 'base', '--quiet');
   });
@@ -44,12 +44,12 @@ describe('uncommittedChanges', () => {
   it('names the files the run changed or made, never one it rewrote unchanged', () => {
     const snapshot = snapshotFiles(dir, FILES);
     write('a.yml', 'v2\n');
-    write('.vibecarbon.json', '{"cicdEnabled":true}\n');
+    write('.carbon8.json', '{"cicdEnabled":true}\n');
     write('new/workflow.yml', 'on: push\n');
     write('same.txt', 'v1\n');
     expect(uncommittedChanges(dir, snapshot)).toEqual([
       'a.yml',
-      '.vibecarbon.json',
+      '.carbon8.json',
       'new/workflow.yml',
     ]);
   });
@@ -85,23 +85,23 @@ describe('uncommittedChangesLine', () => {
 
   it('names the files, says why, and ends with the command that commits exactly those', () => {
     const line = uncommittedChangesLine(
-      ['docker-compose.prod.yml', '.github/workflows/vibecarbon-build.yml', '.vibecarbon.json'],
+      ['docker-compose.prod.yml', '.github/workflows/carbon8-build.yml', '.carbon8.json'],
       'chore: set up ci/cd',
     );
     expect(line).toBe(
-      'this run changed docker-compose.prod.yml, .github/workflows/vibecarbon-build.yml and ' +
-        '.vibecarbon.json, and they are not committed yet. commit and push them so your repo ' +
+      'this run changed docker-compose.prod.yml, .github/workflows/carbon8-build.yml and ' +
+        '.carbon8.json, and they are not committed yet. commit and push them so your repo ' +
         'holds what this run set up:\n' +
-        'git add docker-compose.prod.yml .github/workflows/vibecarbon-build.yml .vibecarbon.json ' +
+        'git add docker-compose.prod.yml .github/workflows/carbon8-build.yml .carbon8.json ' +
         '&& git commit -m "chore: set up ci/cd" && git push',
     );
     expect(line).not.toMatch(/[–—]/);
   });
 
   it('one file is said in the singular', () => {
-    expect(uncommittedChangesLine(['.vibecarbon.json'], 'm')).toBe(
-      'this run changed .vibecarbon.json, and it is not committed yet. commit and push it so ' +
-        'your repo holds what this run set up:\ngit add .vibecarbon.json && git commit -m "m" && ' +
+    expect(uncommittedChangesLine(['.carbon8.json'], 'm')).toBe(
+      'this run changed .carbon8.json, and it is not committed yet. commit and push it so ' +
+        'your repo holds what this run set up:\ngit add .carbon8.json && git commit -m "m" && ' +
         'git push',
     );
   });

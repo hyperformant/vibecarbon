@@ -1,7 +1,7 @@
 /**
  * The CLI reads the project's state copy before a command runs and sends it
  * after (src/cli.js, src/lib/state-copy.js). These spawn the real CLI in a
- * real `vibecarbon create` tree.
+ * real `carbon8 create` tree.
  *
  * The cases with a bucket run against a local object store
  * (tests/_shared/fake-s3-server.ts) that the CLI child reaches through the
@@ -25,7 +25,7 @@ import {
 
 const BUCKET = 'test-app-ab12cd-storage-pulumi-state';
 const POINTER = { provider: 'hetzner', bucket: BUCKET, region: 'fsn1' };
-const OBJECT = `${BUCKET}/vibecarbon/test-app/state.json`;
+const OBJECT = `${BUCKET}/carbon8/test-app/state.json`;
 const PRELOAD = join(REPO_ROOT, 'tests', 'integration', '_harness', 's3-endpoint-preload.mjs');
 const NO_KEYS = { HETZNER_ACCESS_KEY: '', HETZNER_SECRET_KEY: '' };
 const KEYS = { HETZNER_ACCESS_KEY: 'ABCDEFGHIJ0123456789', HETZNER_SECRET_KEY: 'x'.repeat(40) };
@@ -64,7 +64,7 @@ afterEach(() => {
 
 /** Record where the state copy lives, as a deploy does and as a clone has it from git. */
 function addPointer() {
-  const file = join(project, '.vibecarbon.json');
+  const file = join(project, '.carbon8.json');
   const config = JSON.parse(readFileSync(file, 'utf-8'));
   writeFileSync(file, `${JSON.stringify({ ...config, stateStore: POINTER }, null, 2)}\n`);
 }
@@ -94,14 +94,14 @@ describe('a project with a stateStore and no storage keys', () => {
     const r = runCli('status', [], { cwd: project, env: NO_KEYS, timeoutMs: 30_000 });
     expect(r.exitCode, r.stderr).toBe(0);
     expect(r.stderr).toContain(
-      'HETZNER_ACCESS_KEY and HETZNER_SECRET_KEY are not set, so vibecarbon could not check ' +
+      'HETZNER_ACCESS_KEY and HETZNER_SECRET_KEY are not set, so carbon8 could not check ' +
         `the state bucket ${BUCKET}. This run uses the copy on this machine.`,
     );
   });
 
   /** A state file with no server in it, written the way every command writes it. */
   function addPointerAfterState() {
-    const file = join(project, '.vibecarbon.json');
+    const file = join(project, '.carbon8.json');
     const withPointer = readFileSync(file, 'utf-8');
     const config = JSON.parse(withPointer);
     delete config.stateStore;
@@ -132,8 +132,8 @@ describe('a project with a stateStore and no storage keys', () => {
 });
 
 /**
- * A clone of a deployed project: `.vibecarbon.json` from git (the pointer in
- * it), the storage keys, and no `.vibecarbon/` folder. A deploy there must
+ * A clone of a deployed project: `.carbon8.json` from git (the pointer in
+ * it), the storage keys, and no `.carbon8/` folder. A deploy there must
  * never run as a first deploy: that makes a new deploy key, and on
  * DigitalOcean the up then replaces the server (docs/security.md).
  * tests/unit/deploy/deploy-key-on-a-clone.test.ts takes the same clone
@@ -149,7 +149,7 @@ describe('a clone of a deployed project: deploy prod -y', () => {
     s3.objects.clear();
     s3.requests.length = 0;
     addPointer();
-    expect(existsSync(join(project, '.vibecarbon'))).toBe(false);
+    expect(existsSync(join(project, '.carbon8'))).toBe(false);
   });
 
   /** The CLI, not blocking this process: the object store runs in it. */
@@ -224,7 +224,7 @@ describe('a clone of a deployed project: deploy prod -y', () => {
       "and this machine has no copy of this project's environments yet. Nothing was changed. " +
         'Check your connection, then run this again.',
     );
-    expect(existsSync(join(project, '.vibecarbon'))).toBe(false);
+    expect(existsSync(join(project, '.carbon8'))).toBe(false);
   }, 60_000);
 
   it('the bucket holds no copy: the deploy stops, and never runs as a first deploy', async () => {
@@ -233,9 +233,9 @@ describe('a clone of a deployed project: deploy prod -y', () => {
     expect(r.exitCode).toBe(1);
     expect(r.stderr).toContain(
       `the state bucket ${BUCKET} holds no copy of this project's environments, and this ` +
-        'machine has none either, so vibecarbon cannot tell whether servers already exist. ' +
+        'machine has none either, so carbon8 cannot tell whether servers already exist. ' +
         'Nothing was changed.',
     );
-    expect(existsSync(join(project, '.vibecarbon'))).toBe(false);
+    expect(existsSync(join(project, '.carbon8'))).toBe(false);
   }, 60_000);
 });

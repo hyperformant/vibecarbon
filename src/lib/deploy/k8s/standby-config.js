@@ -28,7 +28,7 @@ export function deriveScaleUpList({ appManifestText, addons = [] }) {
   return [
     {
       name: 'app',
-      namespace: 'vibecarbon',
+      namespace: 'carbon8',
       replicas: manifestReplicas(appManifestText, APP_REPLICAS),
     },
     ...addons.map((a) => ({

@@ -11,14 +11,14 @@
  *
  * Scenario tokens are `provider/mode[-dnsProvider]` (tests/e2e/selection.ts).
  * A run with --features never reaches the perf table or the deploy budgets.
- * Needs REAL_INFRA=true. The CLI home is ~/.vibecarbon-e2e (e2e-home.js).
+ * Needs REAL_INFRA=true. The CLI home is ~/.carbon8-e2e (e2e-home.js).
  * Tokens come from process.env, filled from tests/.env.e2e by setupE2EEnv()
  * (real env wins); tests/config.ts `requiredEnv` names what each provider needs.
  * SSH and the k8s API open only to this machine's address (iter-step.js too).
  */
 
-// First, before every other import: sets VIBECARBON_HOME to the e2e home
-// (~/.vibecarbon-e2e) before any src module loads and builds a path from it.
+// First, before every other import: sets CARBON8_HOME to the e2e home
+// (~/.carbon8-e2e) before any src module loads and builds a path from it.
 import './utils/e2e-home.js';
 
 import { execFileSync } from 'node:child_process';
@@ -151,7 +151,7 @@ if (args.includes('--keep-on-fail')) {
 // failing step against it many times via the CLI directly:
 //   pnpm test:e2e:batch -- --scenario hetzner/k8s-ha --skip-steps failover,verify-failover --keep
 //   # ... rig is now alive; project dir + env logged below ...
-//   cd <projectDir> && vibecarbon failover <env> -y   # iterate
+//   cd <projectDir> && carbon8 failover <env> -y   # iterate
 if (args.includes('--keep')) {
   process.env.VC_KEEP_ALWAYS = '1';
 }
@@ -214,7 +214,7 @@ const featuresOverride = parseFeaturesArg(args);
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..', '..');
 
-function getVibecarbonVersion(): string {
+function getCarbon8Version(): string {
   const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf-8'));
   return pkg.version as string;
 }
@@ -567,9 +567,9 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
     filteredScenarios.map((s) => s.mode as DeployMode),
   );
 
-  // Which db image every scenario deploys: VIBECARBON_DB_IMAGE if set, else
+  // Which db image every scenario deploys: CARBON8_DB_IMAGE if set, else
   // the release tag, else this branch's dev channel build (setting
-  // VIBECARBON_DB_IMAGE for every CLI child). Fails here, in seconds, when
+  // CARBON8_DB_IMAGE for every CLI child). Fails here, in seconds, when
   // neither is published or the tree's image inputs are uncommitted. Not
   // behind E2E_PREFLIGHT=skip: a wrong db image is never a trusted re-run.
   try {
@@ -796,12 +796,12 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
     id: runId,
     gitSha: git.sha,
     gitBranch: git.branch,
-    vibecarbonVersion: getVibecarbonVersion(),
+    carbon8Version: getCarbon8Version(),
     machineInfo: getMachineInfo(),
   });
 
   // Create temp directory for test projects
-  const tempDir = join(tmpdir(), `vibecarbon-e2e-${runId}`);
+  const tempDir = join(tmpdir(), `carbon8-e2e-${runId}`);
   mkdirSync(tempDir, { recursive: true });
 
   // Set up interactive prompt (only used in interactive mode)
@@ -811,7 +811,7 @@ async function runE2E(overrides?: Partial<RunnerOptions>): Promise<RunnerResult>
   );
 
   // Print header
-  console.log('\n=== Vibecarbon E2E Test Runner ===\n');
+  console.log('\n=== Carbon8 E2E Test Runner ===\n');
   console.log(`  Mode:       ${isBatch ? 'batch (unattended)' : 'interactive'}`);
   console.log(`  Scenarios:  ${scenarios.map((s) => s.mode).join(', ')}`);
   console.log(

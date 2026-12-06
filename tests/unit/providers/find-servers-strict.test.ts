@@ -126,7 +126,7 @@ describe.each(CASES)('$provider findServersByName', ({ provider, make, listing, 
   it.runIf(endless)('a listing longer than the walk reads: strict rejects', async () => {
     fetchWithRetryMock.mockImplementation(async () => jsonResp(endless?.()));
     await expect(make().findServersByName(NAME, { strict: true })).rejects.toThrow(
-      `${provider} couldn't say whether the server ${NAME} exists: the server list has more pages than vibecarbon reads`,
+      `${provider} couldn't say whether the server ${NAME} exists: the server list has more pages than carbon8 reads`,
     );
   });
 });

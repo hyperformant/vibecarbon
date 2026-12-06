@@ -145,15 +145,12 @@ describe('age gate', () => {
 
   it('ignores buckets outside the scratch prefix entirely', () => {
     const { stale, kept } = selectStaleBuckets(
-      [
-        bucket('vibecarbon-web-prod-storage', 400 * DAY),
-        bucket(named('compose', 5 * DAY), 5 * DAY),
-      ],
+      [bucket('carbon8-web-prod-storage', 400 * DAY), bucket(named('compose', 5 * DAY), 5 * DAY)],
       { prefix: 'testapp-', now: NOW, maxAgeMs: DAY },
     );
 
     expect(stale).toHaveLength(1);
-    expect(kept.map((b) => b.name)).toEqual(['vibecarbon-web-prod-storage']);
+    expect(kept.map((b) => b.name)).toEqual(['carbon8-web-prod-storage']);
     expect(kept[0].reason).toMatch(/prefix/i);
   });
 });

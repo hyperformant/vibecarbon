@@ -263,11 +263,11 @@ describe('the stack state every destroy opens', () => {
         reason:
           'this environment keeps its Pulumi stack state in object storage but HETZNER_ACCESS_KEY ' +
           "and HETZNER_SECRET_KEY are not set: destroy cannot open it, so the stack state and the environment's " +
-          'entry in .vibecarbon/state.json are kept for a rerun',
+          'entry in .carbon8/state.json are kept for a rerun',
         hint:
           "Set HETZNER_ACCESS_KEY and HETZNER_SECRET_KEY (shell or the project's .env.local) before " +
           'the destroy, so it can open the stack state. If this one runs without them, set them and ' +
-          'run `vibecarbon destroy staging` again: the kept entry lets that rerun finish.',
+          'run `carbon8 destroy staging` again: the kept entry lets that rerun finish.',
       },
     ]);
   });
@@ -316,7 +316,7 @@ describe('the stack state every destroy opens', () => {
     expect(risks[0].reason).toMatch(
       /kept for a rerun; -purge keeps its buckets for that rerun too$/,
     );
-    expect(risks[0].hint).toContain('run `vibecarbon destroy staging -purge` again');
+    expect(risks[0].hint).toContain('run `carbon8 destroy staging -purge` again');
   });
 
   it('on a TTY, keeps the bucket lines beside it: the prompt can get the keys and then be declined', () => {
@@ -335,7 +335,7 @@ describe('the stack state every destroy opens', () => {
       'myapp-cd9ecc-backups (fsn1)',
     ]);
     expect(risks[0].reason).toContain(
-      "declining the prompt keeps the stack state and the environment's entry in .vibecarbon/state.json for a rerun",
+      "declining the prompt keeps the stack state and the environment's entry in .carbon8/state.json for a rerun",
     );
     expect(risks[0].reason).not.toContain('-purge keeps its buckets');
   });

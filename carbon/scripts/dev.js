@@ -160,7 +160,7 @@ function appDbEnv() {
   const appPassword = process.env.APP_DB_PASSWORD || readEnvFiles(process.cwd()).APP_DB_PASSWORD;
   if (!appPassword) {
     console.error(
-      `${yellow('APP_DB_PASSWORD is missing from .env.local.')} Run \`vibecarbon upgrade\` to add it, then \`npm run db:migrate\`.`,
+      `${yellow('APP_DB_PASSWORD is missing from .env.local.')} Run \`carbon8 upgrade\` to add it, then \`npm run db:migrate\`.`,
     );
     process.exit(1);
   }

@@ -8,7 +8,7 @@
  * key alone). getApiToken collects all three but returns the secret key
  * (TOKEN_ENV), the cross-provider contract. The same pair signs Object Storage.
  *
- * Each vibecarbon project needs its own Scaleway Project, and the key must
+ * Each carbon8 project needs its own Scaleway Project, and the key must
  * come from a policy-bound IAM application.
  * Why: docs/decisions/2026-08-09-scaleway-needs-a-dedicated-project-and-a-policy-bound-application-key.md
  *
@@ -96,7 +96,7 @@ function validateScalewaySecretKey(secretKey) {
  * a create-time decision that cannot be patched later.
  */
 export function displayApiTokenGuide(projectName) {
-  const appName = projectName || 'vibecarbon';
+  const appName = projectName || 'carbon8';
   p.note(
     [
       `${c.bold('1.')} Create a ${c.boldCyan('DEDICATED Project')} FIRST ${c.dim('(console project switcher → create project)')} and keep it ${c.bold('selected')} for every step below.`,

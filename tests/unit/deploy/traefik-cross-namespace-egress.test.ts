@@ -2,7 +2,7 @@
  * Every IngressRoute Traefik serves from another namespace needs an egress
  * rule letting Traefik reach that backend.
  *
- * Bug: Grafana's IngressRoute lives in vibecarbon-observability (it must sit
+ * Bug: Grafana's IngressRoute lives in carbon8-observability (it must sit
  * beside its Service; Traefik has no allowCrossNamespace), and grafana-policy
  * admits Traefik's ingress, but traefik-policy only allowed egress to its own
  * namespace. A NetworkPolicy path needs BOTH ends, so every request to
@@ -19,8 +19,8 @@ import { loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
-const TRAEFIK_NAMESPACE = 'vibecarbon';
-const TRAEFIK_LABELS = { app: 'vibecarbon-traefik' };
+const TRAEFIK_NAMESPACE = 'carbon8';
+const TRAEFIK_LABELS = { app: 'carbon8-traefik' };
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
 type Doc = any;
@@ -108,13 +108,13 @@ function traefikMayReach(namespace: string, port: number): boolean {
 
 describe('Traefik can reach every backend it routes to in another namespace', () => {
   it('finds the cross-namespace routes (the walk is not empty)', () => {
-    expect(crossNamespaceBackends.map((b) => b.namespace)).toContain('vibecarbon-observability');
+    expect(crossNamespaceBackends.map((b) => b.namespace)).toContain('carbon8-observability');
   });
 
   it.each(crossNamespaceBackends)('$route -> $namespace:$port', ({ namespace, port }) => {
     expect(
       traefikMayReach(namespace, port),
-      `No NetworkPolicy in ${TRAEFIK_NAMESPACE} lets app=vibecarbon-traefik egress to ` +
+      `No NetworkPolicy in ${TRAEFIK_NAMESPACE} lets app=carbon8-traefik egress to ` +
         `namespace ${namespace} on TCP ${port}; Traefik answers 502 for this route.`,
     ).toBe(true);
   });

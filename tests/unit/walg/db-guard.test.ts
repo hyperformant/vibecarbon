@@ -55,7 +55,7 @@ describe('db-guard.sh', () => {
     writeFileSync(join(pgdata, '.vc-restore-in-progress'), 'in\n');
     const r = runGuard();
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('restore interrupted; rerun vibecarbon restore');
+    expect(r.stderr).toContain('restore interrupted; rerun carbon8 restore');
     expect(r.stdout).not.toContain('STUB-ENTRYPOINT');
   });
 
@@ -541,7 +541,7 @@ describe('db-guard.sh reseed swap: fix round 1', () => {
     writeFileSync(join(pgdata, '.vc-reseed-in-progress'), 'sideways');
     const r = runGuard(SB());
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('run vibecarbon restore');
+    expect(r.stderr).toContain('run carbon8 restore');
     expect(r.stderr).toContain('remove');
   });
 
@@ -550,7 +550,7 @@ describe('db-guard.sh reseed swap: fix round 1', () => {
     writeFileSync(join(pgdata, '.vc-reseed-in-progress'), `in ${ID}`);
     const r = runGuard(SB());
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('run vibecarbon restore');
+    expect(r.stderr).toContain('run carbon8 restore');
     expect(r.stderr).toContain('.vc-discard');
   });
 });

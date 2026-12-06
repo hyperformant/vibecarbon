@@ -4,7 +4,7 @@ import type { AdminService } from '../../../src/client/lib/admin-services';
 
 /**
  * Dev links must carry the traefik port on port-shifted stacks
- * (DEV_PORT_OFFSET / VITE_DEV_PORT_OFFSET, written by `vibecarbon up` when
+ * (DEV_PORT_OFFSET / VITE_DEV_PORT_OFFSET, written by `carbon8 up` when
  * another project holds the default ports). A port-less `grafana.localhost`
  * link lands on whichever OTHER project owns :80 — RCA 2026-07-17: swim2's
  * admin panel linked into my-app's traefik and hit its Gateway Timeout.

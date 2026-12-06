@@ -7,8 +7,8 @@ import {
   pickFreeSubnetPrefix,
 } from '../../../src/lib/subnet.js';
 
-// Regression guard for `vibecarbon up` in a SECOND project on the same Docker
-// daemon: every generated project pins vibecarbon-network to the same
+// Regression guard for `carbon8 up` in a SECOND project on the same Docker
+// daemon: every generated project pins carbon8-network to the same
 // 172.30.0.0/24, so the second project's network creation failed with
 // "invalid pool request: Pool overlaps with other one on this address space".
 // `up` now detects the overlap (like port conflicts) and picks a free /24.
@@ -36,7 +36,7 @@ describe('cidrsOverlap', () => {
 describe('parseNetworkInspect', () => {
   const inspectJson = JSON.stringify([
     {
-      Name: 'my-app_vibecarbon-network',
+      Name: 'my-app_carbon8-network',
       Labels: { 'com.docker.compose.project': 'my-app' },
       IPAM: { Config: [{ Subnet: '172.30.0.0/24' }] },
     },
@@ -60,7 +60,7 @@ describe('parseNetworkInspect', () => {
   it('extracts name, compose project label, and IPv4 subnets', () => {
     const networks = parseNetworkInspect(inspectJson);
     expect(networks).toEqual([
-      { name: 'my-app_vibecarbon-network', project: 'my-app', subnets: ['172.30.0.0/24'] },
+      { name: 'my-app_carbon8-network', project: 'my-app', subnets: ['172.30.0.0/24'] },
       { name: 'bridge', project: null, subnets: ['172.17.0.0/16'] },
       { name: 'host', project: null, subnets: [] },
       { name: 'v6-net', project: null, subnets: ['172.19.0.0/16'] },
@@ -83,12 +83,12 @@ describe('deriveComposeProjectName', () => {
 });
 
 const OTHER_PROJECT_NET = {
-  name: 'my-app_vibecarbon-network',
+  name: 'my-app_carbon8-network',
   project: 'my-app',
   subnets: ['172.30.0.0/24'],
 };
 const OWN_NET = {
-  name: 'swim_vibecarbon-network',
+  name: 'swim_carbon8-network',
   project: 'swim',
   subnets: ['172.30.0.0/24'],
 };

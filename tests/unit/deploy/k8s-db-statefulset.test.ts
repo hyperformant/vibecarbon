@@ -32,7 +32,7 @@ import {
   failedAttachEvent,
 } from '../../_shared/vultr-failed-attach-event.js';
 
-// renderK8sBase renders the vibecarbon-tls Certificate from these.
+// renderK8sBase renders the carbon8-tls Certificate from these.
 const TEST_TLS = {
   dnsNames: ['app.example.test'],
   issuerName: 'letsencrypt-prod',
@@ -108,7 +108,7 @@ describe('k8s/base renders the db StatefulSet', () => {
   it('uses the names every kubectl call relies on', () => {
     expect(sts, 'statefulset/db is in k8s/base').toBeTruthy();
     expect(sts.metadata.name).toBe(workload.DB_STATEFULSET);
-    expect(sts.metadata.namespace).toBe('vibecarbon');
+    expect(sts.metadata.namespace).toBe('carbon8');
     expect(container, 'container db').toBeTruthy();
     expect(container.name).toBe(workload.DB_CONTAINER);
     expect(sts.spec.volumeClaimTemplates[0].metadata.name).toBe(workload.DB_VOLUME_CLAIM_TEMPLATE);
@@ -116,12 +116,12 @@ describe('k8s/base renders the db StatefulSet', () => {
     expect(workload.DB_POD).toBe('db-0');
   });
 
-  it('labels its pod app=vibecarbon-db (Services, NetworkPolicies, the admin Infrastructure page)', () => {
+  it('labels its pod app=carbon8-db (Services, NetworkPolicies, the admin Infrastructure page)', () => {
     expect(sts.spec.selector.matchLabels).toEqual({ app: workload.DB_APP_LABEL });
-    expect(sts.spec.template.metadata.labels.app).toBe('vibecarbon-db');
-    expect(workload.DB_POD_SELECTOR).toBe('app=vibecarbon-db');
+    expect(sts.spec.template.metadata.labels.app).toBe('carbon8-db');
+    expect(workload.DB_POD_SELECTOR).toBe('app=carbon8-db');
     const statusRoute = readRepoFile('carbon/src/server/routes/_internal/services-status.ts');
-    expect(statusRoute).toContain("'vibecarbon-db': 'PostgreSQL'");
+    expect(statusRoute).toContain("'carbon8-db': 'PostgreSQL'");
   });
 
   it('runs the db image placeholder in the container and its walg-restore init', () => {
@@ -142,20 +142,20 @@ describe('k8s/base renders the db StatefulSet', () => {
   });
 
   it('mounts the wal-g role dir as a sibling subPath of PGDATA, writable', () => {
-    const m = container.volumeMounts.find((v: Doc) => v.mountPath === '/var/lib/vibecarbon/role');
-    expect(m).toMatchObject({ name: 'data', subPath: 'vibecarbon-role' });
+    const m = container.volumeMounts.find((v: Doc) => v.mountPath === '/var/lib/carbon8/role');
+    expect(m).toMatchObject({ name: 'data', subPath: 'carbon8-role' });
     expect(m.readOnly).toBeFalsy();
   });
 
   it('carries the role intent from the CLI-owned ConfigMap, optional', () => {
     const intent = container.env.find((e: Doc) => e.name === 'VC_WALG_ROLE_INTENT');
     expect(intent.valueFrom.configMapKeyRef).toEqual({
-      name: 'vibecarbon-db-role',
+      name: 'carbon8-db-role',
       key: 'VC_WALG_ROLE_INTENT',
       optional: true,
     });
     expect(
-      docs.find((d: Doc) => d.kind === 'ConfigMap' && d.metadata.name === 'vibecarbon-db-role'),
+      docs.find((d: Doc) => d.kind === 'ConfigMap' && d.metadata.name === 'carbon8-db-role'),
     ).toBeUndefined();
   });
 
@@ -202,10 +202,10 @@ describe('k8s/base renders the db StatefulSet', () => {
     expect(container.args).toContain('archive_command=bash /etc/postgresql/wal-archive.sh %p');
   });
 
-  it('reads its superuser password from vibecarbon-infra-secrets and needs no other chart-era key', () => {
+  it('reads its superuser password from carbon8-infra-secrets and needs no other chart-era key', () => {
     const env = Object.fromEntries(container.env.map((e: Doc) => [e.name, e]));
     expect(env.POSTGRES_PASSWORD.valueFrom.secretKeyRef).toEqual({
-      name: 'vibecarbon-infra-secrets',
+      name: 'carbon8-infra-secrets',
       key: 'DB_PASSWORD',
     });
     expect(env.POSTGRES_USER.value).toBe('postgres');
@@ -223,7 +223,7 @@ describe('k8s/base renders the db StatefulSet', () => {
         '"key":"REPL_PASSWORD"',
         '"key":"S3_CREDENTIALS_INI"',
         // Not a Secret key: the wal-g role intent, from the CLI-owned
-        // ConfigMap vibecarbon-db-role (pinned in its own case above).
+        // ConfigMap carbon8-db-role (pinned in its own case above).
         '"key":"VC_WALG_ROLE_INTENT"',
       ]).toContain(k);
     }
@@ -255,7 +255,7 @@ describe('k8s/base renders the db StatefulSet', () => {
       '/etc/postgresql/wal-archive.sh',
       '/etc/postgresql/walg-env.sh',
       '/usr/local/bin/db-guard.sh',
-      '/var/lib/vibecarbon/role',
+      '/var/lib/carbon8/role',
       '/etc/walg',
     ]);
     expect(container.env.map((e: Doc) => e.name)).toEqual([
@@ -312,7 +312,7 @@ describe('k8s/base renders the db StatefulSet', () => {
   }, 60_000);
 
   it('records the wal-archive ConfigMap sha in the pod template', () => {
-    expect(sts.spec.template.metadata.annotations['vibecarbon.dev/wal-archive-sha']).toBe(
+    expect(sts.spec.template.metadata.annotations['carbon8.dev/wal-archive-sha']).toBe(
       '{{WAL_ARCHIVE_SHA}}',
     );
     expect(sts.spec.template.metadata.annotations['kubectl.kubernetes.io/default-container']).toBe(
@@ -323,7 +323,7 @@ describe('k8s/base renders the db StatefulSet', () => {
   it('ships the `db` Service the app connects to and the governing headless Service', () => {
     const svc = docs.find((d) => d.kind === 'Service' && d.metadata.name === 'db');
     const headless = docs.find((d) => d.kind === 'Service' && d.metadata.name === 'db-headless');
-    expect(svc.spec.selector).toEqual({ app: 'vibecarbon-db' });
+    expect(svc.spec.selector).toEqual({ app: 'carbon8-db' });
     expect(svc.spec.ports[0].port).toBe(5432);
     expect(headless.spec.clusterIP).toBe('None');
     expect(sts.spec.serviceName).toBe('db-headless');
@@ -333,7 +333,7 @@ describe('k8s/base renders the db StatefulSet', () => {
     const policy = docs.find(
       (d) => d.kind === 'NetworkPolicy' && d.metadata.name === 'db-s3-egress',
     );
-    expect(policy.spec.podSelector.matchLabels).toEqual({ app: 'vibecarbon-db' });
+    expect(policy.spec.podSelector.matchLabels).toEqual({ app: 'carbon8-db' });
     expect(policy.spec.egress).toHaveLength(1);
     expect(policy.spec.egress[0].ports).toEqual([{ protocol: 'TCP', port: 443 }]);
   });
@@ -342,12 +342,12 @@ describe('k8s/base renders the db StatefulSet', () => {
     const repl = readFileSync(join(BASE, 'repl-gateway/repl-gateway.yaml'), 'utf-8');
     const vpc = readFileSync(join(BASE, 's3-egress-vpc/s3-egress-vpc.yaml'), 'utf-8');
     for (const text of [repl, vpc]) {
-      expect(text).toMatch(/podSelector:\s+matchLabels:\s+app: vibecarbon-db/);
+      expect(text).toMatch(/podSelector:\s+matchLabels:\s+app: carbon8-db/);
       expect(text).not.toContain('app.kubernetes.io/instance');
     }
     for (const addon of ['n8n', 'metabase']) {
       const np = readRepoFile(`services/${addon}/k8s/network-policy.yaml`);
-      expect(np).toContain('app: vibecarbon-db');
+      expect(np).toContain('app: carbon8-db');
     }
   });
 });
@@ -566,7 +566,7 @@ describe('awaitDbRollout — the failure says what is actually there', () => {
     expect(wait).toEqual([
       'kubectl',
       '-n',
-      'vibecarbon',
+      'carbon8',
       'rollout',
       'status',
       'statefulset/db',
@@ -592,7 +592,7 @@ describe('awaitDbRollout — the failure says what is actually there', () => {
     // The pod listing is scoped to the db pod's own label.
     const podGet = cmdCalls.find((a) => a.includes('pods'));
     expect(podGet).toEqual(dbPodListArgs());
-    expect(podGet).toContain('app=vibecarbon-db');
+    expect(podGet).toContain('app=carbon8-db');
   });
 
   it('a k8s-ha standby deploy names the manual rebuild when its db never becomes Ready (final review I2)', async () => {
@@ -867,13 +867,13 @@ describe('Flux never applies the unrendered db StatefulSet', () => {
   // Without the delete patch Flux would apply `{{DB_IMAGE}}:{{DB_IMAGE_TAG}}`
   // and a literal StorageClass: an InvalidImageName outage on the next roll.
   for (const cluster of ['primary']) {
-    const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/vibecarbon.yaml`);
+    const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/carbon8.yaml`);
     const base = () =>
       (loadAll(readFileSync(file, 'utf-8')) as Doc[]).find(
-        (d) => d?.kind === 'Kustomization' && d.metadata.name === 'vibecarbon-base',
+        (d) => d?.kind === 'Kustomization' && d.metadata.name === 'carbon8-base',
       );
 
-    it(`${cluster}: vibecarbon-base deletes StatefulSet/db from its build`, () => {
+    it(`${cluster}: carbon8-base deletes StatefulSet/db from its build`, () => {
       const patches = base().spec.patches ?? [];
       const del = patches.filter(
         (p: Doc) =>
@@ -893,7 +893,7 @@ describe('Flux never applies the unrendered db StatefulSet', () => {
         apiVersion: 'apps/v1',
         kind: 'StatefulSet',
         name: 'db',
-        namespace: 'vibecarbon',
+        namespace: 'carbon8',
       });
     });
 
@@ -925,9 +925,9 @@ describe('Flux never applies the unrendered db StatefulSet', () => {
   }
 
   it('primary: also health-checks the CLI-applied cluster-autoscaler', () => {
-    const file = join(REPO_ROOT, 'carbon/k8s/flux/clusters/primary/vibecarbon.yaml');
+    const file = join(REPO_ROOT, 'carbon/k8s/flux/clusters/primary/carbon8.yaml');
     const base = (loadAll(readFileSync(file, 'utf-8')) as Doc[]).find(
-      (d) => d?.kind === 'Kustomization' && d.metadata.name === 'vibecarbon-base',
+      (d) => d?.kind === 'Kustomization' && d.metadata.name === 'carbon8-base',
     );
     expect(base?.spec.healthChecks).toContainEqual({
       apiVersion: 'apps/v1',

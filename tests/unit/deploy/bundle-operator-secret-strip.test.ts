@@ -214,7 +214,7 @@ describe('renderBundle strips the local COMPOSE_PROJECT_NAME pin', () => {
         'COMPOSE_PROJECT_NAME=carbon',
         'export COMPOSE_PROJECT_NAME=carbon',
         '  COMPOSE_PROJECT_NAME = carbon',
-        'PROJECT_NAME=vibecarbon',
+        'PROJECT_NAME=carbon8',
       ].join('\n'),
     );
     process.chdir(projectDir);

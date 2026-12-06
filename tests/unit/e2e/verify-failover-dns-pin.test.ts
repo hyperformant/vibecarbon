@@ -746,7 +746,7 @@ describe('CENSUS: every HA scenario in the registry gets the pin and the TTL win
   );
 
   it('every status probe after a failover gets the moved-record window from the same predicate', () => {
-    // `vibecarbon status` is a separate process the pin cannot reach, so after
+    // `carbon8 status` is a separate process the pin cannot reach, so after
     // a flip its readiness probe can hit the retired side until the TTL runs
     // out. Every call site decides that from failoverFlipsRecord, never from a
     // mode literal (which is how k8s-ha was left with a non-retryable probe).

@@ -9,7 +9,7 @@
  * `<PROVIDER>` is the registry id uppercased, so the names track the id.
  * `S3_ACCESS_KEY`, `S3_SECRET_KEY` and the other `S3_*` names are also the
  * server-side, provider-agnostic namespace (renderBundle,
- * applyVibecarbonSecrets, wal-g's AWS_* mapping in carbon/docker-compose.yml)
+ * applyCarbon8Secrets, wal-g's AWS_* mapping in carbon/docker-compose.yml)
  * and must survive, so they are banned only on the operator surface (provider
  * storage statics, the config-registry operator-secret class, guided setup and
  * menus). `*_SPACES_*` and `*_OBJECT_STORAGE_*` are banned in all of `src/`.
@@ -131,7 +131,7 @@ describe('credential key convention — config-registry <-> .env.e2e.example par
   // in tests/e2e/utils/e2e-env.js.)
   const REGISTRY_ONLY_OPERATOR_KEYS = new Set([
     'PULUMI_BACKEND_URL',
-    'VIBECARBON_STATE_PASSPHRASE',
+    'CARBON8_STATE_PASSPHRASE',
     'GHCR_PULL_TOKEN',
   ]);
 

@@ -1,6 +1,6 @@
 /**
- * The compose db reads its wal-g role from `/var/lib/vibecarbon/role/walg-role`,
- * a file the CLI writes on the HOST at `/opt/<project>/.vibecarbon-role/`
+ * The compose db reads its wal-g role from `/var/lib/carbon8/role/walg-role`,
+ * a file the CLI writes on the HOST at `/opt/<project>/.carbon8-role/`
  * (composeWalgRoleWriteShell, src/lib/deploy/walg-role.js).
  *
  * The bind is the DIRECTORY, read-only. A single-file bind pins the inode the
@@ -24,12 +24,12 @@ type Doc = { services: Record<string, { volumes?: string[] }> };
 describe('compose prod overlay: the wal-g role directory bind', () => {
   it('binds the role DIRECTORY read-only (a single-file bind pins the old inode across the rename)', () => {
     const prod = load(readFileSync(join(ROOT, 'carbon/docker-compose.prod.yml'), 'utf-8')) as Doc;
-    expect(prod.services.db.volumes).toContain('./.vibecarbon-role:/var/lib/vibecarbon/role:ro,Z');
+    expect(prod.services.db.volumes).toContain('./.carbon8-role:/var/lib/carbon8/role:ro,Z');
   });
 
   it('the bind agrees with the paths the CLI writes and the db reads', () => {
     expect(`./${COMPOSE_WALG_ROLE_HOST_DIR}:${WALG_ROLE_DIR}:ro,Z`).toBe(
-      './.vibecarbon-role:/var/lib/vibecarbon/role:ro,Z',
+      './.carbon8-role:/var/lib/carbon8/role:ro,Z',
     );
   });
 

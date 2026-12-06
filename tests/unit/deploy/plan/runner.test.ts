@@ -2,10 +2,10 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 // Perf tracing on before perf.js loads: it reads the switch once, at import.
 vi.hoisted(() => {
-  process.env.VIBECARBON_PERF = '1';
+  process.env.CARBON8_PERF = '1';
 });
 afterAll(() => {
-  delete process.env.VIBECARBON_PERF;
+  delete process.env.CARBON8_PERF;
 });
 
 import { runPlan } from '../../../../src/lib/deploy/plan/runner.js';

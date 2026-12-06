@@ -63,7 +63,7 @@ const parse = (text: string) => load(text) as any;
 
 function tempProject() {
   const dir = createTempDir('vc-kubeconfig-');
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
   return dir;
 }
 
@@ -141,16 +141,16 @@ const OLD = new Date('2026-01-01T00:00:00Z');
 
 /** A kubeconfig an older CLI wrote: no field, 0644, an old mtime. */
 function oldKubeconfig(dir: string, stack: string) {
-  const path = join(dir, '.vibecarbon', `kubeconfig-${stack}`);
+  const path = join(dir, '.carbon8', `kubeconfig-${stack}`);
   writeFileSync(path, K3S_YAML, { mode: 0o644 });
   chmodSync(path, 0o644);
   utimesSync(path, OLD, OLD);
   return path;
 }
 
-/** Nothing but the kubeconfig itself in .vibecarbon: no temp file left behind. */
+/** Nothing but the kubeconfig itself in .carbon8: no temp file left behind. */
 const leftovers = (dir: string) =>
-  readdirSync(join(dir, '.vibecarbon')).filter((f) => !/^kubeconfig-[\w-]+$/.test(f));
+  readdirSync(join(dir, '.carbon8')).filter((f) => !/^kubeconfig-[\w-]+$/.test(f));
 
 describe('localKubeconfigPath (every reader)', () => {
   it('resolves the path and leaves an old kubeconfig exactly as it is', () => {
@@ -165,9 +165,9 @@ describe('localKubeconfigPath (every reader)', () => {
   it('a missing kubeconfig stays missing', () => {
     const dir = tempProject();
     expect(localKubeconfigPath(dir, 'staging-standby')).toBe(
-      join(dir, '.vibecarbon', 'kubeconfig-staging-standby'),
+      join(dir, '.carbon8', 'kubeconfig-staging-standby'),
     );
-    expect(() => statSync(join(dir, '.vibecarbon', 'kubeconfig-staging-standby'))).toThrow();
+    expect(() => statSync(join(dir, '.carbon8', 'kubeconfig-staging-standby'))).toThrow();
   });
 });
 
@@ -185,7 +185,7 @@ describe('upgradeKubeconfig (a resumed deploy, the writer, on its own stored cop
 
   it('does not rewrite a kubeconfig that already carries the field', async () => {
     const dir = tempProject();
-    const path = join(dir, '.vibecarbon', 'kubeconfig-prod');
+    const path = join(dir, '.carbon8', 'kubeconfig-prod');
     writeFileSync(path, withCompressionDisabled(K3S_YAML), { mode: 0o600 });
     utimesSync(path, OLD, OLD);
     await upgradeKubeconfig(path);
@@ -197,7 +197,7 @@ const fetchInto = (dir: string, stack: string) =>
   fetchKubeconfig(
     '203.0.113.9',
     '/tmp/key',
-    join(dir, '.vibecarbon', `known_hosts_${stack}`),
+    join(dir, '.carbon8', `known_hosts_${stack}`),
     dir,
     stack,
   );
@@ -219,7 +219,7 @@ describe('fetchKubeconfig (the deploy, the writer)', () => {
     expect(await fetchInto(dir, 'prod-standby')).toBe(path);
 
     expect(dest).not.toBe(path);
-    expect(dest.startsWith(join(dir, '.vibecarbon'))).toBe(true);
+    expect(dest.startsWith(join(dir, '.carbon8'))).toBe(true);
     // The admin key never sits in a file anyone else can read.
     expect(modeAtCopy).toBe(0o600);
     const cfg = parse(readFileSync(path, 'utf-8'));

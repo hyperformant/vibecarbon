@@ -36,13 +36,13 @@ describe('sweep-hetzner scope', () => {
   });
 
   it('SAFETY: never sweeps a real deployment that merely shares the managed-by label', () => {
-    // These carry `managed-by=vibecarbon` but are NOT e2e scratch — the sweep
+    // These carry `managed-by=carbon8` but are NOT e2e scratch — the sweep
     // must leave them alone or it would take down production infra. False under
     // any scratch prefix, so this holds regardless of the ambient namespace.
     for (const prefix of ['testapp-', 'citest-']) {
-      expect(isE2eScratchResource('vibecarbon-web-prod', prefix)).toBe(false);
-      expect(isE2eScratchResource('vibecarbon-web-prod-firewall', prefix)).toBe(false);
-      expect(isE2eScratchResource('vibecarbon-web-prod-hil-key', prefix)).toBe(false);
+      expect(isE2eScratchResource('carbon8-web-prod', prefix)).toBe(false);
+      expect(isE2eScratchResource('carbon8-web-prod-firewall', prefix)).toBe(false);
+      expect(isE2eScratchResource('carbon8-web-prod-hil-key', prefix)).toBe(false);
       expect(isE2eScratchResource('prod', prefix)).toBe(false);
       expect(isE2eScratchResource('my-testapp-clone', prefix)).toBe(false); // prefix, not substring
     }

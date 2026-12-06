@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: vibecarbon
+  name: carbon8
   labels:
-    app.kubernetes.io/name: vibecarbon
+    app.kubernetes.io/name: carbon8
     app.kubernetes.io/managed-by: kustomize

@@ -59,7 +59,7 @@ describe('the stale secret temp dir sweep', () => {
     const fresh = leftover(tmp, 'vc-deploy-bundle-fresh', 60_000);
     // Someone else's prefix, and a CLI prefix that never held a secret.
     const foreign = leftover(tmp, 'other-tool-bundle-old', 10 * DAY);
-    const notSecret = leftover(tmp, 'vibecarbon-shell-old', 10 * DAY);
+    const notSecret = leftover(tmp, 'carbon8-shell-old', 10 * DAY);
     // A symlink with our prefix, old, pointing at a dir outside: never followed.
     const outside = createTempDir('vc-stale-sweep-target-');
     writeFileSync(join(outside, 'keep'), 'x');
@@ -82,7 +82,7 @@ describe('the stale secret temp dir sweep', () => {
       expect(existsSync(kept), kept).toBe(true);
     }
     expect(lines).toEqual([
-      `removed 1 old vibecarbon temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets`,
+      `removed 1 old carbon8 temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets`,
     ]);
   });
 
@@ -105,7 +105,7 @@ describe('the stale secret temp dir sweep', () => {
     expect(removed).toBe(STALE_SECRET_PREFIXES.length);
     for (const p of paths) expect(existsSync(p), p).toBe(false);
     expect(lines).toEqual([
-      `removed ${paths.length} old vibecarbon temp dirs from ${tmp}: earlier runs left them, and they can hold deploy secrets`,
+      `removed ${paths.length} old carbon8 temp dirs from ${tmp}: earlier runs left them, and they can hold deploy secrets`,
     ]);
   });
 
@@ -123,7 +123,7 @@ describe('the stale secret temp dir sweep', () => {
       expect(removed).toBe(1);
       expect(existsSync(other)).toBe(false);
       expect(lines).toEqual([
-        `removed 1 old vibecarbon temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets`,
+        `removed 1 old carbon8 temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets`,
       ]);
     } finally {
       chmodSync(join(stuck, 'locked'), 0o700);
@@ -153,11 +153,11 @@ describe('the sweep line', () => {
   it.each([
     [
       1,
-      'removed 1 old vibecarbon temp dir from /tmp: an earlier run left it, and it can hold deploy secrets',
+      'removed 1 old carbon8 temp dir from /tmp: an earlier run left it, and it can hold deploy secrets',
     ],
     [
       3,
-      'removed 3 old vibecarbon temp dirs from /tmp: earlier runs left them, and they can hold deploy secrets',
+      'removed 3 old carbon8 temp dirs from /tmp: earlier runs left them, and they can hold deploy secrets',
     ],
   ])('%i', (dirs, line) => {
     expect(staleSweepLine({ dir, dirs })).toBe(line);
@@ -197,7 +197,7 @@ describe('the background sweep holds its line for a quiet point', () => {
     const printed: string[] = [];
     await sweeper.flush((line: string) => printed.push(line));
     expect(printed).toEqual([
-      `removed 1 old vibecarbon temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets`,
+      `removed 1 old carbon8 temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets`,
     ]);
     // Flushed: the exit hook is gone, and a second flush prints nothing.
     expect(proc.listeners.has('exit')).toBe(false);
@@ -215,7 +215,7 @@ describe('the background sweep holds its line for a quiet point', () => {
     await vi.waitFor(() => expect(proc.listeners.has('exit')).toBe(true));
     (proc.listeners.get('exit') as () => void)();
     expect(write).toHaveBeenCalledExactlyOnceWith(
-      `\nremoved 1 old vibecarbon temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets\n`,
+      `\nremoved 1 old carbon8 temp dir from ${tmp}: an earlier run left it, and it can hold deploy secrets\n`,
     );
     const printed: string[] = [];
     await sweeper.flush((line: string) => printed.push(line));

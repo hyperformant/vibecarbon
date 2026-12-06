@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { readRepoFile } from '../../_shared/source-files.js';
 
 // Guards the build args the CI image builder passes. They source from
-// repo-level Actions variables seeded by `vibecarbon deploy` and `configure
+// repo-level Actions variables seeded by `carbon8 deploy` and `configure
 // cicd` (seedBuildVars). One image runs in every environment, so every arg is
 // a project-wide value the Dockerfile declares; what differs per environment
 // (the public origin, analytics) the app fills in at request time.
-describe('vibecarbon-build.yml build args', () => {
-  const wf = readRepoFile('carbon/.github/workflows/vibecarbon-build.yml');
+describe('carbon8-build.yml build args', () => {
+  const wf = readRepoFile('carbon/.github/workflows/carbon8-build.yml');
   const block = wf.slice(wf.indexOf('build-args: |'));
   const args = [
     ...block.matchAll(/^ {12}(VITE_[A-Z0-9_]+)=\$\{\{ vars\.(VITE_[A-Z0-9_]+) \}\}$/gm),

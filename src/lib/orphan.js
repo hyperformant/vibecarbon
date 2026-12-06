@@ -1,5 +1,5 @@
 /**
- * Orphan dev-session reclaim helpers for `vibecarbon up`.
+ * Orphan dev-session reclaim helpers for `carbon8 up`.
  *
  * When a project port is in use, the most common cause is an orphaned dev
  * session belonging to the SAME project — a previous `node scripts/dev.js`

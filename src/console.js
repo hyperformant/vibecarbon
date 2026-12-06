@@ -1,5 +1,5 @@
 /**
- * `vibecarbon console <node>`: last-resort debug when SSH is broken. The
+ * `carbon8 console <node>`: last-resort debug when SSH is broken. The
  * node argument is a substring of the server name (`master`, `db`,
  * `worker-1`). Prints the server's Hetzner Cloud Console link (behind the
  * operator's own login) and names `hcloud server request-console <id>` for
@@ -55,7 +55,7 @@ export const SPEC = {
   ],
   examples: [
     {
-      command: 'vibecarbon console master',
+      command: 'carbon8 console master',
       description: 'prints the console link for the master node (kernel-boot debug)',
     },
   ],
@@ -153,7 +153,7 @@ export async function run(args) {
   console.log(
     c.dim(
       `need a raw noVNC session instead? run \`hcloud server request-console ${server.id}\` ` +
-        "yourself, with your token in HCLOUD_TOKEN. vibecarbon doesn't fetch the console " +
+        "yourself, with your token in HCLOUD_TOKEN. carbon8 doesn't fetch the console " +
         'password, so it never lands in its output or your logs.',
     ),
   );

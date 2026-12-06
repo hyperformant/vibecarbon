@@ -189,7 +189,7 @@ describe('a Scaleway k8s destroy whose PersistentVolume capture failed', () => {
           },
           spinner,
           tracker: { spinner: () => spinner },
-          cwd: '/tmp/vibecarbon-scaleway-orphan-volume-nowhere',
+          cwd: '/tmp/carbon8-scaleway-orphan-volume-nowhere',
         },
         {},
       );

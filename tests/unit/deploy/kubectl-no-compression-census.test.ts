@@ -1,8 +1,8 @@
 /**
- * Census: every kubeconfig vibecarbon writes carries `disable-compression:
+ * Census: every kubeconfig carbon8 writes carries `disable-compression:
  * true` (src/lib/kubeconfig.js says why), and only the deploy writes one. One
  * mechanism, the field, never a `--disable-compression` flag: the field
- * reaches every client (kubectl, helm, `vibecarbon shell`), a flag only the
+ * reaches every client (kubectl, helm, `carbon8 shell`), a flag only the
  * call sites that remember it, and helm has none.
  *   (a) credentials leave the master only via fetchKubeconfig, which installs
  *       them through installOperatorKubeconfig (temp file, field, rename);
@@ -206,7 +206,7 @@ describe('kubectl/helm read a kubeconfig with compression off', () => {
     const mod = SRC.find((s) => s.file === MODULE)?.text ?? '';
     // The readers' resolver is a path, nothing more (arm e).
     expect(mod).toMatch(
-      /export function localKubeconfigPath\(projectDir, stack\) \{\n {2}return join\(projectDir, '\.vibecarbon', `kubeconfig-\$\{stack\}`\);\n\}/,
+      /export function localKubeconfigPath\(projectDir, stack\) \{\n {2}return join\(projectDir, '\.carbon8', `kubeconfig-\$\{stack\}`\);\n\}/,
     );
   });
 
@@ -276,7 +276,7 @@ describe('the census detectors bite', () => {
 
   it('(b) flags a hand-built kubeconfig path, a raw stored path and an ambient KUBECONFIG', () => {
     const src = [
-      tpl("const kc = join(cwd, '.vibecarbon', `kubeconfig-#{env}`);"),
+      tpl("const kc = join(cwd, '.carbon8', `kubeconfig-#{env}`);"),
       "const kc2 = 'kubeconfig-' + env;",
       tpl('// join(cwd, `kubeconfig-#{env}`) in a comment is fine'),
     ].join('\n');
@@ -301,7 +301,7 @@ describe('the census detectors bite', () => {
       expect(spawnsKubeClient(line), line).toBe(true);
     }
     expect(spawnsKubeClient('// kubectl apply in a comment')).toBe(false);
-    expect(spawnsKubeClient('const hint = `kubectl -n vibecarbon get pods`;')).toBe(false);
+    expect(spawnsKubeClient('const hint = `kubectl -n carbon8 get pods`;')).toBe(false);
   });
 
   it('(e) flags a reader that calls a writer or writes a kubeconfig itself', () => {

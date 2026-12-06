@@ -161,7 +161,7 @@ export async function runCloudFirewallChecks(
 }
 
 // ---------------------------------------------------------------------------
-// .vibecarbon.json server resolution
+// .carbon8.json server resolution
 // ---------------------------------------------------------------------------
 
 interface RawServerEntry {
@@ -189,7 +189,7 @@ interface RawProjectConfig {
 }
 
 /**
- * Resolve the servers to check from `.vibecarbon.json`, mapping each
+ * Resolve the servers to check from `.carbon8.json`, mapping each
  * persisted entry to its real provider-side name (see RawServerEntry's doc
  * on providerServerName vs name). Fails soft (empty array) on any read/parse
  * error or a missing env — `runCloudFirewallChecks` turns that into a loud

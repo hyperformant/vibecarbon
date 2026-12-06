@@ -25,12 +25,12 @@ import { pmScrubbedEnv } from '../../_shared/pm-env.js';
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
-describe('create-vibecarbon E2E', () => {
+describe('create-carbon8 E2E', () => {
   let tempDir: string;
   const projectName = 'test-e2e-project';
 
   beforeAll(() => {
-    tempDir = createTempDir('vibecarbon-e2e-');
+    tempDir = createTempDir('carbon8-e2e-');
   });
 
   afterAll(() => {
@@ -38,7 +38,7 @@ describe('create-vibecarbon E2E', () => {
   });
 
   function expectAllowlistCoversTrackedFiles(dir: string) {
-    // `vibecarbon configure` makes the first commit from the allowlist when
+    // `carbon8 configure` makes the first commit from the allowlist when
     // a project has none (create ran without git), then pushes it to a new
     // GitHub repository. A shipped file the allowlist does not name is left
     // out of that push: without tests/ or vitest.config.ts the project's
@@ -67,8 +67,8 @@ describe('create-vibecarbon E2E', () => {
       '.env.local.example': 'no .env name in the allowlist',
       // Whether its state passphrase fingerprint is committed decides whose
       // passphrase the project trusts (docs/security.md, "What
-      // .vibecarbon.json records"). Committing it stays the operator's act.
-      '.vibecarbon.json': "committing the passphrase fingerprint is the operator's decision",
+      // .carbon8.json records"). Committing it stays the operator's act.
+      '.carbon8.json': "committing the passphrase fingerprint is the operator's decision",
     };
 
     expect(tracked.filter((file) => !covered(file) && !(file in NOT_STAGED))).toEqual([]);
@@ -101,24 +101,24 @@ describe('create-vibecarbon E2E', () => {
           cwd: tempDir,
           encoding: 'utf-8',
           timeout: 60000,
-          env: { ...pmScrubbedEnv(), VIBECARBON_STATE_PASSPHRASE: other },
+          env: { ...pmScrubbedEnv(), CARBON8_STATE_PASSPHRASE: other },
         },
       );
       // Says which variable, why, and never the value.
-      expect(out).toContain('VIBECARBON_STATE_PASSPHRASE');
+      expect(out).toContain('CARBON8_STATE_PASSPHRASE');
       expect(out).toContain('wins over .env.local');
       expect(out).not.toContain(other);
       const dir = join(tempDir, 'shell-pass');
       const value = parseDotenv(
         readFileSync(join(dir, '.env.local'), 'utf-8'),
-      ).VIBECARBON_STATE_PASSPHRASE;
+      ).CARBON8_STATE_PASSPHRASE;
       expect(value).toBeDefined();
       expect(value).not.toBe(other);
-      expect(
-        JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8')).stateEncryption,
-      ).toEqual({
-        fingerprint: statePassphraseFingerprint(value as string),
-      });
+      expect(JSON.parse(readFileSync(join(dir, '.carbon8.json'), 'utf-8')).stateEncryption).toEqual(
+        {
+          fingerprint: statePassphraseFingerprint(value as string),
+        },
+      );
     }, 60000);
   });
 
@@ -126,7 +126,7 @@ describe('create-vibecarbon E2E', () => {
     const projectDir = () => join(tempDir, projectName);
 
     beforeAll(() => {
-      // Run create-vibecarbon with -y flag (non-interactive)
+      // Run create-carbon8 with -y flag (non-interactive)
       execSync(
         `node ${join(REPO_ROOT, 'src/cli.js')} create ${projectName} -y -admin-email test@e2e.local -admin-password testpass123 -skip-lockfile`,
         {
@@ -225,11 +225,11 @@ describe('create-vibecarbon E2E', () => {
     it('makes the state passphrase in .env.local only and records its fingerprint', () => {
       const local = parseDotenv(readFileSync(join(projectDir(), '.env.local'), 'utf-8'));
       const shipped = parseDotenv(readFileSync(join(projectDir(), '.env'), 'utf-8'));
-      const value = local.VIBECARBON_STATE_PASSPHRASE;
+      const value = local.CARBON8_STATE_PASSPHRASE;
       expect(value?.length).toBeGreaterThanOrEqual(43);
       // SECURITY: .env is the file a deploy ships to servers.
-      expect(shipped.VIBECARBON_STATE_PASSPHRASE).toBeUndefined();
-      const config = readFileSync(join(projectDir(), '.vibecarbon.json'), 'utf-8');
+      expect(shipped.CARBON8_STATE_PASSPHRASE).toBeUndefined();
+      const config = readFileSync(join(projectDir(), '.carbon8.json'), 'utf-8');
       expect(JSON.parse(config).stateEncryption.fingerprint).toBe(
         statePassphraseFingerprint(value as string),
       );
@@ -240,8 +240,8 @@ describe('create-vibecarbon E2E', () => {
     it('writes config only: the keys create owns, and no state file', () => {
       // The committed file holds what is the same on every machine. State (an
       // environment, an operator address) first appears at a deploy, in
-      // .vibecarbon/state.json, so the first commit never carries any.
-      const config = JSON.parse(readFileSync(join(projectDir(), '.vibecarbon.json'), 'utf-8'));
+      // .carbon8/state.json, so the first commit never carries any.
+      const config = JSON.parse(readFileSync(join(projectDir(), '.carbon8.json'), 'utf-8'));
       expect(Object.keys(config).sort()).toEqual(
         [
           'projectName',
@@ -254,7 +254,7 @@ describe('create-vibecarbon E2E', () => {
           'stateEncryption',
         ].sort(),
       );
-      expect(existsSync(join(projectDir(), '.vibecarbon', 'state.json'))).toBe(false);
+      expect(existsSync(join(projectDir(), '.carbon8', 'state.json'))).toBe(false);
     });
 
     it('generates .env.local with secrets', () => {
@@ -291,7 +291,7 @@ describe('create-vibecarbon E2E', () => {
     it('k8s/base/db/statefulset.yaml carries no credentials, only deploy-time placeholders', () => {
       // A password substituted at create time would be a high-entropy secret
       // in a checked-in file, tripping the preflight secret-scan during
-      // `vibecarbon deploy`. The db reads its password from vibecarbon-secrets,
+      // `carbon8 deploy`. The db reads its password from carbon8-secrets,
       // and the deploy-time placeholders renderK8sBase resolves
       // (src/lib/deploy/k8s/k3s.js) stay unsubstituted.
       const sts = readFileSync(join(projectDir(), 'k8s/base/db/statefulset.yaml'), 'utf-8');
@@ -400,7 +400,7 @@ describe('create-vibecarbon E2E', () => {
       expect(config).toContain("out: './db/migrations'");
       expect(existsSync(join(projectDir(), 'db/migrations'))).toBe(true);
       // Recorded for upgrade, so a later template change reaches the project.
-      const manifest = JSON.parse(readFileSync(join(projectDir(), '.vibecarbon.json'), 'utf-8'));
+      const manifest = JSON.parse(readFileSync(join(projectDir(), '.carbon8.json'), 'utf-8'));
       expect(Object.keys(manifest.fileChecksums ?? {})).toContain('drizzle.config.ts');
     });
 
@@ -490,7 +490,7 @@ describe('create-vibecarbon E2E', () => {
     it('ships the Claude Code agent team the hooks and AGENTS.md promise', () => {
       // The definitions used to be read from the CLI repo's own
       // .claude/agents/, which package.json `files` does not publish — so an
-      // installed vibecarbon produced a project with gate hooks and an
+      // installed carbon8 produced a project with gate hooks and an
       // "Agent Orchestration" doc section for a team that was not on disk.
       // They now come from carbon/.claude/agents/, which ships.
       const agents = [
@@ -606,7 +606,7 @@ describe('create-vibecarbon E2E', () => {
       expect(statSync(hookPath).mode & 0o111).not.toBe(0);
     });
 
-    it('creates exactly one initial commit titled "Initial commit from vibecarbon"', () => {
+    it('creates exactly one initial commit titled "Initial commit from carbon8"', () => {
       const count = execSync('git rev-list --count HEAD', {
         cwd: projectDir(),
         encoding: 'utf-8',
@@ -619,7 +619,7 @@ describe('create-vibecarbon E2E', () => {
         encoding: 'utf-8',
         env: gitScrubbedEnv(),
       }).trim();
-      expect(subject).toBe('Initial commit from vibecarbon');
+      expect(subject).toBe('Initial commit from carbon8');
     });
 
     it('leaves a clean working tree after the initial commit', () => {
@@ -654,8 +654,8 @@ describe('create-vibecarbon E2E', () => {
       expectAllowlistCoversTrackedFiles(projectDir());
     });
 
-    it('gitignores `vibecarbon upgrade` backup/new files at root and nested paths', () => {
-      // `vibecarbon upgrade` writes two kinds of review artifacts alongside a
+    it('gitignores `carbon8 upgrade` backup/new files at root and nested paths', () => {
+      // `carbon8 upgrade` writes two kinds of review artifacts alongside a
       // replaced file (src/upgrade.js): `<file>.upgrade-backup` (the user's
       // pre-upgrade copy) and `<file>.upgrade-new` (the incoming template
       // content, left for manual review). A real upgraded project produced
@@ -698,15 +698,11 @@ describe('create-vibecarbon E2E', () => {
     });
 
     it("gitignores the project-config write's lock and temp files", () => {
-      // updateProjectConfig (src/lib/config.js) holds .vibecarbon.json.lock
+      // updateProjectConfig (src/lib/config.js) holds .carbon8.json.lock
       // (and .lock.break while removing a dead holder's lock) and renames
-      // .vibecarbon.json.tmp over the config. A killed command can leave one;
+      // .carbon8.json.tmp over the config. A killed command can leave one;
       // `git add -A` must never commit it.
-      const relPaths = [
-        '.vibecarbon.json.lock',
-        '.vibecarbon.json.lock.break',
-        '.vibecarbon.json.tmp',
-      ];
+      const relPaths = ['.carbon8.json.lock', '.carbon8.json.lock.break', '.carbon8.json.tmp'];
       for (const relPath of relPaths) writeFileSync(join(projectDir(), relPath), '1\n');
       try {
         for (const relPath of relPaths) {
@@ -718,7 +714,7 @@ describe('create-vibecarbon E2E', () => {
           expect(result.status, `expected ${relPath} to be gitignored`).toBe(0);
         }
         // The config itself stays tracked.
-        const config = spawnSync('git', ['check-ignore', '.vibecarbon.json'], {
+        const config = spawnSync('git', ['check-ignore', '.carbon8.json'], {
           cwd: projectDir(),
           encoding: 'utf-8',
           env: gitScrubbedEnv(),
@@ -765,7 +761,7 @@ describe('create-vibecarbon E2E', () => {
       }
     }, 60000);
 
-    it('still produces the initial commit, authored by the vibecarbon fallback', () => {
+    it('still produces the initial commit, authored by the carbon8 fallback', () => {
       const noIdEnv = {
         ...gitScrubbedEnv(),
         GIT_CONFIG_GLOBAL: '/dev/null',
@@ -785,7 +781,7 @@ describe('create-vibecarbon E2E', () => {
         encoding: 'utf-8',
         env: noIdEnv,
       }).trim();
-      expect(author).toBe('vibecarbon <vibecarbon@users.noreply.github.com>');
+      expect(author).toBe('carbon8 <carbon8@users.noreply.github.com>');
     });
   });
 

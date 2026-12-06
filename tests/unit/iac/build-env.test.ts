@@ -28,7 +28,7 @@ const TOKEN_ENV_VARS = [
   'AWS_SECRET_ACCESS_KEY',
   'PULUMI_CONFIG_PASSPHRASE',
   'PULUMI_CONFIG_PASSPHRASE_FILE',
-  'VIBECARBON_STATE_PASSPHRASE',
+  'CARBON8_STATE_PASSPHRASE',
   'PULUMI_SKIP_UPDATE_CHECK',
   'PULUMI_BACKEND_URL',
 ];
@@ -93,7 +93,7 @@ describe('buildEnv', () => {
     });
 
     it('sets PULUMI_CONFIG_PASSPHRASE to the project passphrase', () => {
-      vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+      vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
       const env = buildEnv({ provider, providerToken: 'secret-token' });
       expect(env.PULUMI_CONFIG_PASSPHRASE).toBe(PASSPHRASE);
     });
@@ -110,7 +110,7 @@ describe('buildEnv', () => {
       const none = buildEnv({ provider });
       expect(none.PULUMI_CONFIG_PASSPHRASE).toBeUndefined();
       expect(none.PULUMI_CONFIG_PASSPHRASE_FILE).toBeUndefined();
-      vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+      vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
       const own = buildEnv({ provider });
       expect(own.PULUMI_CONFIG_PASSPHRASE).toBe(PASSPHRASE);
       expect(own.PULUMI_CONFIG_PASSPHRASE_FILE).toBeUndefined();
@@ -132,13 +132,13 @@ describe('buildEnv', () => {
           ),
         );
       expect(probe(buildEnv({ provider }))).toEqual([null, null]);
-      vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+      vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
       expect(probe(buildEnv({ provider }))).toEqual([PASSPHRASE, null]);
       expect(probe(buildEnv({ provider, decrypts: false }))).toEqual([PASSPHRASE, null]);
     });
 
     it('refuses a malformed project passphrase, unless the caller decrypts nothing', () => {
-      vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', 'short');
+      vi.stubEnv('CARBON8_STATE_PASSPHRASE', 'short');
       expect(() => buildEnv({ provider })).toThrow(/too weak/);
       const env = buildEnv({ provider, decrypts: false });
       expect(env.PULUMI_CONFIG_PASSPHRASE).toBeUndefined();

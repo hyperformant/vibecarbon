@@ -1,5 +1,5 @@
 /**
- * Task 12 (pilot-light standby spec): replication lag in `vibecarbon status`.
+ * Task 12 (pilot-light standby spec): replication lag in `carbon8 status`.
  * Two read-only views feed one line: buildPrimaryLagQuery() (the primary's
  * pg_stat_replication state and replay_lag) and buildStandbyReplayQuery()
  * (the standby's pg_is_in_recovery and replay age, which matters when a
@@ -180,7 +180,7 @@ describe('checkReplication — standby-side threading (k8s-HA)', () => {
     const result = await checkReplication('prod', k8sHaEnvConfig(), 'myproj', deps);
     expect(result).toMatchObject({
       streaming: false,
-      state: 'no app=vibecarbon-db pod in namespace vibecarbon',
+      state: 'no app=carbon8-db pod in namespace carbon8',
     });
     expect(result).not.toHaveProperty('error');
     expect(deps.sshKubectl).not.toHaveBeenCalled();

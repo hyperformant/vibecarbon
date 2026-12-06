@@ -1,6 +1,6 @@
 /**
  * Cluster-scoped failure diagnostics for the e2e bundle. The per-scenario
- * bundle covers the `vibecarbon` namespace; a failing cluster-scoped step also
+ * bundle covers the `carbon8` namespace; a failing cluster-scoped step also
  * gets cluster-wide pods and events plus describe and logs (current and
  * --previous) for every not-ready pod in `kube-system` and the app namespace,
  * since a cluster-autoscaler rollout timeout once left a bundle with nothing
@@ -14,7 +14,7 @@
 import type { StepName } from '../scenarios/types.js';
 
 /** Namespaces the cluster-scoped bundle walks, in order. */
-export const CLUSTER_DIAG_NAMESPACES = ['kube-system', 'vibecarbon'] as const;
+export const CLUSTER_DIAG_NAMESPACES = ['kube-system', 'carbon8'] as const;
 
 /** Max not-ready pods per namespace we describe / dump logs for. */
 export const CLUSTER_DIAG_MAX_PODS = 6;
@@ -150,7 +150,7 @@ export function buildClusterScopedDiagnostics(
       // they are what rotated the 31961619204 error window out of a raw
       // 50-line tail. grep -v exits 1 on all-filtered — the trailing || true
       // keeps that from reading as a collector failure.
-      `timeout ${PER_POD_TIMEOUT_S} kubectl --kubeconfig ${kubeconfig} -n vibecarbon logs ` +
+      `timeout ${PER_POD_TIMEOUT_S} kubectl --kubeconfig ${kubeconfig} -n carbon8 logs ` +
         `-l app=local-registry --all-containers --prefix --tail=${CLUSTER_DIAG_REGISTRY_FETCH_TAIL} 2>&1 | ` +
         `grep -v kube-probe | tail -${CLUSTER_DIAG_REGISTRY_KEEP_TAIL} || true`,
     ],
@@ -195,7 +195,7 @@ export function buildClusterScopedDiagnostics(
   // listing, so a namespace added later is covered without an edit here.
   const otherBad =
     `kubectl --kubeconfig ${kubeconfig} get pods -A --no-headers 2>&1 | ` +
-    `awk '$1!="kube-system" && $1!="vibecarbon" {split($3,r,"/"); if ($4!="Completed" && ($4!="Running" || r[1]+0 < r[2]+0)) print $1"/"$2}' | ` +
+    `awk '$1!="kube-system" && $1!="carbon8" {split($3,r,"/"); if ($4!="Completed" && ($4!="Running" || r[1]+0 < r[2]+0)) print $1"/"$2}' | ` +
     `head -${CLUSTER_DIAG_MAX_PODS}`;
   const perPod = (verb: string) =>
     `set -o pipefail; bad=$(${otherBad}); if [ -z "$bad" ]; then echo '(all pods Ready)'; else ` +
@@ -279,35 +279,35 @@ export function buildTlsReissueDiagnostics(kubeconfig: string, label: string): D
       30_000,
     ),
     section(
-      'certificate timeline (Certificate + CertificateRequests, vibecarbon ns)',
-      `${k} -n vibecarbon get certificate vibecarbon-tls -o jsonpath=` +
+      'certificate timeline (Certificate + CertificateRequests, carbon8 ns)',
+      `${k} -n carbon8 get certificate carbon8-tls -o jsonpath=` +
         `'created={.metadata.creationTimestamp} revision={.status.revision} ` +
         `notBefore={.status.notBefore}{"\\n"}{range .status.conditions[*]}` +
         `{.type}={.status} {.reason} {.lastTransitionTime}: {.message}{"\\n"}{end}' 2>&1 || true; ` +
-        `${k} -n vibecarbon get certificaterequests -o ${crTimeline} 2>&1 || true`,
+        `${k} -n carbon8 get certificaterequests -o ${crTimeline} 2>&1 || true`,
       45_000,
     ),
     section(
-      'events of Certificate/vibecarbon-tls and its CertificateRequests',
-      `echo "=== vibecarbon-tls ==="; ` +
-        `${k} -n vibecarbon get events --field-selector involvedObject.name=vibecarbon-tls ` +
+      'events of Certificate/carbon8-tls and its CertificateRequests',
+      `echo "=== carbon8-tls ==="; ` +
+        `${k} -n carbon8 get events --field-selector involvedObject.name=carbon8-tls ` +
         `--sort-by=.lastTimestamp 2>&1 || true; ` +
-        `for r in $(${k} -n vibecarbon get certificaterequests ` +
+        `for r in $(${k} -n carbon8 get certificaterequests ` +
         `-o jsonpath='{range .items[*]}{.metadata.name}{"\\n"}{end}' 2>/dev/null | ` +
-        `grep -E "^vibecarbon-tls-[0-9]+$" | head -${TLS_MAX_REQUESTS}); do ` +
+        `grep -E "^carbon8-tls-[0-9]+$" | head -${TLS_MAX_REQUESTS}); do ` +
         `echo "=== $r ==="; ` +
-        `${k} -n vibecarbon get events --field-selector "involvedObject.name=$r" ` +
+        `${k} -n carbon8 get events --field-selector "involvedObject.name=$r" ` +
         `--sort-by=.lastTimestamp 2>&1 || true; done`,
       60_000,
     ),
     section(
-      'Secret/vibecarbon-tls metadata and serial (no key material)',
-      `${k} -n vibecarbon get secret vibecarbon-tls -o jsonpath=` +
+      'Secret/carbon8-tls metadata and serial (no key material)',
+      `${k} -n carbon8 get secret carbon8-tls -o jsonpath=` +
         `'created={.metadata.creationTimestamp} resourceVersion={.metadata.resourceVersion}{"\\n"}` +
         `annotations={.metadata.annotations}{"\\n"}labels={.metadata.labels}{"\\n"}` +
         `{range .metadata.managedFields[*]}manager={.manager} op={.operation} time={.time}{"\\n"}{end}' ` +
         `2>&1 || true; ` +
-        `crt=$(${k} -n vibecarbon get secret vibecarbon-tls -o jsonpath='{.data.tls\\.crt}' 2>/dev/null); ` +
+        `crt=$(${k} -n carbon8 get secret carbon8-tls -o jsonpath='{.data.tls\\.crt}' 2>/dev/null); ` +
         `if [ -z "$crt" ]; then echo '(no tls.crt)'; else ` +
         `printf '%s' "$crt" | base64 -d 2>/dev/null | ` +
         `openssl x509 -noout -serial -dates -subject 2>&1 || echo '(tls.crt unparsable)'; fi`,

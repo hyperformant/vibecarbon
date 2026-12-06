@@ -1,9 +1,9 @@
 /**
- * `.vibecarbon.json` as the project's git checkout last committed it, for
+ * `.carbon8.json` as the project's git checkout last committed it, for
  * the one question only git can answer across processes: did this clone
  * make what its working copy records, or did it come with the commit?
  *
- * One `git show HEAD:./.vibecarbon.json` (CONFIG_FILE), with fixed arguments
+ * One `git show HEAD:./.carbon8.json` (CONFIG_FILE), with fixed arguments
  * only (nothing from the user reaches argv; the project dir is the child's
  * cwd) and git's repo context scrubbed (gitSafeEnv: an inherited GIT_DIR
  * would answer for another repo). LC_ALL=C keeps git's messages in English,
@@ -57,7 +57,7 @@ export function readProjectConfigAtHead(projectDir) {
       LC_ALL: 'C',
       LANGUAGE: undefined,
       // git needs none of the operator's secrets.
-      VIBECARBON_STATE_PASSPHRASE: undefined,
+      CARBON8_STATE_PASSPHRASE: undefined,
     }),
   });
   if (result.error) {

@@ -57,9 +57,9 @@ describe('k8s app and infra Secrets', () => {
     );
   });
 
-  it('the app Secret names the environment only as VIBECARBON_ENV, never VC_ENV', () => {
+  it('the app Secret names the environment only as CARBON8_ENV, never VC_ENV', () => {
     // A k8s-ha stack name (prod-primary) loses its role suffix: the restart
-    // notice prints it as `vibecarbon update <env>`.
+    // notice prints it as `carbon8 update <env>`.
     const app = buildAppSecretData({
       envLocal: {},
       s3Config: {
@@ -71,7 +71,7 @@ describe('k8s app and infra Secrets', () => {
       },
       environment: 'prod-primary',
     });
-    expect(app.VIBECARBON_ENV).toBe('prod');
+    expect(app.CARBON8_ENV).toBe('prod');
     expect(app).not.toHaveProperty('VC_ENV');
     expect(stripComments(readRepoFile('src/lib/deploy/k8s/k3s.js'))).not.toMatch(/VC_ENV\s*=/);
   });

@@ -1,6 +1,6 @@
-# Vibecarbon Technical Documentation
+# Carbon8 Technical Documentation
 
-Complete technical reference for developing with Vibecarbon.
+Complete technical reference for developing with Carbon8.
 
 ---
 
@@ -24,8 +24,8 @@ Complete technical reference for developing with Vibecarbon.
 | Layer | Technologies | Description |
 |-------|--------------|-------------|
 | **HA/Failover** | Postgres streaming replication | Manual failover, two regions. k8s-ha: pilot-light standby (2-node idle floor, cold app tier, IaC worker provisioning at failover, convergent role reconciliation via deploy). compose-ha: always-warm two-VPS standby, its own failover path |
-| **Observability** | Prometheus + Grafana + Loki | Metrics, dashboards, and log aggregation (`vibecarbon add observability`) |
-| **Cache** | Redis | Shared rate-limit counters across app replicas, plus a cache or queue you build on it (`vibecarbon add redis`) |
+| **Observability** | Prometheus + Grafana + Loki | Metrics, dashboards, and log aggregation (`carbon8 add observability`) |
+| **Cache** | Redis | Shared rate-limit counters across app replicas, plus a cache or queue you build on it (`carbon8 add redis`) |
 
 ---
 
@@ -74,15 +74,15 @@ my-app/
 
 ### Host reporter
 
-Every server runs a small reporter that says whether it needs a restart to finish its security updates. It is what `vibecarbon status`, the Super Admin notice and the daily email read. Nothing restarts because of it; `vibecarbon update` does the restarting.
+Every server runs a small reporter that says whether it needs a restart to finish its security updates. It is what `carbon8 status`, the Super Admin notice and the daily email read. Nothing restarts because of it; `carbon8 update` does the restarting.
 
-- **Source:** one POSIX `sh` snippet, `carbon/cloud-init/k3s/_host-reporter.sh`. It installs `/usr/local/lib/vibecarbon/host-reporter.sh` and two systemd units: `vibecarbon-host-reporter.path`, which fires when `/var/run/reboot-required` or `/var/run/reboot-required.pkgs` changes, and `vibecarbon-host-reporter.service`, a oneshot that also runs at boot and retries on failure. The installer only runs as root, and installing it again is harmless. The CLI loads the snippet through `src/lib/host-reporter.js`.
+- **Source:** one POSIX `sh` snippet, `carbon/cloud-init/k3s/_host-reporter.sh`. It installs `/usr/local/lib/carbon8/host-reporter.sh` and two systemd units: `carbon8-host-reporter.path`, which fires when `/var/run/reboot-required` or `/var/run/reboot-required.pkgs` changes, and `carbon8-host-reporter.service`, a oneshot that also runs at boot and retries on failure. The installer only runs as root, and installing it again is harmless. The CLI loads the snippet through `src/lib/host-reporter.js`.
 - **State:** one JSON line, `{"v":1,"host":...,"rebootRequired":...,"since":...,"packages":[...]}`, with at most 20 packages. `src/lib/host-state.js` (CLI) and `carbon/src/server/lib/host-maintenance.ts` (app) parse it with the same strict rules and must stay in step.
-- **Where it goes:** on k8s, the node's own annotation `vibecarbon.dev/host-state`, written with the kubelet's credential, which can annotate only its own Node. On compose, `/run/vibecarbon-host/state.json`, replaced atomically, in a directory the app container mounts read-only at `/host-status` (`carbon/docker-compose.prod.yml`). The app reads k8s nodes through the read-only `nodes` ClusterRole in `carbon/k8s/base/app/rbac.yaml`.
+- **Where it goes:** on k8s, the node's own annotation `carbon8.dev/host-state`, written with the kubelet's credential, which can annotate only its own Node. On compose, `/run/carbon8-host/state.json`, replaced atomically, in a directory the app container mounts read-only at `/host-status` (`carbon/docker-compose.prod.yml`). The app reads k8s nodes through the read-only `nodes` ClusterRole in `carbon/k8s/base/app/rbac.yaml`.
 - **How it reaches a server:**
   - k8s: `prePullImages` (`src/lib/deploy/k8s/k3s.js`) installs it over the SSH session that already reaches the master, the database node and the workers on every deploy. The three worker cloud-init scripts (`worker-init.sh`, `do-worker-init.sh`, `linode-worker-init.sh`) carry it too, because that is the only path for nodes the autoscaler creates.
   - compose and compose-ha: `setupComposeBackupCron` (`src/lib/deploy/compose/index.js`) installs it on every compose deploy and scale.
-  - Any server: `vibecarbon update` installs it on each server it reaches.
+  - Any server: `carbon8 update` installs it on each server it reaches.
 - **Why the master's cloud-init does not carry it:** Hetzner rejects user data over 32 KiB, and a unit test (`tests/unit/deploy/private-net-guard.test.ts`) trips every Hetzner render at 28 KiB so nobody hits that cap in the middle of a deploy. The master's user data is already close to that 28 KiB tripwire, so the master leaves the reporter out, and `tests/unit/deploy/host-reporter-census.test.ts` asserts the master carries none. The SSH sessions above reach the master anyway.
 - **Existing clusters** show "not reporting yet" until the next `deploy` or `update` installs the reporter.
 
@@ -314,7 +314,7 @@ When modifying template files in `carbon/`, these placeholders are replaced at g
 | `{{DB_PASSWORD}}` | PostgreSQL password (never substituted into a checked-in file) |
 | `{{REPL_PASSWORD}}` | Replication password for the HA modes (never substituted into a checked-in file) |
 
-Secret placeholders go to `.env` (and to `.env.local` for local dev) and are patched in at deploy time. Deploy-time placeholders (`{{DOMAIN}}`, `{{DB_IMAGE}}`, `{{WALG_S3_PREFIX_BASE}}`, ...) stay in the scaffold until `vibecarbon deploy` fills them.
+Secret placeholders go to `.env` (and to `.env.local` for local dev) and are patched in at deploy time. Deploy-time placeholders (`{{DOMAIN}}`, `{{DB_IMAGE}}`, `{{WALG_S3_PREFIX_BASE}}`, ...) stay in the scaffold until `carbon8 deploy` fills them.
 
 ---
 
@@ -361,11 +361,11 @@ The first admin user is created during project setup:
 
 ```bash
 # Interactive mode
-vibecarbon create
+carbon8 create
 # You'll be prompted for admin email and password
 
 # Non-interactive mode
-vibecarbon create my-app -y \
+carbon8 create my-app -y \
   -admin-email admin@example.com \
   -admin-password yourpassword123
 ```
@@ -374,7 +374,7 @@ Additional super admin users can be added via:
 1. Sign up through the app
 2. Update their role in the database:
    ```sql
-   -- over `vibecarbon shell`, or psql against the local dev db
+   -- over `carbon8 shell`, or psql against the local dev db
    UPDATE "user" SET role = 'super_admin' WHERE email = 'newadmin@example.com';
    ```
 
@@ -397,7 +397,7 @@ When accessing an admin dashboard without a valid session:
 ### Database Security
 - **Row Level Security** - Policies enforced at database level; user requests run as `app_user` with `app.user_id` set per transaction
 - **Role separation** - `app_user` (user requests, RLS enforced), `app_service` (the API server's connection role, bypasses RLS, used by `adminDb`, owns nothing), `postgres` (owner; migrations and pg_cron only)
-- **No public database port** - Postgres listens on the private network only; operators reach it through `vibecarbon shell` (SSH)
+- **No public database port** - Postgres listens on the private network only; operators reach it through `carbon8 shell` (SSH)
 
 ### Database Roles
 
@@ -420,24 +420,24 @@ When accessing an admin dashboard without a valid session:
 - **Automatic HTTPS** - Traefik handles TLS certificates
 - **Operator Access Lock** - SSH (port 22) and Kubernetes API (port 6443) firewall-locked to authenticated CIDRs
 
-### Operator Access & Firewall Management (`vibecarbon access`)
+### Operator Access & Firewall Management (`carbon8 access`)
 
-Interactive operations (`deploy`, `shell`, `diagnose`, `scale`, `failover`, `backup`, `restore`) automatically detect the operator's public IPv4 address and append it to `.vibecarbon/state.json` (`operatorCidrs`), patching the live cloud firewall via the provider API.
+Interactive operations (`deploy`, `shell`, `diagnose`, `scale`, `failover`, `backup`, `restore`) automatically detect the operator's public IPv4 address and append it to `.carbon8/state.json` (`operatorCidrs`), patching the live cloud firewall via the provider API.
 
 #### CIDR Allowlist Management
 
 ```bash
 # List current operator CIDRs
-vibecarbon access
+carbon8 access
 
 # Manually add an IP or CIDR range (e.g. office IP)
-vibecarbon access add 1.2.3.4/32
+carbon8 access add 1.2.3.4/32
 
 # Remove a CIDR range from the firewall
-vibecarbon access remove 1.2.3.4/32
+carbon8 access remove 1.2.3.4/32
 
 # Prune inactive CIDRs older than 90 days
-vibecarbon access prune
+carbon8 access prune
 ```
 
 #### CI / Ephemeral Runners (`ALLOWED_SSH_IPS`)
@@ -445,7 +445,7 @@ In non-interactive CI environments (`-y`), public IP auto-detection is suppresse
 
 ```bash
 export ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"
-vibecarbon deploy prod -y
+carbon8 deploy prod -y
 ```
 
 ### RSC Vulnerability
@@ -465,7 +465,7 @@ vibecarbon deploy prod -y
 | PostgreSQL | 5432 | localhost only (dev), private network (deployed) | Database |
 | Local S3 (Garage) | 8333 | localhost only (dev) | Upload bucket |
 
-`vibecarbon up` shifts every dev port by `DEV_PORT_OFFSET` when you run more than one project at once.
+`carbon8 up` shifts every dev port by `DEV_PORT_OFFSET` when you run more than one project at once.
 
 ---
 
@@ -492,7 +492,7 @@ The caps are the `deploy.resources.limits` in `docker-compose.prod.yml`. The dat
 
 *For current monthly costs, see [Hetzner Cloud pricing](https://www.hetzner.com/cloud/). Exact server types are picked per region at deploy time based on availability.*
 
-**x86-64 (amd64) only.** Vibecarbon builds and publishes every image for
+**x86-64 (amd64) only.** Carbon8 builds and publishes every image for
 `linux/amd64` and provisions only x86 server types. Hetzner's ARM line (`CAX*`)
 is not supported and is rejected by `deploy`, `scale`, and `failover`. See
 [deploy-hetzner.md](./deploy-hetzner.md#x86-64-only) for the rationale and the
@@ -534,7 +534,7 @@ All deployments include:
 
 Kubernetes deployments additionally include:
 - CPU-based pod autoscaling via Kubernetes HPA (2-10 replicas)
-- Worker scaling via `vibecarbon scale`
+- Worker scaling via `carbon8 scale`
 
 ### Deployment Guides
 
@@ -546,7 +546,7 @@ Kubernetes deployments additionally include:
 | Vultr | `compose`, `compose-ha`, `k8s`, `k8s-ha` | No written guide yet |
 | Scaleway | `compose`, `compose-ha`, `k8s`, `k8s-ha` | No written guide yet |
 
-You do not need a written guide to deploy on any of the five. `vibecarbon configure` (Providers) and `vibecarbon deploy` both walk you through creating the API token and the object storage keys for the provider you pick, and the `.env.local.example` in your project lists every credential and its format.
+You do not need a written guide to deploy on any of the five. `carbon8 configure` (Providers) and `carbon8 deploy` both walk you through creating the API token and the object storage keys for the provider you pick, and the `.env.local.example` in your project lists every credential and its format.
 
 ### Integration Guides
 
@@ -588,7 +588,7 @@ The standby cluster is deployed as a cost-optimized, non-serving replica designe
 - **Reseeded on every deploy:** The deploy's replication step reseeds the standby database from the primary with a staged `pg_basebackup`, swaps it in, and verifies it is streaming. It runs once, serially, after both clusters are up; there is no separate first-boot seed
 
 **Deploy as role reconciler:**
-Re-running `vibecarbon deploy` after any failover converges each cluster to its current role:
+Re-running `carbon8 deploy` after any failover converges each cluster to its current role:
 - The new primary keeps warm app tier and workers
 - The recovered ex-primary is converged back to pilot-light (app tier zeroed, workers removed via the IaC layer)
 
@@ -597,7 +597,7 @@ Re-running `vibecarbon deploy` after any failover converges each cluster to its 
 | Scenario | RPO | RTO | Notes |
 |---|---|---|---|
 | **Planned switchover** | **Zero**: quiesce-before-promote, enforced by a pre-promotion WAL catch-up gate and evidenced per run by the e2e continuity check | Outage-side ≈ **1m 2s** measured¹ + DNS propagation (≤ 60s record TTL); full operation **3m 25s** measured¹ | Provisioning happens before the outage window opens |
-| **Unplanned failover** | Replication lag at failure: seconds when healthy, visible live in `vibecarbon status` | Command-side ≈ **3m 25s** measured¹ (provisioning inside the outage) + failure-detection time + DNS propagation | Clean abort + convergent retry on provisioning failure |
+| **Unplanned failover** | Replication lag at failure: seconds when healthy, visible live in `carbon8 status` | Command-side ≈ **3m 25s** measured¹ (provisioning inside the outage) + failure-detection time + DNS propagation | Clean abort + convergent retry on provisioning failure |
 | **Idle** | - | - | Standby ≈ 2 small nodes; no warm app tier; no crash-loop fragility |
 
 ¹ Single datapoint from the first CI record run (2026-07-18); breakdown and
@@ -647,11 +647,11 @@ equivalent raw SQL) lives in [docs/rto-rpo.md](./rto-rpo.md).
 ### Observability & Operations (k8s-ha)
 
 **Replication lag visibility:**
-`vibecarbon status <env>` includes a replication-lag line for HA environments, showing the primary's `pg_stat_replication` data and the standby's last-replay LSN. This lets you monitor the unplanned RPO risk.
+`carbon8 status <env>` includes a replication-lag line for HA environments, showing the primary's `pg_stat_replication` data and the standby's last-replay LSN. This lets you monitor the unplanned RPO risk.
 
 **Failover command:**
 ```bash
-vibecarbon failover <env>
+carbon8 failover <env>
 ```
 
 Follows the ordering principle **secure capacity first, cross the point of
@@ -665,19 +665,19 @@ The command:
 - Accepts `-server-type <id>` to retry provisioning on different hardware during capacity events
 - Fails gracefully: provisioning failures abort cleanly with the primary untouched (convergent re-run is safe)
 
-**One archive folder per database lineage.** The environment's backup prefix (`WALG_S3_PREFIX_BASE`, `backups/<project>/<env>/walg`) holds one folder per database, named by its system identifier. Every wal-g caller in the db container sources `walg-env.sh` (`carbon/volumes/db/walg-env.sh`, copied into the `vibecarbon-wal-archive` ConfigMap on k8s), which exports `WALG_S3_PREFIX=<base>/<system identifier>`, or `<base>/$RESTORE_LINEAGE` during a restore's fetch. A destroyed and redeployed environment is a new database, so it archives beside the old one and never takes over its newest base; `WALG_PREVENT_WAL_OVERWRITE=true` refuses a segment name already archived with other bytes. Each deploy records the database's system identifier as `backup.lineage` in `.vibecarbon/state.json` (a changed one moves the old value to `backup.priorLineages`), and the record survives a destroy. `vibecarbon restore` reads one lineage: `-lineage <id>`, or the recorded one when it covers the restore point and no other lineage holds a newer base. A `-source base_...` name that only one lineage holds picks that lineage, since you named the backup. Otherwise it refuses and lists each lineage with its newest base.
+**One archive folder per database lineage.** The environment's backup prefix (`WALG_S3_PREFIX_BASE`, `backups/<project>/<env>/walg`) holds one folder per database, named by its system identifier. Every wal-g caller in the db container sources `walg-env.sh` (`carbon/volumes/db/walg-env.sh`, copied into the `carbon8-wal-archive` ConfigMap on k8s), which exports `WALG_S3_PREFIX=<base>/<system identifier>`, or `<base>/$RESTORE_LINEAGE` during a restore's fetch. A destroyed and redeployed environment is a new database, so it archives beside the old one and never takes over its newest base; `WALG_PREVENT_WAL_OVERWRITE=true` refuses a segment name already archived with other bytes. Each deploy records the database's system identifier as `backup.lineage` in `.carbon8/state.json` (a changed one moves the old value to `backup.priorLineages`), and the record survives a destroy. `carbon8 restore` reads one lineage: `-lineage <id>`, or the recorded one when it covers the restore point and no other lineage holds a newer base. A `-source base_...` name that only one lineage holds picks that lineage, since you named the backup. Otherwise it refuses and lists each lineage with its newest base.
 
 **The wal-g write-guard moves with the role (both HA modes).** The wal-g role
 is the backup write-guard: `standby` makes WAL archiving and base backups no-op
 so only one node ever writes the environment's archive. It is a one-word file
-outside PGDATA, `/var/lib/vibecarbon/role/walg-role` in the db container, read
+outside PGDATA, `/var/lib/carbon8/role/walg-role` in the db container, read
 on every run by every wal-g caller through one parser (`WALG_ROLE_PARSE_SH` in
 `src/lib/deploy/walg-role.js`, carried verbatim by `walg-env.sh`). A missing or
 unreadable file never archives and never drops a segment: archiving exits 1 and
 postgres keeps the segment. On compose the file lives in the host directory
-`/opt/<project>/.vibecarbon-role`, bound read-only into the db container. On k8s
-it lives on the db volume (a `vibecarbon-role` subPath beside `postgres-data`),
-and the CLI also keeps a durable intent in the `vibecarbon-db-role` ConfigMap,
+`/opt/<project>/.carbon8-role`, bound read-only into the db container. On k8s
+it lives on the db volume (a `carbon8-role` subPath beside `postgres-data`),
+and the CLI also keeps a durable intent in the `carbon8-db-role` ConfigMap,
 which `db-guard.sh` applies on every container start, so a db the CLI could not
 reach comes back with the right role. Nothing about the role is in `.env` or the
 StatefulSet env any more. Failover therefore moves it with one write and no
@@ -707,31 +707,31 @@ reaches a pod names its own per-attempt bound, enforced by
 `tests/unit/deploy/pod-exec-bound-census.test.ts`.
 
 **Fail-back semantics:**
-- **After a completed failover**, running `vibecarbon failover <env>` again performs a **planned switchover in the reverse direction** (the new primary becomes the standby, and the ex-standby becomes primary)
-- **After an unplanned failover**, the normal recovery path is running `vibecarbon deploy <env>`, which converges the recovered ex-primary back to a pilot-light standby (cold app tier, workers removed) and re-establishes streaming replication
+- **After a completed failover**, running `carbon8 failover <env>` again performs a **planned switchover in the reverse direction** (the new primary becomes the standby, and the ex-standby becomes primary)
+- **After an unplanned failover**, the normal recovery path is running `carbon8 deploy <env>`, which converges the recovered ex-primary back to a pilot-light standby (cold app tier, workers removed) and re-establishes streaming replication
 
 ### Error Handling (k8s-ha)
 
-- **Reseed failure at deploy** (primary unreachable over the tunnel, bad credentials): the replication step fails and the deploy fails loud, unless `-allow-degraded` is set, which finishes with a warm standby. The staged copy is swapped in only once it is complete, so retry `vibecarbon deploy`: no partial states to clean.
-- **Provisioning failure at failover:** The provisioning step attempts to converge workers to 0 on abort; if that also fails, the exact resource state is reported. The primary is untouched. Re-run `vibecarbon failover` (optionally with a different `-server-type`) to retry.
+- **Reseed failure at deploy** (primary unreachable over the tunnel, bad credentials): the replication step fails and the deploy fails loud, unless `-allow-degraded` is set, which finishes with a warm standby. The staged copy is swapped in only once it is complete, so retry `carbon8 deploy`: no partial states to clean.
+- **Provisioning failure at failover:** The provisioning step attempts to converge workers to 0 on abort; if that also fails, the exact resource state is reported. The primary is untouched. Re-run `carbon8 failover` (optionally with a different `-server-type`) to retry.
 - **Promotion failure:** The existing abort-before-anything-moves check stands. If promotion is not confirmed, the failover stops before any other resource moves.
 - Every failure path reports what state the world is in and what the operator's next command should be.
 
 #### Deploy after `failover -abort`
 
-`vibecarbon failover <env> -abort` keeps the OLD primary. The failover it
+`carbon8 failover <env> -abort` keeps the OLD primary. The failover it
 calls off may already have promoted the standby, so the standby can be running
 a newer timeline of the same database. A cold deploy refuses such a standby as
-"promoted outside vibecarbon", because reseeding it would overwrite writes the
+"promoted outside carbon8", because reseeding it would overwrite writes the
 primary never saw. The abort resolves that for its own standby:
 
 - Before it stops the standby, the abort reads the standby's lineage (recovery
   state, system identifier, timeline). If the standby is out of recovery, the
-  abort records that exact copy as discardable in `.vibecarbon/state.json`
+  abort records that exact copy as discardable in `.carbon8/state.json`
   (`ha.discardableStandby`: address, system identifier, timeline). The
   operator chose the old primary, so that copy's writes are given up,
   including any writes it takes after the abort.
-- The next `vibecarbon deploy <env>` reseeds over that copy, and only that
+- The next `carbon8 deploy <env>` reseeds over that copy, and only that
   copy: the same address, system identifier and timeline. A promotion the
   abort did not record (another timeline, another identifier, another
   standby) still refuses. Both tiers apply the same check (k8s-ha in
@@ -756,18 +756,18 @@ data directory) has no running pod to stage into, so the deploy refuses (the
 db rollout wait, the self-heal wait or the reseed guard) and names this
 procedure. A CLI command for it is a tracked follow-up.
 
-Run it on the **standby** cluster only (`vibecarbon status <env>` names which
+Run it on the **standby** cluster only (`carbon8 status <env>` names which
 cluster is the standby). Its volume holds only a replica of the primary;
 never do this on the primary.
 
 ```bash
 ssh root@<standby master ip>
-kubectl scale statefulset/db --replicas=0 -n vibecarbon
-kubectl wait --for=delete pod/db-0 --timeout=600s -n vibecarbon
-kubectl delete pvc data-db-0 -n vibecarbon
-kubectl scale statefulset/db --replicas=1 -n vibecarbon
+kubectl scale statefulset/db --replicas=0 -n carbon8
+kubectl wait --for=delete pod/db-0 --timeout=600s -n carbon8
+kubectl delete pvc data-db-0 -n carbon8
+kubectl scale statefulset/db --replicas=1 -n carbon8
 exit
-vibecarbon deploy <env>
+carbon8 deploy <env>
 ```
 
 Why each step, checked against the code:
@@ -784,7 +784,7 @@ Why each step, checked against the code:
 - Scale back up yourself rather than leaving it to the deploy: a deploy whose
   manifests did not change skips the apply and goes straight to waiting for
   postgres in `db-0`, which would not exist at 0 replicas.
-- `vibecarbon deploy <env>` then takes the cold path a new standby takes: the
+- `carbon8 deploy <env>` then takes the cold path a new standby takes: the
   standby is not streaming, the reseed guard finds the wrapper and the
   `standby` intent, the lineage check reads another system identifier (a
   fresh initdb, never refused), and the in-place reseed seeds it from the
@@ -797,7 +797,7 @@ and before that it reads the standby's lineage (after one 60 s wait for the
 db to accept connections). A standby whose postgres cannot start fails that
 read, so the deploy refuses and names this procedure.
 
-Run it on the **standby** server only (`vibecarbon status <env>` names it).
+Run it on the **standby** server only (`carbon8 status <env>` names it).
 Its volume holds only a replica of the primary; never do this on the primary.
 
 ```bash
@@ -805,7 +805,7 @@ ssh root@<standby ip>
 docker rm -f <project>-db
 docker volume rm <project>_db_data
 exit
-vibecarbon deploy <env>
+carbon8 deploy <env>
 ```
 
 Why each step, checked against the code and the compose files:
@@ -817,7 +817,7 @@ Why each step, checked against the code and the compose files:
   project is the `/opt/<project>` directory, so docker names it
   `<project>_db_data` (`docker volume ls --filter label=com.docker.compose.volume=db_data`
   shows it). The wal-g role file is not on it: it lives in the host
-  directory `/opt/<project>/.vibecarbon-role`, which the deploy rewrites.
+  directory `/opt/<project>/.carbon8-role`, which the deploy rewrites.
 - The deploy's database-ledger preflight then reads "no db container and no
   db volume", which is a first deploy on that server: nothing to refuse.
 - The deploy starts db on the standby (its replication overlay step runs

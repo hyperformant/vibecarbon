@@ -2,17 +2,17 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 # H-9: the observability stack lives in its OWN namespace so the permissive
-# `allow-intra-namespace` baseline policy in the `vibecarbon` namespace no longer
+# `allow-intra-namespace` baseline policy in the `carbon8` namespace no longer
 # selects Grafana. This `namespace:` transformer rewrites every namespaced
-# resource below into vibecarbon-observability.
+# resource below into carbon8-observability.
 #
 # IMPORTANT: this kustomization must be applied ON ITS OWN (kubectl apply -k
 # k8s/base/observability / a dedicated Flux Kustomization), NOT listed under
-# k8s/base/kustomization.yaml — that parent sets `namespace: vibecarbon`, and a
+# k8s/base/kustomization.yaml — that parent sets `namespace: carbon8`, and a
 # parent namespace transformer OVERRIDES a child's, silently pulling everything
-# back into vibecarbon (verified). This mirrors how cluster-autoscaler is applied
+# back into carbon8 (verified). This mirrors how cluster-autoscaler is applied
 # separately for the same reason (see k8s/base/kustomization.yaml).
-namespace: vibecarbon-observability
+namespace: carbon8-observability
 
 resources:
   # Namespace (must be first)
@@ -36,7 +36,7 @@ resources:
   # Network policies
   - network-policy.yaml
   # Traefik middlewares (local copies, see middleware.yaml) + IngressRoute.
-  # No Certificate: Grafana is served the app's vibecarbon-tls by SNI
+  # No Certificate: Grafana is served the app's carbon8-tls by SNI
   # (ingressroute.yaml).
   - middleware.yaml
   - ingressroute.yaml

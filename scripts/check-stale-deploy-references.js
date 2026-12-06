@@ -101,7 +101,7 @@ for (const v of violations) {
 }
 console.error(
   '\nThese flags were retired in the k3s pivot.\n' +
-    'Compose modes auto-detect; k8s is local-first; GitOps moved to `vibecarbon configure cicd`.\n' +
+    'Compose modes auto-detect; k8s is local-first; GitOps moved to `carbon8 configure cicd`.\n' +
     'If you have a legitimate reason to mention these strings (e.g., a migration note or release-notes line),\n' +
     'add `// stale-deploy-ignore: <reason>` on the same or previous line.',
 );

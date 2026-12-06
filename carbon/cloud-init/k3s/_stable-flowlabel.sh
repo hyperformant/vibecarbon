@@ -4,7 +4,7 @@
 # package CDN picks the server by flow label, so a server that never had the
 # connection resets the pull. Sockets read this when they open. Evidence:
 # tests/unit/deploy/stable-flowlabel-census.test.ts.
-printf 'net.core.txrehash = 0\n' > /etc/sysctl.d/99-vibecarbon-stable-flowlabel.conf
+printf 'net.core.txrehash = 0\n' > /etc/sysctl.d/99-carbon8-stable-flowlabel.conf
 if [ -e /proc/sys/net/core/txrehash ]; then
   sysctl -q -w net.core.txrehash=0
 fi

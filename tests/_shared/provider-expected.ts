@@ -83,7 +83,7 @@ export const EXPECTED: Record<
       ccmSelector: '',
       networkEnvVar: '',
     },
-    k8sStorageClass: 'linode-block-storage-vibecarbon',
+    k8sStorageClass: 'linode-block-storage-carbon8',
     osImage: 'linode/ubuntu26.04',
   },
   vultr: {
@@ -109,7 +109,7 @@ export const EXPECTED: Record<
       ccmSelector: '',
       networkEnvVar: '',
     },
-    k8sStorageClass: 'vultr-block-storage-vibecarbon',
+    k8sStorageClass: 'vultr-block-storage-carbon8',
     // Ubuntu 26.04 LTS x64, the compose image (vultr-k8s.js osId).
     osImage: '2760',
   },
@@ -150,7 +150,7 @@ export const EXPECTED: Record<
       ccmSelector: '',
       networkEnvVar: '',
     },
-    k8sStorageClass: 'scaleway-block-vibecarbon',
+    k8sStorageClass: 'scaleway-block-carbon8',
     osImage: 'ubuntu_resolute',
   },
   digitalocean: {

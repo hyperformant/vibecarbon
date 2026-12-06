@@ -459,7 +459,7 @@ export function reportSweep(sweep: Sweep, rows: Array<[label: string, key: keyof
   if (total > 0) {
     const breakdown = rows.map(([label, key]) => `${label}=${counts[key] ?? 0}`).join(', ');
     console.warn(
-      `${tag} [sweep] REGRESSION: destroy left ${total} ${cloud} orphan resource(s) (${breakdown}). vibecarbon destroy did not free these — fix the corresponding destroy code path.`,
+      `${tag} [sweep] REGRESSION: destroy left ${total} ${cloud} orphan resource(s) (${breakdown}). carbon8 destroy did not free these — fix the corresponding destroy code path.`,
     );
   } else if (sweep.result().enumFailed) {
     console.warn(

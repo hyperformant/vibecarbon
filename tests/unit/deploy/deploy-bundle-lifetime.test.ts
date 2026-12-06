@@ -469,7 +469,7 @@ describe('a deploy and the bundles earlier versions left', () => {
     );
     await vi.waitFor(() => expect(existsSync(stale)).toBe(false));
     const printed = clackMock.log.info.mock.calls.flat().join('\n');
-    expect(printed).not.toContain('old vibecarbon temp');
+    expect(printed).not.toContain('old carbon8 temp');
   });
 });
 
@@ -518,7 +518,7 @@ describe('the final save', () => {
 });
 
 describe('the rerun line a stalled resize names (deploy-rerun-command.test.ts)', () => {
-  const STALL = { command: 'deploy', rerunCommand: 'vibecarbon deploy prod -y' };
+  const STALL = { command: 'deploy', rerunCommand: 'carbon8 deploy prod -y' };
 
   it('reaches the compose provision, whose up reads it', async () => {
     let seen: unknown;

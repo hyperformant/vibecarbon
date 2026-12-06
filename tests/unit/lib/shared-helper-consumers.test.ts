@@ -522,7 +522,7 @@ const REGISTRY = [
       'tests/unit/cli/no-positional-primary-census.test.ts',
       'tests/unit/cli/printed-command-flags-census.test.ts',
       'tests/unit/config/no-stale-save-census.test.ts',
-      'tests/unit/create-vibecarbon/display-name.test.ts',
+      'tests/unit/create-carbon8/display-name.test.ts',
       'tests/unit/deploy/amd64-only.test.ts',
       'tests/unit/deploy/apiserver-egress-census.test.ts',
       'tests/unit/deploy/app-bucket-single-resolver-census.test.ts',

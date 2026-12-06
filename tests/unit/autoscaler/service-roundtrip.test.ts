@@ -42,7 +42,7 @@ function baseGroup(overrides: Record<string, unknown> = {}) {
     cloudInit: '#cloud-config\nruncmd: []\n',
     serverLabels: {
       'cluster-autoscaler/node': 'worker-pool',
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       environment: 'prod',
       cluster: 'acme-prod',
     },
@@ -286,7 +286,7 @@ describe('carbon-autoscaler externalgrpc service round-trip', () => {
   it('GPULabel, GetAvailableGPUTypes, and Cleanup return their fixed stub shapes', async () => {
     await withServer({}, async ({ client }) => {
       const gpuLabel = await call(client, 'GPULabel', {});
-      expect(gpuLabel.label).toBe('vibecarbon.dev/gpu');
+      expect(gpuLabel.label).toBe('carbon8.dev/gpu');
 
       const gpuTypes = await call(client, 'GetAvailableGPUTypes', {});
       expect(gpuTypes.gpuTypes).toEqual({});

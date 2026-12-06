@@ -87,7 +87,7 @@ beforeEach(() => {
   dir = createTempDir('vc-k8s-ha-dns-');
   vi.spyOn(process, 'cwd').mockReturnValue(dir);
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     JSON.stringify({
       projectName: 'q',
       environments: {
@@ -182,7 +182,7 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
 
   it('after swapHaRoles the early write targets the promoted (new) primary', async () => {
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'q',
         environments: {
@@ -288,7 +288,7 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
     // masters and keeps the reserved IP on record, where the deploy's
     // release (and destroy's backstop) find it.
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'q',
         environments: {

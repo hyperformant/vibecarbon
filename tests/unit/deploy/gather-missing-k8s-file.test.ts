@@ -49,8 +49,8 @@ import { S3CompatibleProvider } from '../../../src/lib/providers/s3-base.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const REFUSAL =
-  'This project has no k8s/base/db/statefulset.yaml, which every vibecarbon project ships. ' +
-  'Run `vibecarbon upgrade` first to restore the project files, then deploy again.';
+  'This project has no k8s/base/db/statefulset.yaml, which every carbon8 project ships. ' +
+  'Run `carbon8 upgrade` first to restore the project files, then deploy again.';
 const dirs: string[] = [];
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });

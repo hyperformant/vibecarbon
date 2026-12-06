@@ -89,10 +89,10 @@ describe('renderAgentsBlock', () => {
     expect(lines[0]).toBe('```bash');
     expect(lines.at(-1)).toBe('```');
     const body = lines.slice(1, -1);
-    expect(body.some((l) => l.startsWith('vibecarbon down -orphans'))).toBe(true);
+    expect(body.some((l) => l.startsWith('carbon8 down -orphans'))).toBe(true);
     const cols = body.map((l) => l.indexOf('# '));
     expect(new Set(cols).size).toBe(1);
-    expect(body.find((l) => l.startsWith('vibecarbon deploy [env]'))).toMatch(/# Ship it$/);
+    expect(body.find((l) => l.startsWith('carbon8 deploy [env]'))).toMatch(/# Ship it$/);
   });
 });
 

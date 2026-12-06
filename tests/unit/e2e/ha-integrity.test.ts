@@ -78,7 +78,7 @@ const k8sProbe = (retired: 0 | 1, intent: string, live: string) =>
 describe('parseDisarmProbe', () => {
   it('compose disarm probe: role from the shared reader, not docker inspect', () => {
     const cmd = buildDisarmProbeCommand('compose-ha', 'acme');
-    expect(cmd).toContain(walgRoleReadShell('/opt/acme/.vibecarbon-role'));
+    expect(cmd).toContain(walgRoleReadShell('/opt/acme/.carbon8-role'));
     expect(cmd).not.toContain('WALG_ROLE=$(docker inspect');
     expect(
       parseDisarmProbe('compose-ha', 'HOST_MARKER=1\nWALG_ROLE_FILE=standby\nPROBE_DONE'),
@@ -96,11 +96,11 @@ describe('parseDisarmProbe', () => {
 
   it('k8s disarm probe: the intent ConfigMap plus the live file read in db-0 through the shared reader', () => {
     const cmd = buildDisarmProbeCommand('k8s-ha', 'acme');
-    expect(cmd).toContain('configmap vibecarbon-db-role');
+    expect(cmd).toContain('configmap carbon8-db-role');
     expect(cmd).toContain('VC_WALG_ROLE_INTENT');
-    expect(cmd).toContain('configmap vibecarbon-config');
+    expect(cmd).toContain('configmap carbon8-config');
     expect(cmd).toContain(
-      `exec db-0 -c db -- sh -c ${shEscape(walgRoleReadShell('/var/lib/vibecarbon/role'))}`,
+      `exec db-0 -c db -- sh -c ${shEscape(walgRoleReadShell('/var/lib/carbon8/role'))}`,
     );
     expect(cmd).not.toContain('statefulset');
   });
@@ -117,7 +117,7 @@ describe('parseDisarmProbe', () => {
       expect(argv.slice(argv.indexOf('--') + 1, -1)).toEqual([
         'sh',
         '-c',
-        walgRoleReadShell('/var/lib/vibecarbon/role'),
+        walgRoleReadShell('/var/lib/carbon8/role'),
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -146,14 +146,14 @@ describe('parseDisarmProbe', () => {
 
   it('the compose probe reads the host marker and the role file, never .env', () => {
     const cmd = buildDisarmProbeCommand('compose-ha', 'demo');
-    expect(cmd).toContain('.vibecarbon-retired');
+    expect(cmd).toContain('.carbon8-retired');
     expect(cmd).not.toMatch(/docker inspect|\.env\b/);
   });
 
   it('the probes run the shared reader for real: a role file reads back through it', () => {
     const dir = createTempDir('vc-disarm-');
     try {
-      const roleDir = join(dir, '.vibecarbon-role');
+      const roleDir = join(dir, '.carbon8-role');
       mkdirSync(roleDir);
       const read = () =>
         spawnSync('sh', ['-c', walgRoleReadShell(roleDir)], { encoding: 'utf-8' }).stdout;
@@ -223,7 +223,7 @@ describe('checkOldPrimaryDisarmed', () => {
       run: runner(k8sProbe(1, 'primary', 'standby')),
     });
     expect(r.status).toBe('fail');
-    expect(r.errorMessage).toMatch(/vibecarbon-db-role intent reads primary/);
+    expect(r.errorMessage).toMatch(/carbon8-db-role intent reads primary/);
   });
 
   it('fails on k8s when the live file is unreadable (db-0 did not answer)', async () => {
@@ -883,7 +883,7 @@ describe('readServingIp', () => {
     const { join } = await import('node:path');
     const write = (env: object) => {
       const dir = createTempDir('ha-integrity-');
-      writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify({ environments: { e: env } }));
+      writeFileSync(join(dir, '.carbon8.json'), JSON.stringify({ environments: { e: env } }));
       return dir;
     };
     expect(
@@ -939,10 +939,10 @@ describe('readServingIp', () => {
 describe('checkSecondFailoverRefused', () => {
   const roles = { primaryIp: '5.5.5.5', standbyIp: '4.4.4.4' };
 
-  it('passes when the failover exits non-zero naming vibecarbon deploy and roles hold', () => {
+  it('passes when the failover exits non-zero naming carbon8 deploy and roles hold', () => {
     const r = checkSecondFailoverRefused({
       exitCode: 1,
-      output: 'Run vibecarbon deploy e2 to get back to two nodes',
+      output: 'Run carbon8 deploy e2 to get back to two nodes',
       rolesBefore: roles,
       rolesAfter: { ...roles },
     });
@@ -968,13 +968,13 @@ describe('checkSecondFailoverRefused', () => {
       rolesAfter: roles,
     });
     expect(r.status).toBe('fail');
-    expect(r.errorMessage).toMatch(/vibecarbon deploy/);
+    expect(r.errorMessage).toMatch(/carbon8 deploy/);
   });
 
   it('fails when the refusal still moved the roles', () => {
     const r = checkSecondFailoverRefused({
       exitCode: 1,
-      output: 'run vibecarbon deploy e2 first, then fail over',
+      output: 'run carbon8 deploy e2 first, then fail over',
       rolesBefore: roles,
       rolesAfter: { primaryIp: '4.4.4.4', standbyIp: '5.5.5.5' },
     });
@@ -1314,7 +1314,7 @@ describe('_run-lifecycle.ts wires the HA integrity steps', async () => {
       "if (cold && config.mode === 'k8s-ha') {",
     );
     expect(src).toContain('checkStandbyDbCreatedOnce({');
-    // Restore: after the re-deploy, right before and right after `vibecarbon restore`.
+    // Restore: after the re-deploy, right before and right after `carbon8 restore`.
     const restore = at('const restoreResult = await runRestore(');
     const preRestore = at('preRestoreStandbyAttach = await readDbAttachState(');
     const postRestore = at('postRestoreStandbyAttach = await readDbAttachState(');

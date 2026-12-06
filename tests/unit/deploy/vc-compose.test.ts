@@ -179,7 +179,7 @@ describe('renderComposeCommand: the script every server-side Compose call runs',
 
 /**
  * A project dir shaped like a generated one: carbon's compose files and
- * backup scripts, plus the add-on overlays (shipped by `vibecarbon add`, so
+ * backup scripts, plus the add-on overlays (shipped by `carbon8 add`, so
  * not in carbon/ itself), and a .env.
  */
 function project(): string {

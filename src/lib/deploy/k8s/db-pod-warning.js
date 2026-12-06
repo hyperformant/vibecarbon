@@ -28,7 +28,7 @@ import { printable } from '../../printable.js';
  * @param {string} [namespace]
  * @returns {string[]}
  */
-export function dbPodWarningEventsArgs(namespace = 'vibecarbon') {
+export function dbPodWarningEventsArgs(namespace = 'carbon8') {
   return [
     'kubectl',
     '-n',
@@ -108,7 +108,7 @@ export function latestPodWarnings(eventsJson, pods) {
 export async function readDbPodWarnings(
   env,
   pods,
-  { namespace = 'vibecarbon', exec = runCommandAsync } = {},
+  { namespace = 'carbon8', exec = runCommandAsync } = {},
 ) {
   if (pods.length === 0) return new Map();
   try {

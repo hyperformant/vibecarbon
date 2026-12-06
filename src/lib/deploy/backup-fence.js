@@ -2,7 +2,7 @@
  * The backup-prefix fence (HA-correctness final review I1). An old primary the
  * CLI never reached (so retired-fence.js never marked it) can reboot and push
  * WAL, bases and deletes into the shared prefix. So failover writes
- * `vibecarbon-fence.json` ({ primaryNode, systemIdentifier, timeline,
+ * `carbon8-fence.json` ({ primaryNode, systemIdentifier, timeline,
  * switchSegment, at }) at the root of WALG_S3_PREFIX with `wal-g st`, and every
  * push path (wal-archive.sh, compose-backup.sh, the k8s backup CronJob) refuses
  * when the fence names its database on a newer timeline. Parent-timeline
@@ -23,7 +23,7 @@ import { dbExecArgv } from './db-workload.js';
 import { k8sPsqlRunner } from './replication.js';
 
 /** The fence object, at the root of WALG_S3_PREFIX (the lineage folder). */
-export const BACKUP_FENCE_OBJECT = 'vibecarbon-fence.json';
+export const BACKUP_FENCE_OBJECT = 'carbon8-fence.json';
 
 /** The line every push path prints when the fence refuses it. */
 export const BACKUP_FENCE_REFUSAL = 'backup prefix fenced to another primary';
@@ -194,7 +194,7 @@ export function recordBackupFence(ctx, result) {
     });
   } catch (err) {
     p.log.warn(
-      `could not record the backup-prefix fence outcome in .vibecarbon/state.json ` +
+      `could not record the backup-prefix fence outcome in .carbon8/state.json ` +
         `(${String(err?.message ?? err).split('\n')[0]})`,
     );
   }
@@ -202,7 +202,7 @@ export function recordBackupFence(ctx, result) {
 }
 
 /**
- * The `vibecarbon status` row for a fence the last write could not land, or
+ * The `carbon8 status` row for a fence the last write could not land, or
  * null when it landed (or none was ever attempted).
  *
  * @param {object} envConfig
@@ -213,7 +213,7 @@ export function backupFenceRow(envConfig) {
   if (rec?.written !== false) return null;
   return (
     `not written (${rec.reason}): an old primary that comes back unreached could still push ` +
-    'backups into the shared prefix. run vibecarbon deploy to write it'
+    'backups into the shared prefix. run carbon8 deploy to write it'
   );
 }
 
@@ -227,7 +227,7 @@ export function backupFenceRow(envConfig) {
 export function backupFenceWarning(primaryNode, reason) {
   return (
     `could not write the backup-prefix fence for ${primaryNode} (${reason}). an old primary ` +
-    'that comes back unreached could push backups into the shared prefix until vibecarbon ' +
+    'that comes back unreached could push backups into the shared prefix until carbon8 ' +
     'status or deploy fences it'
   );
 }

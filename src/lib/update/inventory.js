@@ -1,5 +1,5 @@
 /**
- * Which servers `vibecarbon update <env>` touches. Compose tiers list their
+ * Which servers `carbon8 update <env>` touches. Compose tiers list their
  * servers from the saved config; k8s tiers ask each cluster's master for its
  * nodes, because workers come and go with the autoscaler and are not all
  * recorded.
@@ -16,7 +16,7 @@ import { describeSshError } from '../status/cluster-snapshot.js';
 const CONTROL_PLANE = 'node-role.kubernetes.io/control-plane';
 
 /** The annotation `update` puts on a node it cordons, so a later run can release it. */
-export const CORDON_MARK = 'vibecarbon.dev/cordoned-by-update';
+export const CORDON_MARK = 'carbon8.dev/cordoned-by-update';
 
 /**
  * @typedef {{ name: string, ip: string, side: 'primary' | 'standby', role: 'server' | 'master' | 'worker' | 'db', kind: 'compose' | 'k8s', masterIp?: string, nodeName?: string, reporting?: boolean }} UpdateTarget

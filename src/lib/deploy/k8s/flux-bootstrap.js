@@ -24,7 +24,7 @@ export const FLUX_VERSION = 'v2.10.0';
 export const FLUX_INSTALL_URL = `https://github.com/fluxcd/flux2/releases/download/${FLUX_VERSION}/install.yaml`;
 
 /** The field manager of everything this module applies. */
-const FIELD_MANAGER = 'vibecarbon-cli';
+const FIELD_MANAGER = 'carbon8-cli';
 
 /**
  * Server-side apply, as `flux install` itself applies: Flux's large CRDs
@@ -118,7 +118,7 @@ export async function installFluxIfAbsent({ env }) {
 
 /**
  * Apply the project's Flux cluster file: the root GitRepository and the
- * vibecarbon-base Kustomization. The same file goes on every cluster, a
+ * carbon8-base Kustomization. The same file goes on every cluster, a
  * k8s-ha standby's too.
  *
  * @param {{ env: NodeJS.ProcessEnv, projectDir: string }} args
@@ -228,7 +228,7 @@ const FETCH_TIMEOUT_SEC = 180;
 
 /**
  * How long the Kustomization may take to apply: its own `timeout: 10m` in the
- * cluster file (k8s/flux/clusters/primary/vibecarbon.yaml), within which Flux
+ * cluster file (k8s/flux/clusters/primary/carbon8.yaml), within which Flux
  * applies the base and waits on its health checks. The wait ends when Flux's
  * own does; change the two together.
  */
@@ -240,13 +240,13 @@ const APPLY_TIMEOUT_SEC = 600;
  */
 const FLUX_ROOT = [
   {
-    object: 'gitrepository/vibecarbon',
+    object: 'gitrepository/carbon8',
     kind: 'GitRepository',
     does: 'fetch',
     timeoutSec: FETCH_TIMEOUT_SEC,
   },
   {
-    object: 'kustomization/vibecarbon-base',
+    object: 'kustomization/carbon8-base',
     kind: 'Kustomization',
     does: 'apply',
     timeoutSec: APPLY_TIMEOUT_SEC,

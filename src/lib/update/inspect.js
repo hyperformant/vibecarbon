@@ -19,7 +19,7 @@ import { describeSshError } from '../status/cluster-snapshot.js';
 
 const REPORTER_EOF = 'VC_INSPECT_REPORTER_EOF';
 /** The reporter's path unit: on disk once the installer has run. */
-const REPORTER_UNIT = '/etc/systemd/system/vibecarbon-host-reporter.path';
+const REPORTER_UNIT = '/etc/systemd/system/carbon8-host-reporter.path';
 /**
  * The script first waits up to APT_DAILY_UNITS_WAIT_SECONDS for Ubuntu's daily
  * apt units to finish. Then each of its apt-get commands may wait up to

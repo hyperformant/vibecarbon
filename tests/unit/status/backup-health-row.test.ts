@@ -1,5 +1,5 @@
 /**
- * `vibecarbon status` Backups row (M5): newest base age in the recorded
+ * `carbon8 status` Backups row (M5): newest base age in the recorded
  * lineage, last archived WAL and failures from the role primary, the 24 h
  * count of WAL segments wal-archive.sh gave up on, the durable record of the
  * segments it dropped under disk pressure, and the last scheduled backup Job.
@@ -7,7 +7,7 @@
  * Since the final review ruling (e), wal-archive.sh holds a segment on a
  * failing bucket (exit 1, pg_stat_archiver shows it), so WAL_ARCHIVE_FAILED is
  * a retried attempt, not a drop. Only WAL_ARCHIVE_DROPPED (disk pressure,
- * recorded in $PGDATA/vibecarbon-wal-gap) and WAL_ARCHIVE_OVERWRITE_REFUSED
+ * recorded in $PGDATA/carbon8-wal-gap) and WAL_ARCHIVE_OVERWRITE_REFUSED
  * give a segment up.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -376,7 +376,7 @@ describe('checkBackupHealth on k8s reads the cluster snapshot', () => {
   });
   const startedAt = new Date(Date.now() - 3 * HOUR).toISOString();
   const droppedAt = new Date(Date.now() - HOUR).toISOString();
-  const job = (name: string, created: string, cond: Record<string, string>, ns = 'vibecarbon') => ({
+  const job = (name: string, created: string, cond: Record<string, string>, ns = 'carbon8') => ({
     kind: 'Job',
     metadata: { name, namespace: ns, creationTimestamp: created },
     status: { conditions: [{ status: 'True', ...cond }] },
@@ -386,7 +386,7 @@ describe('checkBackupHealth on k8s reads the cluster snapshot', () => {
     pods: [
       {
         kind: 'Pod',
-        metadata: { name: 'db-7', namespace: 'vibecarbon', labels: { app: 'vibecarbon-db' } },
+        metadata: { name: 'db-7', namespace: 'carbon8', labels: { app: 'carbon8-db' } },
         status: {
           phase: 'Running',
           containerStatuses: [{ name: 'db', state: { running: { startedAt } } }],
@@ -434,7 +434,7 @@ describe('checkBackupHealth on k8s reads the cluster snapshot', () => {
     expect(argvs.length).toBeGreaterThan(0);
     expect(argvs.some((a) => a[0] === 'get')).toBe(false);
     for (const a of argvs) expect(a).toContain('db-7');
-    // The vibecarbon namespace's newest finished backup Job (exit 3 policy).
+    // The carbon8 namespace's newest finished backup Job (exit 3 policy).
     expect(r?.lastJob).toEqual({ name: 'backup-b', failed: true, retentionFailed: true });
     // The drop counts from the snapshot's container start, not a 24 h window.
     expect(r?.text).toContain(`1 WAL segments dropped since ${startedAt.slice(0, 16)}Z`);

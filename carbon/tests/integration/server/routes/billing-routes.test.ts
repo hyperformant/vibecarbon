@@ -40,7 +40,7 @@ const setupSessionCreate = vi.hoisted(() =>
     url: 'https://checkout.stripe.com/setup/cs_setup_123',
   }))
 );
-// A dev stack started with a port offset of 10 (`vibecarbon up` picks one when
+// A dev stack started with a port offset of 10 (`carbon8 up` picks one when
 // the default ports are taken): env.ts moves SITE_URL to Vite's port, 5183,
 // and the return URLs must follow it there.
 const devOffset = vi.hoisted(() => {

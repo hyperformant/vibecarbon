@@ -96,7 +96,7 @@ describe('classifyFailure', () => {
     // every bridged provider, not just DO.
     const result = classifyFailure({
       errorMessage:
-        'expected non-nil error with nil state during Create of urn:pulumi:d3::vibecarbon::digitalocean:index/reservedIp:ReservedIp::ingress',
+        'expected non-nil error with nil state during Create of urn:pulumi:d3::carbon8::digitalocean:index/reservedIp:ReservedIp::ingress',
     });
     expect(result.category).toBe('infra');
     expect(result.reason).toMatch(/nil-state/i);
@@ -232,8 +232,8 @@ describe('classifyFailure', () => {
     // the watchdog already proved it is not transient.
     const result = classifyFailure({
       errorMessage:
-        'Public health probe failed: cert-manager issuance for vibecarbon/vibecarbon-tls is ' +
-        'terminally failed after 2 recovery attempts (order vibecarbon-tls-1-3540367894, state ' +
+        'Public health probe failed: cert-manager issuance for carbon8/carbon8-tls is ' +
+        'terminally failed after 2 recovery attempts (order carbon8-tls-1-3540367894, state ' +
         '"errored"): Failed to finalize Order: 403 urn:ietf:params:acme:error:orderNotReady: ' +
         'Error finalizing order :: Order was already processing.',
     });
@@ -373,7 +373,7 @@ describe("the db pod's last-warning clause never decides a classification", () =
   const PODS = `db-0   Pending   <none>   ${DB_POD_UID}\n`;
   const PREFIX =
     'awaitDbRollout: statefulset/db did not become Ready within 900s ' +
-    '(Command failed: kubectl -n vibecarbon rollout status statefulset/db --timeout=900s). ';
+    '(Command failed: kubectl -n carbon8 rollout status statefulset/db --timeout=900s). ';
   const DEAD_NODE = summarizeNotReadyNodes('master True\nproj-db Unknown');
   const withWarning = (reason: string, message: string) =>
     summarizeDbPods(PODS, new Map([['db-0', { reason, message }]]));
@@ -427,7 +427,7 @@ describe("the db pod's last-warning clause never decides a classification", () =
       'Error: HA deploy failed — standby: awaitDbRollout: statefulset/db did not become ' +
       'Ready within 900s (awaitDbRollout: rollout status statefulset/db failed with exit 1: ' +
       `error: timed out waiting for the condition). ${summary}${DEAD_NODE} ` +
-      `${standbyDbRebuildHint('prod')} | [perf] deploy.k3s-ha.standby.awaitDb 900123ms (failed)`;
+      `${standbyDbRebuildHint('staging')} | [perf] deploy.k3s-ha.standby.awaitDb 900123ms (failed)`;
     const thrown = (text: string) => `deploy -restore latest exited with code 1: ${text}`;
     const today = detail(summarizeDbPods(PODS));
     expect(today.length).toBeLessThanOrEqual(1000);
@@ -644,7 +644,7 @@ describe('a resize the provider stalled is named, and never auto-retried', () =>
     offMinutes: 20,
     since: new Date('2026-11-27T16:30:00Z'),
     reported: 'power_status stopped, status active, server_status ok',
-    rerunCommand: 'vibecarbon scale civ3 -type vc2-4c-8gb -y',
+    rerunCommand: 'carbon8 scale civ3 -type vc2-4c-8gb -y',
   });
   // Not infra: E2E_RETRY_FLAKES=1 in CI retries every infra failure on new
   // servers, which would turn the stall into a green row (no retry is a fix).
@@ -689,7 +689,7 @@ describe('a resize the provider stalled is named, and never auto-retried', () =>
     ['unreachable', { stopped: false, unreachable: true, last: 'unreachable' }],
     ['powered off or unreachable', { stopped: true, unreachable: true, last: 'stopped' }],
   ])('a server %s on its old plan is named the same', (_label, downAs) => {
-    const quiet = stallOf({ downAs, rerunCommand: 'vibecarbon scale civ3 -type vc2-4c-8gb -y' });
+    const quiet = stallOf({ downAs, rerunCommand: 'carbon8 scale civ3 -type vc2-4c-8gb -y' });
     const errorMessage = `Scale exited with code 1.\nSTDOUT tail: ■  ${quiet.message}\n●  ${quiet.hint}\n`;
     expect(classifyFailure({ errorMessage })).toEqual(STALLED);
   });
@@ -697,7 +697,7 @@ describe('a resize the provider stalled is named, and never auto-retried', () =>
   it("a deploy's stop is named through its Error line, a k8s-ha one through the fan-out's", () => {
     const deploy = stallOf({
       command: 'deploy',
-      rerunCommand: 'vibecarbon deploy civ3 -y',
+      rerunCommand: 'carbon8 deploy civ3 -y',
       downAs: { stopped: false, unreachable: true, last: 'unreachable' },
     });
     for (const detail of [

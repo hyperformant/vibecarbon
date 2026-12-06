@@ -238,7 +238,7 @@ export function resizeOf(metadata, { serverType, planInput, publicIpOutput }) {
 
 /**
  * The commands whose up can resize a server in place, as the stop names them
- * and as their rerun goes on. `restore` is `vibecarbon deploy -restore`. A
+ * and as their rerun goes on. `restore` is `carbon8 deploy -restore`. A
  * caller's up names its command in `options.resizeStall` (lib/iac/index.js
  * runUp); tests/unit/iac/resize-stall-every-up-census.test.ts holds every
  * caller to it.
@@ -331,7 +331,7 @@ function impactOf(role, side, command = null) {
  * is on, what being off means for the app) and the next step, ending with the
  * command on its own line. A rerun plans the same resize; its refresh drops
  * the stopped update, so a finished server is left alone and a reverted one
- * is resized again. Vibecarbon never starts a server, so one left off is
+ * is resized again. Carbon8 never starts a server, so one left off is
  * started in the console first. A failover's rerun repeats the same resize,
  * so its hint waits for the provider's support to finish or revert it, and
  * never suggests a start mid-resize: the provider documents none.

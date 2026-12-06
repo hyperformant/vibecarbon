@@ -1,5 +1,5 @@
 /**
- * The surfaces a vibecarbon user reads, for the censuses that keep something
+ * The surfaces a carbon8 user reads, for the censuses that keep something
  * out of all of them: a parked add-on
  * (tests/unit/docs/parked-addon-surface-census.test.ts) and a tier that is
  * not offered (tests/unit/docs/unoffered-tier-surface-census.test.ts).
@@ -84,9 +84,9 @@ export async function helpTexts(): Promise<[string, string][]> {
   );
   return [
     ...specs.map(({ entry, spec }): [string, string] => [
-      `vibecarbon ${entry.name} -h`,
+      `carbon8 ${entry.name} -h`,
       stripAnsi(renderHelp(spec)),
     ]),
-    ['vibecarbon -h', stripAnsi(list)],
+    ['carbon8 -h', stripAnsi(list)],
   ];
 }

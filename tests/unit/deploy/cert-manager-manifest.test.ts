@@ -8,7 +8,7 @@
  * warm redeploys included. The upstream args are a plain list, so the
  * client-side `kubectl apply -f <upstream>` replaced them wholesale and the
  * post-apply json patch appended the flags again: two rollouts per deploy. A
- * controller handoff can miss the restored Secret/vibecarbon-tls in its cache
+ * controller handoff can miss the restored Secret/carbon8-tls in its cache
  * ("Issuing certificate as Secret does not exist") and issue a new
  * certificate.
  *

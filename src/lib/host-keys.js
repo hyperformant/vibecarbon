@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { carbon8Home } from './carbon8-home.js';
 import { runCommandAsync } from './command.js';
-import { vibecarbonHome } from './vibecarbon-home.js';
 
 /**
  * Absolute path to the per-environment known_hosts file for SSH strict-checking.
@@ -15,12 +15,12 @@ import { vibecarbonHome } from './vibecarbon-home.js';
  * @returns {string}
  */
 export function knownHostsPath(env, cwd = process.cwd()) {
-  return join(cwd, '.vibecarbon', `known_hosts_${env}`);
+  return join(cwd, '.carbon8', `known_hosts_${env}`);
 }
 
 /**
  * Low-level writer shared by seedKnownHosts / forgetHostKey: overwrite
- * `khPath` with the given lines, enforcing `.vibecarbon/` 0o700 and file 0o600
+ * `khPath` with the given lines, enforcing `.carbon8/` 0o700 and file 0o600
  * even when the targets already exist (`mkdirSync`/`writeFileSync` only apply
  * `mode` on creation, so each is followed by `chmodSync`).
  *
@@ -39,7 +39,7 @@ function writeKnownHosts(khPath, hostKeyLines) {
  * Derive the per-environment known_hosts path from an SSH key path.
  *
  * Every SSH/SCP caller in the codebase already threads the deploy key path
- * (`.vibecarbon/deploy_key_<env>`). Placing
+ * (`.carbon8/deploy_key_<env>`). Placing
  * `known_hosts_<env>` beside it lets every caller pin host keys per-env
  * WITHOUT having to thread a separate `env` argument through helpers that
  * only receive `(ip, sshKeyPath)`. Self-consistent: the same key path always
@@ -59,7 +59,7 @@ export function knownHostsPathForKey(sshKeyPath) {
  * not mkdir the ControlPath parent) with owner-only permissions — a
  * world-readable socket dir would hand live sessions to any local user.
  */
-export const SSH_MUX_DIR = join(vibecarbonHome(), 'ssh-mux');
+export const SSH_MUX_DIR = join(carbon8Home(), 'ssh-mux');
 mkdirSync(SSH_MUX_DIR, { recursive: true, mode: 0o700 });
 
 /**
@@ -137,7 +137,7 @@ export function buildHostKeyOpts(sshKeyPath) {
  * Same option list keyed off an already-derived known_hosts path, for callers
  * that thread `khPath` directly (the k3s deploy path, k8s-ha repair flows).
  *
- * @param {string} khPath - absolute path to .vibecarbon/known_hosts_<env>
+ * @param {string} khPath - absolute path to .carbon8/known_hosts_<env>
  * @returns {string[]} argv `-o` tokens
  */
 export function buildHostKeyOptsForPath(khPath) {

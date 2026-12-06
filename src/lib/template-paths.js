@@ -4,7 +4,7 @@
  * npm's packer drops a fixed set of basenames from every tarball no matter
  * what package.json `files` or .npmignore say — `.gitignore` among them. So
  * carbon/ cannot ship a file literally named `.gitignore`: from the first
- * public release through 0.43.0 it silently did not, and `vibecarbon create`
+ * public release through 0.43.0 it silently did not, and `carbon8 create`
  * from the npm package aborted on its own .gitignore security check while
  * every test tier (which runs src/cli.js from the git checkout) stayed green.
  *

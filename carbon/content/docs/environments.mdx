@@ -6,12 +6,12 @@ order: 8
 
 ## Overview
 
-Vibecarbon supports multiple named environments. Each environment is an independent deployment with its own infrastructure, database, secrets, and configuration.
+Carbon8 supports multiple named environments. Each environment is an independent deployment with its own infrastructure, database, secrets, and configuration.
 
 ```bash
-vibecarbon deploy prod      # Production
-vibecarbon deploy staging   # Staging
-vibecarbon deploy dev       # Dev / preview
+carbon8 deploy prod      # Production
+carbon8 deploy staging   # Staging
+carbon8 deploy dev       # Dev / preview
 ```
 
 The environment name is free-form, so use any name that fits your workflow. `prod` (and its alias `production`) is the only special name and unlocks production-grade defaults.
@@ -35,7 +35,7 @@ If the CLI cannot reach the provider API it falls back to a built-in list,
 which is a best-effort snapshot rather than a guarantee; run the deploy prompt
 with a valid API token to select from live availability.
 
-All settings can be overridden interactively during the deploy prompt. After the first deploy, choices are saved to `.vibecarbon/state.json` and reused automatically on subsequent deploys. A copy goes to your project's state bucket, so [a second machine](/docs/deployment#working-from-a-second-machine) gets them too.
+All settings can be overridden interactively during the deploy prompt. After the first deploy, choices are saved to `.carbon8/state.json` and reused automatically on subsequent deploys. A copy goes to your project's state bucket, so [a second machine](/docs/deployment#working-from-a-second-machine) gets them too.
 
 ## Managing Multiple Environments
 
@@ -51,26 +51,26 @@ Each environment gets its own cluster, domain, and database. They share nothing 
 
 ## Node Scaling
 
-Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds are set during the `vibecarbon deploy` interactive prompt or in `.vibecarbon/state.json`.
+Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds are set during the `carbon8 deploy` interactive prompt or in `.carbon8/state.json`.
 
 ```bash
 # Pick mode interactively, including k8s/k8s-ha and worker bounds
-vibecarbon deploy prod
+carbon8 deploy prod
 
 # Scripted: explicit mode, region, and skip prompts (hel1 is a Hetzner region)
-vibecarbon deploy prod -mode k8s-ha -region hel1 -y
+carbon8 deploy prod -mode k8s-ha -region hel1 -y
 
 # A new environment on a different cloud (nyc3 is a DigitalOcean region)
-vibecarbon deploy staging -provider digitalocean -region nyc3 -mode compose -y
+carbon8 deploy staging -provider digitalocean -region nyc3 -mode compose -y
 ```
 
 `-provider` selects the cloud for a **new** environment, and `-region` takes that provider's own region ids. An environment keeps the provider it was first deployed with, so later deploys of the same environment don't repeat the flag. See [Choosing a provider](/docs/deployment#choosing-a-provider) for which modes and regions each cloud offers.
 
 Available modes: `compose`, `k8s`, and `k8s-ha`. `compose` runs one server, `k8s` runs a cluster, and `k8s-ha` runs a cluster plus a standby region. Mode availability varies by provider; see the provider table in [Deployment](/docs/deployment#choosing-a-provider) for the current list.
 
-To re-tune bounds or worker server types on an existing cluster, run `vibecarbon scale`, and the wizard walks you through what's changeable. Power users can seed a server-type change with `-type`, using an id from that environment's provider catalog (e.g. `vibecarbon scale prod -type cx33 -y` on Hetzner).
+To re-tune bounds or worker server types on an existing cluster, run `carbon8 scale`, and the wizard walks you through what's changeable. Power users can seed a server-type change with `-type`, using an id from that environment's provider catalog (e.g. `carbon8 scale prod -type cx33 -y` on Hetzner).
 
-To install the security updates waiting on an environment's servers and restart the ones that need it, run `vibecarbon update <env>`; see the [CLI reference](/docs/cli#update).
+To install the security updates waiting on an environment's servers and restart the ones that need it, run `carbon8 update <env>`; see the [CLI reference](/docs/cli#update).
 
 ## Backups
 
@@ -78,13 +78,13 @@ Backups run automatically on a schedule that differs by environment:
 
 ```bash
 # Create a manual backup
-vibecarbon backup staging
+carbon8 backup staging
 
 # List backups
-vibecarbon backup prod -l
+carbon8 backup prod -l
 
 # Restore (interactive picker)
-vibecarbon restore staging
+carbon8 restore staging
 ```
 
 See the [Deployment](/docs/deployment) guide for full backup and restore options.
@@ -94,7 +94,7 @@ See the [Deployment](/docs/deployment) guide for full backup and restore options
 To tear down an environment and all its infrastructure:
 
 ```bash
-vibecarbon destroy staging
+carbon8 destroy staging
 ```
 
 This removes the cluster, load balancers, volumes, and DNS records for that environment. Production environments prompt for confirmation before proceeding.

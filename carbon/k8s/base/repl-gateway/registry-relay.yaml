@@ -1,5 +1,5 @@
 # =============================================================================
-# VIBECARBON REGISTRY RELAY (HA k8s only, per standby image copy)
+# CARBON8 REGISTRY RELAY (HA k8s only, per standby image copy)
 # =============================================================================
 # The standby cluster pulls the app image from the primary's in-cluster
 # registry over WireGuard. The registry hostPort is bound to the primary
@@ -33,7 +33,7 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: registry-relay
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
     app: registry-relay
 spec:

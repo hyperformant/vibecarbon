@@ -32,9 +32,9 @@ describe('getUpdateNotice', () => {
     const lines = plain.split('\n');
     // The label and the indent must carry the meaning with colour stripped:
     // this is what a piped/logged/NO_COLOR terminal sees.
-    expect(lines).toEqual(['Update available 0.41.0 → 0.99.0', 'Run:', '  npm i -g vibecarbon']);
+    expect(lines).toEqual(['Update available 0.41.0 → 0.99.0', 'Run:', '  npm i -g carbon8']);
     // Nothing but the command on its line, so selecting it copies what you run.
-    expect(lines[2].trim()).toBe('npm i -g vibecarbon');
+    expect(lines[2].trim()).toBe('npm i -g carbon8');
     expect(lines[0]).not.toContain('npm');
   });
 
@@ -57,7 +57,7 @@ describe('refreshUpdateCache', () => {
     await refreshUpdateCache({ env: {}, stateDir: dir, fetchImpl });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const url = fetchImpl.mock.calls[0][0] as string;
-    expect(url).toBe('https://vibecarbon.com/api/v1/cli/version');
+    expect(url).toBe('https://carbon8.dev/api/v1/cli/version');
     expect(JSON.parse(readFileSync(cachePath(), 'utf-8')).latestVersion).toBe('0.42.0');
   });
 
@@ -74,10 +74,10 @@ describe('refreshUpdateCache', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('respects VIBECARBON_API_BASE', async () => {
+  it('respects CARBON8_API_BASE', async () => {
     const fetchImpl = okFetch('0.42.0');
     await refreshUpdateCache({
-      env: { VIBECARBON_API_BASE: 'http://localhost:3000' },
+      env: { CARBON8_API_BASE: 'http://localhost:3000' },
       stateDir: dir,
       fetchImpl,
     });

@@ -1,6 +1,6 @@
 /**
  * Turns a Step or MenuItem (src/lib/next/steps.js) and a project state
- * (src/lib/next/state.js) into the lines `vibecarbon ?` prints.
+ * (src/lib/next/state.js) into the lines `carbon8 ?` prints.
  *
  * Pure formatting: reuses the same `formatExamples` renderer every other
  * command's help text uses, so a "next" example looks identical to a `-h`
@@ -12,7 +12,7 @@ import { relative } from 'node:path';
 import { formatExamples } from '../cli/help.js';
 
 /**
- * 'vibecarbon scale prod' for an envScoped command when envName is given;
+ * 'carbon8 scale prod' for an envScoped command when envName is given;
  * '<name>' placeholders (e.g. deploy-another) are left as-is, never
  * substituted with envName.
  *
@@ -23,7 +23,7 @@ import { formatExamples } from '../cli/help.js';
 export function displayCommand(command, { envName = null, envScoped = false } = {}) {
   if (!command) return null;
   const parts = envScoped && envName ? [...command, envName] : command;
-  return ['vibecarbon', ...parts].join(' ');
+  return ['carbon8', ...parts].join(' ');
 }
 
 /** Drop the single trailing blank line formatExamples always appends. */
@@ -89,7 +89,7 @@ function deployedLine(env, now) {
  */
 export function stateLines(state, { now = new Date() } = {}) {
   if (state.kind === 'no-project') {
-    return ['Not in a Vibecarbon project.'];
+    return ['Not in a Carbon8 project.'];
   }
 
   const { project, localDev, configured, environments } = state;

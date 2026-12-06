@@ -54,7 +54,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -216,7 +216,7 @@ const TIERS: Record<
         minWorkers: 1,
         maxWorkers: 2,
         k3sVersion: 'v1.37.2+k3s1',
-        labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+        labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
         allowedSshIps: OPERATOR,
         allowedK8sApiIps: OPERATOR,
         k3sToken: 'SENTINEL-k3s-token',
@@ -236,7 +236,7 @@ const TIERS: Record<
         existingSshKeyId: '4242',
         location: Object.keys(P.REGIONS)[0],
         serverType: P.DEFAULT_COMPOSE_TYPE,
-        labels: { 'managed-by': 'vibecarbon', role: 'primary' },
+        labels: { 'managed-by': 'carbon8', role: 'primary' },
         allowedSshIps: OPERATOR,
         ...extra,
       }),
@@ -388,7 +388,7 @@ describe('HA firewall round trip census', () => {
         expect(canon(id, set.mock.calls[0][1])).toEqual(canon(id, withPeer));
       });
 
-      // `vibecarbon access` saves the new list, then pushes it (operator-ip.js):
+      // `carbon8 access` saves the new list, then pushes it (operator-ip.js):
       // the next up builds the program from the saved list, and must declare
       // exactly what the push left, the replication rule included.
       it.each([

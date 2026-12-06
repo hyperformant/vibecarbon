@@ -27,7 +27,7 @@ function environmentDeletes(text: string): string[] {
   return hits;
 }
 
-const BUILD_WORKFLOW = '.github/workflows/vibecarbon-build.yml';
+const BUILD_WORKFLOW = '.github/workflows/carbon8-build.yml';
 const DEPLOY_WORKFLOW = '.github/workflows/deploy.yml';
 
 describe('nothing at GitHub reaches the cluster', () => {
@@ -59,7 +59,7 @@ describe('nothing at GitHub reaches the cluster', () => {
   });
 
   it('nothing deletes at a GitHub Environment, and destroy never reaches GitHub', () => {
-    // An Environment vibecarbon did not make is the operator's own, with its
+    // An Environment carbon8 did not make is the operator's own, with its
     // protection rules and secrets.
     const files = sourceFiles(join(REPO_ROOT, 'src'), {
       exts: ['.js', '.mjs'],

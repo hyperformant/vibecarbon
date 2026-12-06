@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   findOrphanStacks,
   formatStackPath,
-  listVibecarbonStacks,
+  listCarbon8Stacks,
 } from '../../../src/lib/local-stacks.js';
 
 type Fake = {
@@ -48,13 +48,13 @@ const yippy: Fake = {
   project: 'yippy',
   dir: '/home/u/repos/yippy',
   files: '/home/u/repos/yippy/docker-compose.yml,/home/u/repos/yippy/docker-compose.override.yml',
-  net: 'yippy_vibecarbon-network',
+  net: 'yippy_carbon8-network',
 };
 
-describe('listVibecarbonStacks', () => {
+describe('listCarbon8Stacks', () => {
   it('groups containers by compose project', () => {
     const { fn } = fakeDocker([yippy, { ...yippy, name: 'yippy-auth', state: 'restarting' }]);
-    expect(listVibecarbonStacks({ execFile: fn })).toEqual([
+    expect(listCarbon8Stacks({ execFile: fn })).toEqual([
       {
         project: 'yippy',
         workingDir: '/home/u/repos/yippy',
@@ -70,21 +70,21 @@ describe('listVibecarbonStacks', () => {
     ]);
   });
 
-  it('ignores compose projects that are not on a vibecarbon network', () => {
+  it('ignores compose projects that are not on a carbon8 network', () => {
     const other = { ...yippy, name: 'pg-1', project: 'pg', net: 'pg_default' };
     const { fn } = fakeDocker([other]);
-    expect(listVibecarbonStacks({ execFile: fn })).toEqual([]);
+    expect(listCarbon8Stacks({ execFile: fn })).toEqual([]);
   });
 
   it('matches the network name exactly, not by suffix', () => {
-    const lookalike = { ...yippy, net: 'yippy_other_vibecarbon-network' };
+    const lookalike = { ...yippy, net: 'yippy_other_carbon8-network' };
     const { fn } = fakeDocker([lookalike]);
-    expect(listVibecarbonStacks({ execFile: fn })).toEqual([]);
+    expect(listCarbon8Stacks({ execFile: fn })).toEqual([]);
   });
 
   it('returns [] without calling inspect when there are no compose containers', () => {
     const { fn, calls } = fakeDocker([]);
-    expect(listVibecarbonStacks({ execFile: fn })).toEqual([]);
+    expect(listCarbon8Stacks({ execFile: fn })).toEqual([]);
     expect(calls.map((a) => a[0])).toEqual(['ps']);
   });
 
@@ -92,18 +92,18 @@ describe('listVibecarbonStacks', () => {
     const fn = () => {
       throw new Error('spawn docker ENOENT');
     };
-    expect(listVibecarbonStacks({ execFile: fn })).toEqual([]);
+    expect(listCarbon8Stacks({ execFile: fn })).toEqual([]);
   });
 
   it('returns [] on unparseable inspect output', () => {
     const fn = (_c: string, args: string[]) => (args[0] === 'ps' ? 'id0' : '{not json');
-    expect(listVibecarbonStacks({ execFile: fn })).toEqual([]);
+    expect(listCarbon8Stacks({ execFile: fn })).toEqual([]);
   });
 
   it('passes a timeout to every docker call', () => {
     const { fn, calls } = fakeDocker([yippy]);
     const seen: unknown[] = [];
-    listVibecarbonStacks({
+    listCarbon8Stacks({
       execFile: (c: string, a: string[], o: { timeout?: number }) => {
         seen.push(o.timeout);
         return fn(c, a);

@@ -223,7 +223,7 @@ describe('awaitNodesJoined', () => {
     );
     expect(err.message).toMatch(/nothing was retried or replaced/);
     // The command ends its line, and the message ends with it.
-    expect(lines.at(-1)).toBe('  vibecarbon deploy ci4 -full');
+    expect(lines.at(-1)).toBe('  carbon8 deploy ci4 -full');
     expect(err.message).not.toMatch(DASHES);
   });
 
@@ -406,11 +406,11 @@ describe('nodesNeverJoinedNextStep', () => {
     expect(lines[0]).toBe('nothing was retried or replaced.');
     expect(step).toMatch(/Restart it in the Linode console/);
     // Restarted, a plain deploy picks up where it stopped.
-    expect(lines).toContain('  vibecarbon deploy prod');
+    expect(lines).toContain('  carbon8 deploy prod');
     // Replaced, the node goes first (k3s keeps its name and password).
     const del = lines.indexOf('  kubectl delete node p-db');
-    expect(del).toBeGreaterThan(lines.indexOf('  vibecarbon deploy prod'));
-    expect(lines.at(-1)).toBe('  vibecarbon deploy prod -full');
+    expect(del).toBeGreaterThan(lines.indexOf('  carbon8 deploy prod'));
+    expect(lines.at(-1)).toBe('  carbon8 deploy prod -full');
     expect(step).not.toMatch(DASHES);
     // Lowercase CLI voice: every line starts lowercase or with a command.
     for (const line of lines) expect(line).toMatch(/^( {2}|[a-z])/);
@@ -422,7 +422,7 @@ describe('nodesNeverJoinedNextStep', () => {
     ]);
     expect(step).toMatch(/never registered in the Hetzner Cloud console/);
     expect(step).not.toMatch(/kubectl delete node|Restart it/);
-    expect(step.split('\n').at(-1)).toBe('  vibecarbon deploy prod -full');
+    expect(step.split('\n').at(-1)).toBe('  carbon8 deploy prod -full');
     for (const line of step.split('\n')) expect(line).toMatch(/^( {2}|[a-z])/);
   });
 });

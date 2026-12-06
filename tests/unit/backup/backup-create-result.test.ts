@@ -1,5 +1,5 @@
 /**
- * `vibecarbon backup <env> -action create` reports what the backup did.
+ * `carbon8 backup <env> -action create` reports what the backup did.
  *
  * It prints the pushed base backup's name, exits 1 on a skip (a "backup" that
  * took nothing is not a success), and exits 1 when retention failed after a
@@ -125,7 +125,7 @@ describe('backup create while a compose scale cutover is journaled', () => {
         },
       }),
     ).rejects.toThrow(
-      'Refusing to back up "prod": a compose scale stopped mid-cutover (old server 10.0.0.5, new server 10.0.0.9); rerun `vibecarbon scale prod`',
+      'Refusing to back up "prod": a compose scale stopped mid-cutover (old server 10.0.0.5, new server 10.0.0.9); rerun `carbon8 scale prod`',
     );
     expect(backupCompose).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 /**
  * The e2e `update` step: mark a restart due on one server, see every surface
- * report it, run `vibecarbon update`, see it clear, and hold the measured
+ * report it, run `carbon8 update`, see it clear, and hold the measured
  * downtime to the plan. The checks run here against fakes: a CLI, a fetch, ssh
  * and a clock that only moves when the code sleeps.
  */
@@ -149,7 +149,7 @@ function fakes(mode: 'compose-ha' | 'k8s', world: World, planName: string, hostN
             metadata: {
               name: hostName,
               annotations: {
-                'vibecarbon.dev/host-state': annotation(
+                'carbon8.dev/host-state': annotation(
                   hostName,
                   world.due || (world.updated && !world.annotationClears),
                 ),

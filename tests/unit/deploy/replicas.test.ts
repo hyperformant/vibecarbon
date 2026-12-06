@@ -21,7 +21,7 @@ describe('replicasPatchArgv', () => {
     expect(FLUX_KEPT_FIELD_MANAGER).toBe('flux-client-side-apply');
     expect(replicasPatchArgv({ name: 'app', replicas: 2 })).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'patch',
       'deployment/app',
       '--type=merge',
@@ -53,7 +53,7 @@ describe('replicasPatchArgv', () => {
 
   it('replicasCommand is the same write as one line to paste', () => {
     expect(replicasCommand({ name: 'n8n', replicas: 1 })).toBe(
-      `kubectl -n vibecarbon patch deployment/n8n --type=merge -p '{"spec":{"replicas":1}}' --field-manager=flux-client-side-apply`,
+      `kubectl -n carbon8 patch deployment/n8n --type=merge -p '{"spec":{"replicas":1}}' --field-manager=flux-client-side-apply`,
     );
   });
 
@@ -83,8 +83,8 @@ describe('raiseReplicasTo', () => {
 
   it('raises each workload below its floor, leaves the rest and skips one not there', async () => {
     const { calls, kubectl } = cluster({
-      vibecarbon: { app: 1, redis: 0, n8n: 1, db: 1 },
-      'vibecarbon-observability': { grafana: 0 },
+      carbon8: { app: 1, redis: 0, n8n: 1, db: 1 },
+      'carbon8-observability': { grafana: 0 },
     });
     const raised = await raiseReplicasTo({
       env: {},
@@ -94,28 +94,24 @@ describe('raiseReplicasTo', () => {
         { name: 'redis', replicas: 1 },
         { name: 'n8n', replicas: 1 },
         { name: 'metabase', replicas: 1 },
-        { namespace: 'vibecarbon-observability', name: 'grafana', replicas: 1 },
+        { namespace: 'carbon8-observability', name: 'grafana', replicas: 1 },
       ],
     });
-    expect(raised).toEqual([
-      'vibecarbon/app',
-      'vibecarbon/redis',
-      'vibecarbon-observability/grafana',
-    ]);
+    expect(raised).toEqual(['carbon8/app', 'carbon8/redis', 'carbon8-observability/grafana']);
     // One read per namespace, then a patch for each one raised.
     expect(calls.filter((a) => a[2] === 'get').map((a) => a[1])).toEqual([
-      'vibecarbon',
-      'vibecarbon-observability',
+      'carbon8',
+      'carbon8-observability',
     ]);
     expect(calls.filter((a) => a[2] === 'patch')).toEqual([
       replicasPatchArgv({ name: 'app', replicas: 2 }),
       replicasPatchArgv({ name: 'redis', replicas: 1 }),
-      replicasPatchArgv({ namespace: 'vibecarbon-observability', name: 'grafana', replicas: 1 }),
+      replicasPatchArgv({ namespace: 'carbon8-observability', name: 'grafana', replicas: 1 }),
     ]);
   });
 
   it('never lowers a count the HPA raised', async () => {
-    const { calls, kubectl } = cluster({ vibecarbon: { app: 7 } });
+    const { calls, kubectl } = cluster({ carbon8: { app: 7 } });
     await expect(
       raiseReplicasTo({ env: {}, kubectl, workloads: [{ name: 'app', replicas: 2 }] }),
     ).resolves.toEqual([]);

@@ -27,16 +27,16 @@ describe('renderHelp', () => {
           },
         ],
         examples: [
-          { command: 'vibecarbon backup', description: 'prompts for env and action' },
-          { command: 'vibecarbon backup prod -l', description: 'list prod backups' },
+          { command: 'carbon8 backup', description: 'prompts for env and action' },
+          { command: 'carbon8 backup prod -l', description: 'list prod backups' },
         ],
       }),
     );
 
     // Title.
-    expect(out).toContain('Vibecarbon Backup - Create or manage database backups');
+    expect(out).toContain('Carbon8 Backup - Create or manage database backups');
     // Usage.
-    expect(out).toContain('vibecarbon backup [env] [flags]');
+    expect(out).toContain('carbon8 backup [env] [flags]');
     // Argument table (positional shows up as [optional]).
     expect(out).toContain('[env]');
     // Flag table — single-dash forms only, never double-dash.
@@ -46,7 +46,7 @@ describe('renderHelp', () => {
     // Enum values surface in the description.
     expect(out).toContain('(create|list|download)');
     // Examples.
-    expect(out).toContain('vibecarbon backup');
+    expect(out).toContain('carbon8 backup');
     expect(out).toContain('# prompts for env and action');
     expect(out).toContain('# list prod backups');
   });
@@ -84,9 +84,9 @@ describe('renderHelp', () => {
 
   it('omits sections that have no content', () => {
     const out = strip(renderHelp({ name: 'simple', summary: 'no flags or args' }));
-    expect(out).toContain('Vibecarbon Simple - no flags or args');
+    expect(out).toContain('Carbon8 Simple - no flags or args');
     expect(out).toContain('USAGE');
-    expect(out).toContain('vibecarbon simple');
+    expect(out).toContain('carbon8 simple');
     expect(out).not.toContain('ARGUMENTS');
     expect(out).not.toContain('FLAGS');
     expect(out).not.toContain('EXAMPLES');
@@ -94,13 +94,13 @@ describe('renderHelp', () => {
 
   it('formats required vs optional positionals distinctly', () => {
     const required = strip(renderHelp({ name: 'x', positional: [{ name: 'feature' }] }));
-    expect(required).toContain('vibecarbon x <feature>');
+    expect(required).toContain('carbon8 x <feature>');
     expect(required).toContain('<feature>');
 
     const optional = strip(
       renderHelp({ name: 'x', positional: [{ name: 'env', optional: true }] }),
     );
-    expect(optional).toContain('vibecarbon x [env]');
+    expect(optional).toContain('carbon8 x [env]');
     expect(optional).toContain('[env]');
   });
 
@@ -111,7 +111,7 @@ describe('renderHelp', () => {
         positional: [{ name: 'features', variadic: true, optional: true }],
       }),
     );
-    expect(out).toContain('vibecarbon add [features...]');
+    expect(out).toContain('carbon8 add [features...]');
   });
 
   it('renders trailing newline so the output is terminal-clean', () => {
@@ -124,24 +124,22 @@ describe('formatExampleCommand', () => {
   const CYAN = '\x1b[36m';
   const RESET = '\x1b[0m';
 
-  it('colours `vibecarbon <command>` cyan and leaves the rest plain', () => {
-    expect(formatExampleCommand('vibecarbon backup prod -l')).toBe(
-      `${CYAN}vibecarbon${RESET} ${CYAN}backup${RESET} prod -l`,
+  it('colours `carbon8 <command>` cyan and leaves the rest plain', () => {
+    expect(formatExampleCommand('carbon8 backup prod -l')).toBe(
+      `${CYAN}carbon8${RESET} ${CYAN}backup${RESET} prod -l`,
     );
   });
 
-  it('colours a bare `vibecarbon <command>`', () => {
-    expect(formatExampleCommand('vibecarbon up')).toBe(
-      `${CYAN}vibecarbon${RESET} ${CYAN}up${RESET}`,
-    );
+  it('colours a bare `carbon8 <command>`', () => {
+    expect(formatExampleCommand('carbon8 up')).toBe(`${CYAN}carbon8${RESET} ${CYAN}up${RESET}`);
   });
 
-  it('leaves a non-vibecarbon line untouched', () => {
+  it('leaves a non-carbon8 line untouched', () => {
     expect(formatExampleCommand('cd my-app')).toBe('cd my-app');
   });
 
-  it('leaves a bare `vibecarbon` with no command untouched except the word itself', () => {
-    expect(formatExampleCommand('vibecarbon')).toBe(`${CYAN}vibecarbon${RESET}`);
+  it('leaves a bare `carbon8` with no command untouched except the word itself', () => {
+    expect(formatExampleCommand('carbon8')).toBe(`${CYAN}carbon8${RESET}`);
   });
 });
 
@@ -150,9 +148,9 @@ describe('renderHelp EXAMPLES colouring', () => {
     const out = renderHelp({
       name: 'backup',
       summary: 'x',
-      examples: [{ command: 'vibecarbon backup prod -l', description: 'list prod backups' }],
+      examples: [{ command: 'carbon8 backup prod -l', description: 'list prod backups' }],
     });
-    expect(out).toContain(formatExampleCommand('vibecarbon backup prod -l'));
+    expect(out).toContain(formatExampleCommand('carbon8 backup prod -l'));
     expect(out).toContain('\x1b[90m# list prod backups\x1b[0m');
     expect(out).not.toContain('\x1b[2m# list prod backups');
   });
@@ -162,8 +160,8 @@ describe('formatExampleCommand whitespace', () => {
   const CYAN = '\x1b[36m';
   const RESET = '\x1b[0m';
   it('preserves leading and trailing whitespace around a coloured command', () => {
-    expect(formatExampleCommand('  vibecarbon up\n')).toBe(
-      `  ${CYAN}vibecarbon${RESET} ${CYAN}up${RESET}\n`,
+    expect(formatExampleCommand('  carbon8 up\n')).toBe(
+      `  ${CYAN}carbon8${RESET} ${CYAN}up${RESET}\n`,
     );
   });
 });
@@ -171,15 +169,15 @@ describe('formatExampleCommand whitespace', () => {
 describe('formatExamples', () => {
   it('renders comment, commands, and a trailing blank per group', () => {
     const lines = formatExamples([
-      { description: 'Create a new project', commands: ['vibecarbon create my-app', 'cd my-app'] },
-      { commands: ['vibecarbon up'] },
+      { description: 'Create a new project', commands: ['carbon8 create my-app', 'cd my-app'] },
+      { commands: ['carbon8 up'] },
     ]).map(strip);
     expect(lines).toEqual([
       '  # Create a new project',
-      '  vibecarbon create my-app',
+      '  carbon8 create my-app',
       '  cd my-app',
       '',
-      '  vibecarbon up',
+      '  carbon8 up',
       '',
     ]);
   });
@@ -188,10 +186,10 @@ describe('formatExamples', () => {
     const out = renderHelp({
       name: 'backup',
       summary: 'x',
-      examples: [{ command: 'vibecarbon backup prod -l', description: 'list prod backups' }],
+      examples: [{ command: 'carbon8 backup prod -l', description: 'list prod backups' }],
     });
     const expected = formatExamples([
-      { description: 'list prod backups', commands: ['vibecarbon backup prod -l'] },
+      { description: 'list prod backups', commands: ['carbon8 backup prod -l'] },
     ]);
     expect(out).toContain(expected.join('\n').trimEnd());
   });

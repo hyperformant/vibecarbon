@@ -115,8 +115,8 @@ const LETSGO_PS = [
   'letsgo-db\trunning\tUp 15 minutes (healthy)',
   'letsgo-traefik\trunning\tUp 15 minutes',
   // A different project sharing the host — must be ignored.
-  'vibecarbon-db\trunning\tUp 20 minutes (healthy)',
-  'vibecarbon-app\trunning\tUp 20 minutes',
+  'carbon8-db\trunning\tUp 20 minutes (healthy)',
+  'carbon8-app\trunning\tUp 20 minutes',
 ].join('\n');
 
 describe('checkDockerContainers', () => {
@@ -171,7 +171,7 @@ describe('checkDockerContainers', () => {
 
   it('returns an empty list when no containers of the project exist', async () => {
     const rows = await checkDockerContainers('letsgo', {
-      runCommand: fakeDocker({ ps: 'vibecarbon-db\trunning\tUp 1 hour (healthy)\n' }),
+      runCommand: fakeDocker({ ps: 'carbon8-db\trunning\tUp 1 hour (healthy)\n' }),
     });
     expect(rows).toEqual([]);
   });

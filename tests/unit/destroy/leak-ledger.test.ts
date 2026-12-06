@@ -326,7 +326,7 @@ describe('isLeakReportLine against what destroy actually prints', () => {
     expect(isLeakReportLine('|    LEAK       server         p-db (id 1): delete failed')).toBe(
       true,
     );
-    expect(isLeakReportLine('|      ↳ Run `vibecarbon destroy d4` again')).toBe(false);
+    expect(isLeakReportLine('|      ↳ Run `carbon8 destroy d4` again')).toBe(false);
     expect(isLeakReportLine('│  [volume] DEFERRED pvc-1, kept because ...')).toBe(false);
   });
 
@@ -337,7 +337,7 @@ describe('isLeakReportLine against what destroy actually prints', () => {
       resourceClass: 'server',
       resource: 'p-d4-standby-db (id 614595377)',
       reason: 'still in Pulumi stack d4-standby',
-      hint: 'Run `vibecarbon destroy d4` again to finish',
+      hint: 'Run `carbon8 destroy d4` again to finish',
     });
     ledger.leak({ resourceClass: 'network', resource: 'p-d4-standby-network', reason: 'boom' });
 

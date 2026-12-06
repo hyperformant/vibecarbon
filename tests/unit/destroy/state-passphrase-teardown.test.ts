@@ -1,5 +1,5 @@
 /**
- * `vibecarbon destroy` still removes the servers when this project's state
+ * `carbon8 destroy` still removes the servers when this project's state
  * passphrase cannot open the Pulumi state: missing, mismatched, too weak, or
  * a value Pulumi refuses. Destroy is the escape hatch the undecryptable-state
  * error points at, so it must not need the thing that is broken.
@@ -54,7 +54,7 @@ vi.mock('@pulumi/pulumi/automation/index.js', async () =>
   (await import('../../_shared/fake-pulumi-workspace.js')).fakeAutomationModule(),
 );
 
-// What git's HEAD holds for the project's .vibecarbon.json (lib/git-head.js).
+// What git's HEAD holds for the project's .carbon8.json (lib/git-head.js).
 // Not a git checkout unless a test says so: then only this process's own
 // making counts as "made here", the rule outside git.
 type HeadRead =
@@ -66,9 +66,9 @@ let gitHead: (dir: string) => HeadRead = () => ({ state: 'no-git' });
 vi.mock('../../../src/lib/git-head.js', () => ({
   readProjectConfigAtHead: (dir: string) => gitHead(dir),
 }));
-/** `git commit` of .vibecarbon.json as it is now: HEAD holds this copy from here on. */
+/** `git commit` of .carbon8.json as it is now: HEAD holds this copy from here on. */
 const commitManifest = (dir: string) => {
-  const content = readFileSync(join(dir, '.vibecarbon.json'), 'utf8');
+  const content = readFileSync(join(dir, '.carbon8.json'), 'utf8');
   gitHead = () => ({ state: 'committed', content });
 };
 
@@ -106,7 +106,7 @@ let storageKeys = true;
 const LABELLED_SERVER = {
   id: 21,
   name: 'proj-e1-master',
-  labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e1', role: 'master' },
+  labels: { 'managed-by': 'carbon8', project: 'proj', environment: 'e1', role: 'master' },
 };
 const SPECIFIC: Record<string, (...args: unknown[]) => unknown> = {
   listServersDetailed: async () => ({
@@ -259,21 +259,21 @@ const removals = () => fakePulumi.calls.filter((c) => c.startsWith('removeStack:
 let dir: string;
 
 /**
- * A project whose .vibecarbon.json records PASSPHRASE's fingerprint, or
+ * A project whose .carbon8.json records PASSPHRASE's fingerprint, or
  * nothing at all (`recorded: false`: a clone that never had it).
  */
 function project({ value, recorded = true }: { value?: string; recorded?: boolean }) {
   dir = createTempDir('destroy-passphrase-');
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     `${JSON.stringify(recorded ? { stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } } : {})}\n`,
   );
   vi.spyOn(process, 'cwd').mockReturnValue(dir);
   if (value === undefined) {
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', undefined);
-    delete process.env.VIBECARBON_STATE_PASSPHRASE;
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', undefined);
+    delete process.env.CARBON8_STATE_PASSPHRASE;
   } else {
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', value);
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', value);
   }
 }
 
@@ -302,7 +302,7 @@ afterEach(() => {
 
 describe('compose: provider API plus `stack rm --force`, whatever the passphrase', () => {
   it.each([
-    ['missing', undefined, "VIBECARBON_STATE_PASSPHRASE isn't set"],
+    ['missing', undefined, "CARBON8_STATE_PASSPHRASE isn't set"],
     ['mismatched', OTHER_PASSPHRASE, "doesn't match"],
   ])(
     'passphrase %s: the server goes, the stack record goes, and a warning says why it could',
@@ -421,13 +421,13 @@ describe('k8s, refused before Pulumi ran: the record goes only when the backstop
     expect(rest).toEqual([]);
     expect(entry.severity).toBe('unverified');
     expect(entry.resource).toBe('e1');
-    expect(entry.reason).toContain("VIBECARBON_STATE_PASSPHRASE isn't set");
+    expect(entry.reason).toContain("CARBON8_STATE_PASSPHRASE isn't set");
     expect(entry.reason).toContain('stack record was kept');
     expect(entry.hint).toContain(
-      "Copy this project's VIBECARBON_STATE_PASSPHRASE into .env.local from where you saved it, then run `vibecarbon destroy e1` again",
+      "Copy this project's CARBON8_STATE_PASSPHRASE into .env.local from where you saved it, then run `carbon8 destroy e1` again",
     );
     expect(entry.hint).toContain(
-      "If it's lost for good, delete the `stateEncryption` entry from .vibecarbon.json, then run `vibecarbon destroy e1` again",
+      "If it's lost for good, delete the `stateEncryption` entry from .carbon8.json, then run `carbon8 destroy e1` again",
     );
     expect(entry.hint).not.toContain('—');
     // Kept for the retry that can read it.
@@ -506,7 +506,7 @@ describe('k8s, Pulumi refused the passphrase: the record goes on every provider'
       "Its reserved IPs labelled for this stack, if any, were released; any that weren't are listed in this report.",
     );
     // No record left to retry against, so no retry is promised.
-    expect(entry.hint).not.toContain('vibecarbon destroy');
+    expect(entry.hint).not.toContain('carbon8 destroy');
     // The environment entry goes: a re-run can reach nothing the line names.
     // The exit code still says something may be left.
     expect(ctx.results.pulumiDestroyFailed).toBe(false);
@@ -636,10 +636,10 @@ describe('k8s, Pulumi refused a passphrase this run made: the real one may exist
     expect(rest).toEqual([]);
     expect(entry.reason).toContain("the passphrase this run made doesn't decrypt it");
     expect(entry.hint).toContain(
-      "If the project has one, pull the latest .vibecarbon.json (dropping the `stateEncryption` entry this run wrote) and copy the project's VIBECARBON_STATE_PASSPHRASE into .env.local in place of the new one, then run `vibecarbon destroy e1` again.",
+      "If the project has one, pull the latest .carbon8.json (dropping the `stateEncryption` entry this run wrote) and copy the project's CARBON8_STATE_PASSPHRASE into .env.local in place of the new one, then run `carbon8 destroy e1` again.",
     );
     expect(entry.hint).toContain(
-      "If it's lost for good, run `vibecarbon destroy e1` again as it is: that run removes the record.",
+      "If it's lost for good, run `carbon8 destroy e1` again as it is: that run removes the record.",
     );
     expect(entry.hint).not.toContain('—');
     expect(ctx.results.pulumiDestroyFailed).toBe(true);
@@ -671,7 +671,7 @@ describe('k8s, Pulumi refused a passphrase this run made: the real one may exist
     // step writes onto the file as it is then (writeProjectLevelFields), so
     // a kept entry never drops it.
     project({ value: undefined, recorded: false });
-    const path = join(dir, '.vibecarbon.json');
+    const path = join(dir, '.carbon8.json');
     writeFileSync(path, `${JSON.stringify({ projectName: 'proj', environments: { e1: {} } })}\n`);
     fakePulumi.refuseReads(passphraseRefusal);
     backstop = false;
@@ -688,7 +688,7 @@ describe('k8s, Pulumi refused a passphrase this run made: the real one may exist
     const saved = readProjectConfigFile(dir);
     const made = parseDotenv(
       readFileSync(join(dir, '.env.local'), 'utf8'),
-    ).VIBECARBON_STATE_PASSPHRASE;
+    ).CARBON8_STATE_PASSPHRASE;
     expect(made).toBeTruthy();
     expect(saved.stateEncryption).toEqual({ fingerprint: statePassphraseFingerprint(made ?? '') });
     expect(saved.stateBucketGeneration).toMatch(/^[0-9a-f]{6}$/);
@@ -732,19 +732,19 @@ describe("k8s in a git checkout: a refused passphrase whose fingerprint isn't co
     expect(entry.reason).toContain(
       "the passphrase this clone made, whose fingerprint isn't committed, doesn't decrypt it",
     );
-    // HEAD has no .vibecarbon.json at all: gitignored, or never added. The
+    // HEAD has no .carbon8.json at all: gitignored, or never added. The
     // hint names that, and says to commit the file the team relies on.
     expect(entry.hint).toContain(
-      "This clone's .vibecarbon.json isn't in any commit (.gitignore lists it, or it was never added), so the state passphrase fingerprint it records counts as made here, and that passphrase can't read this state.",
+      "This clone's .carbon8.json isn't in any commit (.gitignore lists it, or it was never added), so the state passphrase fingerprint it records counts as made here, and that passphrase can't read this state.",
     );
     expect(entry.hint).toContain(
-      'If a teammate deployed this project, pull the latest .vibecarbon.json and copy their VIBECARBON_STATE_PASSPHRASE into .env.local, then run `vibecarbon destroy e1` again.',
+      'If a teammate deployed this project, pull the latest .carbon8.json and copy their CARBON8_STATE_PASSPHRASE into .env.local, then run `carbon8 destroy e1` again.',
     );
     expect(entry.hint).toContain(
-      'Your team relies on .vibecarbon.json: if .gitignore lists it, take it out, and commit the file once it records the passphrase your team uses.',
+      'Your team relies on .carbon8.json: if .gitignore lists it, take it out, and commit the file once it records the passphrase your team uses.',
     );
     expect(entry.hint).toContain(
-      'If the passphrase that wrote this state is lost for good, commit .vibecarbon.json, then run `vibecarbon destroy e1` again: that run removes the record.',
+      'If the passphrase that wrote this state is lost for good, commit .carbon8.json, then run `carbon8 destroy e1` again: that run removes the record.',
     );
 
     // HEAD records another fingerprint (a teammate's, say): still made here,
@@ -758,11 +758,11 @@ describe("k8s in a git checkout: a refused passphrase whose fingerprint isn't co
     await run('destroyK8sInfra', rerun);
     const tracked = stillKept(rerun);
     expect(tracked.hint).toContain(
-      "This clone's .vibecarbon.json records a state passphrase fingerprint that isn't committed, so the passphrase was most likely made here, and it can't read this state.",
+      "This clone's .carbon8.json records a state passphrase fingerprint that isn't committed, so the passphrase was most likely made here, and it can't read this state.",
     );
     expect(tracked.hint).not.toContain('.gitignore');
     expect(tracked.hint).toContain(
-      'If the passphrase that wrote this state is lost for good, commit .vibecarbon.json, then run `vibecarbon destroy e1` again: that run removes the record.',
+      'If the passphrase that wrote this state is lost for good, commit .carbon8.json, then run `carbon8 destroy e1` again: that run removes the record.',
     );
 
     // Committed as the project's: no value this project has reads it, and
@@ -788,16 +788,16 @@ describe("k8s in a git checkout: a refused passphrase whose fingerprint isn't co
 
     const entry = stillKept(ctx);
     expect(entry.hint).toContain(
-      "vibecarbon couldn't check with git whether this clone's .vibecarbon.json fingerprint is committed (git said: fatal: detected dubious ownership in repository at '/srv/proj'), so it kept the record: the passphrase that reads it may be a teammate's.",
+      "carbon8 couldn't check with git whether this clone's .carbon8.json fingerprint is committed (git said: fatal: detected dubious ownership in repository at '/srv/proj'), so it kept the record: the passphrase that reads it may be a teammate's.",
     );
     expect(entry.hint).toContain(
-      'If a teammate deployed this project, pull the latest .vibecarbon.json and copy their VIBECARBON_STATE_PASSPHRASE into .env.local, then run `vibecarbon destroy e1` again.',
+      'If a teammate deployed this project, pull the latest .carbon8.json and copy their CARBON8_STATE_PASSPHRASE into .env.local, then run `carbon8 destroy e1` again.',
     );
   });
 
   it('the lost-for-good path: delete stateEncryption, destroy (kept), commit, destroy again (removed)', async () => {
     // The old passphrase is gone and its fingerprint deleted from the
-    // committed .vibecarbon.json.
+    // committed .carbon8.json.
     project({ value: undefined, recorded: false });
     gitHead = () => ({ state: 'committed', content: '{}\n' });
     fakePulumi.refuseReads(passphraseRefusal);
@@ -810,7 +810,7 @@ describe("k8s in a git checkout: a refused passphrase whose fingerprint isn't co
     const entry = stillKept(first);
     expect(entry.reason).toContain("the passphrase this run made doesn't decrypt it");
     expect(entry.hint).toContain(
-      "If it's lost for good, commit .vibecarbon.json, then run `vibecarbon destroy e1` again: that run removes the record.",
+      "If it's lost for good, commit .carbon8.json, then run `carbon8 destroy e1` again: that run removes the record.",
     );
     expect(entry.hint).not.toContain('as it is');
 
@@ -865,39 +865,39 @@ describe('k8s-ha: each stack of the pair is settled, under its own name', () => 
 });
 
 describe('the way back names what to fix, for each reason and each store', () => {
-  const KEY = 'VIBECARBON_STATE_PASSPHRASE';
+  const KEY = 'CARBON8_STATE_PASSPHRASE';
   const LOST =
     ", and once more if it asks: this state can't be read without the old passphrase, so destroy removes the record.";
   it.each([
     [
       'missing',
       undefined,
-      `Copy this project's ${KEY} into .env.local from where you saved it, then run \`vibecarbon destroy e1\` again`,
-      "If it's lost for good, delete the `stateEncryption` entry from .vibecarbon.json, then run `vibecarbon destroy e1` again",
+      `Copy this project's ${KEY} into .env.local from where you saved it, then run \`carbon8 destroy e1\` again`,
+      "If it's lost for good, delete the `stateEncryption` entry from .carbon8.json, then run `carbon8 destroy e1` again",
     ],
     [
       'mismatch',
       'shell',
-      `The ${KEY} in your shell environment wins over .env.local and isn't this project's. Unset it so vibecarbon reads .env.local, or set it to this project's value`,
-      `If it's lost for good, unset ${KEY} in your shell and delete the \`stateEncryption\` entry from .vibecarbon.json, then`,
+      `The ${KEY} in your shell environment wins over .env.local and isn't this project's. Unset it so carbon8 reads .env.local, or set it to this project's value`,
+      `If it's lost for good, unset ${KEY} in your shell and delete the \`stateEncryption\` entry from .carbon8.json, then`,
     ],
     [
       'mismatch',
       'env-local',
       `The ${KEY} in .env.local isn't this project's. Replace it with the value you saved for this project`,
-      "If it's lost for good, delete the `stateEncryption` entry from .vibecarbon.json, then",
+      "If it's lost for good, delete the `stateEncryption` entry from .carbon8.json, then",
     ],
     [
       'invalid',
       'shell',
-      `The ${KEY} in your shell environment is too weak to be this project's. Unset it so vibecarbon reads .env.local`,
-      `If it's lost for good, unset ${KEY} in your shell and delete the \`stateEncryption\` entry from .vibecarbon.json, then`,
+      `The ${KEY} in your shell environment is too weak to be this project's. Unset it so carbon8 reads .env.local`,
+      `If it's lost for good, unset ${KEY} in your shell and delete the \`stateEncryption\` entry from .carbon8.json, then`,
     ],
     [
       'invalid',
       'env-local',
       `The ${KEY} in .env.local is too weak to be this project's. Replace it with the value you saved for this project`,
-      `If it's lost for good, delete the ${KEY} line from .env.local and the \`stateEncryption\` entry from .vibecarbon.json, then`,
+      `If it's lost for good, delete the ${KEY} line from .env.local and the \`stateEncryption\` entry from .carbon8.json, then`,
     ],
   ])('%s from %s', (reason, source, fix, lost) => {
     const hint = passphraseRecoveryHint({ reason, source }, 'e1');
@@ -970,7 +970,7 @@ describe('settleUnreadableStacks: a record it cannot remove is kept for the retr
     await done;
     expect(removed).toEqual([]);
     const [entry] = results.leaks.entries;
-    expect(entry.hint).toContain("Copy this project's VIBECARBON_STATE_PASSPHRASE into .env.local");
+    expect(entry.hint).toContain("Copy this project's CARBON8_STATE_PASSPHRASE into .env.local");
     expect(entry.hint).toContain("object-storage credentials couldn't be resolved");
   });
 
@@ -984,8 +984,8 @@ describe('settleUnreadableStacks: a record it cannot remove is kept for the retr
     expect(removed).toEqual([]);
     expect(results.pulumiDestroyFailed).toBe(true);
     const [entry] = results.leaks.entries;
-    expect(entry.reason).toContain("VIBECARBON_STATE_PASSPHRASE isn't set");
-    expect(entry.hint).toContain("Copy this project's VIBECARBON_STATE_PASSPHRASE into .env.local");
+    expect(entry.reason).toContain("CARBON8_STATE_PASSPHRASE isn't set");
+    expect(entry.hint).toContain("Copy this project's CARBON8_STATE_PASSPHRASE into .env.local");
   });
 
   it("a pair is judged against the sweeps, not against the first stack's own line", async () => {
@@ -1030,7 +1030,7 @@ describe('settleUnreadableStacks: a record it cannot remove is kept for the retr
     expect(results.pulumiDestroyFailed).toBe(true);
     const [entry] = results.leaks.entries;
     expect(entry.reason).toContain('removing its stack record failed: SlowDown');
-    expect(entry.hint).toContain('`vibecarbon destroy e1` again');
+    expect(entry.hint).toContain('`carbon8 destroy e1` again');
   });
 
   // A kept record keeps the entry, and under -purge the entry keeps every
@@ -1040,7 +1040,7 @@ describe('settleUnreadableStacks: a record it cannot remove is kept for the retr
   describe('under -purge, every rerun a kept record names carries -purge', () => {
     const purge = { args: { purgeBackups: true } };
     const named = (hint: string) =>
-      [...hint.matchAll(/`(vibecarbon destroy[^`]*)`/g)].map((m) => m[1]);
+      [...hint.matchAll(/`(carbon8 destroy[^`]*)`/g)].map((m) => m[1]);
 
     it.each([
       ['credentials unresolved', { backendResolved: false }],
@@ -1069,14 +1069,14 @@ describe('settleUnreadableStacks: a record it cannot remove is kept for the retr
       expect(entry.resourceClass).toBe('pulumi-stack');
       const reruns = named(entry.hint);
       expect(reruns.length).toBeGreaterThan(0);
-      expect(new Set(reruns)).toEqual(new Set(['vibecarbon destroy e1 -purge']));
+      expect(new Set(reruns)).toEqual(new Set(['carbon8 destroy e1 -purge']));
     });
   });
 });
 
 // The commit that lets a kept record go can't happen while .gitignore lists
 // the file: every hint that asks for it says so when no commit holds it.
-describe('passphraseMadeThisRunHint for a .vibecarbon.json no commit holds', () => {
+describe('passphraseMadeThisRunHint for a .carbon8.json no commit holds', () => {
   it('made this run: the lost-for-good commit says to take it out of .gitignore first', () => {
     const hint = passphraseMadeThisRunHint('e1', {
       madeHere: true,
@@ -1085,7 +1085,7 @@ describe('passphraseMadeThisRunHint for a .vibecarbon.json no commit holds', () 
       untracked: true,
     });
     expect(hint).toContain(
-      "If it's lost for good, take .vibecarbon.json out of .gitignore if it's listed there and commit it, then run `vibecarbon destroy e1` again: that run removes the record.",
+      "If it's lost for good, take .carbon8.json out of .gitignore if it's listed there and commit it, then run `carbon8 destroy e1` again: that run removes the record.",
     );
   });
 
@@ -1096,7 +1096,7 @@ describe('passphraseMadeThisRunHint for a .vibecarbon.json no commit holds', () 
       head: 'uncommitted',
     });
     expect(hint).toContain(
-      "If it's lost for good, commit .vibecarbon.json, then run `vibecarbon destroy e1` again: that run removes the record.",
+      "If it's lost for good, commit .carbon8.json, then run `carbon8 destroy e1` again: that run removes the record.",
     );
     expect(hint).not.toContain('.gitignore');
   });

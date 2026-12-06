@@ -117,7 +117,7 @@ export const STATE_ERROR_CORPUS: StateErrorCase[] = [
     message: envelope(
       'up',
       '--stack e2-primary --non-interactive',
-      'error: blob (key ".pulumi/locks/organization/vibecarbon/e2-primary/9bba65d9-1c4e-4f7a-9a3e-2f0b5c8d7e11.json") (code=NotFound): NoSuchKey: status code: 404, request id: tx0000-nbg1-prod1-ceph5',
+      'error: blob (key ".pulumi/locks/organization/carbon8/e2-primary/9bba65d9-1c4e-4f7a-9a3e-2f0b5c8d7e11.json") (code=NotFound): NoSuchKey: status code: 404, request id: tx0000-nbg1-prod1-ceph5',
     ),
     // Flipped to FAIL 2026-08-16: fresh-bucket staleness, trigger root-fixed.
     expect: { cause: 'lock-blob-missing', phase: 'pre-mutation', recovery: 'fail' },
@@ -142,7 +142,7 @@ export const STATE_ERROR_CORPUS: StateErrorCase[] = [
     message: envelope(
       'up',
       '--stack e4-standby --non-interactive',
-      'error: failed to load checkpoint: blob (key ".pulumi/stacks/vibecarbon/e4-standby.json") (code=NotFound): NoSuchKey: status code: 404, request id: tx0001-nbg1-prod1-ceph5',
+      'error: failed to load checkpoint: blob (key ".pulumi/stacks/carbon8/e4-standby.json") (code=NotFound): NoSuchKey: status code: 404, request id: tx0001-nbg1-prod1-ceph5',
     ),
     // Flipped to FAIL 2026-08-16: the guarded re-run is deleted with its
     // recreated-bucket trigger; pre-mutation phase tells the operator a plain
@@ -206,7 +206,7 @@ export const STATE_ERROR_CORPUS: StateErrorCase[] = [
       [
         'Resources: ~3 updated, 8 unchanged',
         'Duration: 44s',
-        'error: saving update info: blob (key ".pulumi/history/vibecarbon/e3/e3-1785538035700410364.history.json") (code=Unknown): AccessDenied: status code: 403, request id: tx0002-nbg1-prod1-ceph5',
+        'error: saving update info: blob (key ".pulumi/history/carbon8/e3/e3-1785538035700410364.history.json") (code=Unknown): AccessDenied: status code: 403, request id: tx0002-nbg1-prod1-ceph5',
       ].join('\n'),
     ),
     expect: { cause: 'history-write', phase: 'post-mutation', recovery: 'verify-and-continue' },
@@ -376,7 +376,7 @@ export const STATE_ERROR_NEGATIVES: StateErrorCase[] = [
       '--stack e3 --non-interactive',
       [
         'error: update failed',
-        'error: saving update info: blob (key ".pulumi/history/vibecarbon/e3/e3-17855.history.json") (code=Unknown): AccessDenied: status code: 403',
+        'error: saving update info: blob (key ".pulumi/history/carbon8/e3/e3-17855.history.json") (code=Unknown): AccessDenied: status code: 403',
       ].join('\n'),
     ),
     expect: { cause: 'unknown', phase: 'unknown', recovery: 'fail' },
@@ -389,7 +389,7 @@ export const STATE_ERROR_NEGATIVES: StateErrorCase[] = [
     message: envelope(
       'up',
       '--stack e1 --non-interactive',
-      'error: blob (key ".pulumi/stacks/vibecarbon/e1.json") (code=NotFound): NoSuchKey: status code: 404',
+      'error: blob (key ".pulumi/stacks/carbon8/e1.json") (code=NotFound): NoSuchKey: status code: 404',
     ),
     expect: { cause: 'unknown', phase: 'unknown', recovery: 'fail' },
   },
@@ -405,7 +405,7 @@ export const STATE_ERROR_NEGATIVES: StateErrorCase[] = [
     message: envelope(
       'destroy',
       '--stack e1 --non-interactive',
-      'error: blob (key ".pulumi/locks/organization/vibecarbon/e1/9bba65d9.json") (code=NotFound): NoSuchKey: status code: 404',
+      'error: blob (key ".pulumi/locks/organization/carbon8/e1/9bba65d9.json") (code=NotFound): NoSuchKey: status code: 404',
     ),
     expect: { cause: 'lock-blob-missing', phase: 'pre-mutation', recovery: 'fail' },
   },

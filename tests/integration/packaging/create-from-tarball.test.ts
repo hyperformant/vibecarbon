@@ -7,7 +7,7 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
- * Runs `vibecarbon create` from a freshly packed tarball, not the checkout:
+ * Runs `carbon8 create` from a freshly packed tarball, not the checkout:
  * npm pack applies `files`, .npmignore and its own strips, and a package
  * whose first command failed once shipped past a green matrix.
  * Why: docs/decisions/2026-09-12-the-template-s-gitignore-ships-as-gitignore.md
@@ -48,7 +48,7 @@ afterAll(() => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-describe('vibecarbon create from the packed tarball', () => {
+describe('carbon8 create from the packed tarball', () => {
   it('scaffolds a project with a complete .gitignore', () => {
     const work = join(scratch, 'work');
     mkdirSync(work);

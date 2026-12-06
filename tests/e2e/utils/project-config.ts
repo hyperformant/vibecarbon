@@ -1,15 +1,15 @@
 /**
  * The scratch project's config, read and written the way the CLI does it.
  *
- * The CLI keeps the project config in two files: `.vibecarbon.json` (config)
- * and `.vibecarbon/state.json` (environments and the rest of the state).
+ * The CLI keeps the project config in two files: `.carbon8.json` (config)
+ * and `.carbon8/state.json` (environments and the rest of the state).
  * src/lib/config.js merges them on read and splits them on write. The
  * harness goes through the same two functions, so it sees what a command
  * sees, and a seed it writes lands in the file the CLI reads it from.
  *
  * No other file under tests/e2e or tests/loadtest builds a path to either
  * file (tests/unit/lib/project-config-access-census.test.ts): a hand-written
- * `environments` in `.vibecarbon.json` beside the state file's is a key in
+ * `environments` in `.carbon8.json` beside the state file's is a key in
  * both files, which every later command refuses.
  */
 import {

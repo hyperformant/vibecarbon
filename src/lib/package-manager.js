@@ -5,7 +5,7 @@
  * (re-apply adaptations after template files are replaced).
  *
  * The template in `carbon/` is npm-based (decision 2026-07-30): running
- * vibecarbon already requires `npx`, so npm is guaranteed present on every
+ * carbon8 already requires `npx`, so npm is guaranteed present on every
  * machine that can scaffold a project. `-pm pnpm` / `-pm bun` are still
  * supported and adapt the template away from npm here.
  */
@@ -75,7 +75,7 @@ const NPM_INSTALL_BLOCK = `# npm ships with node, so nothing had to be installed
 #
 # If \`npm ci\` fails here, the committed lockfile is wrong, not the npm version:
 # run \`npm install\` locally and commit the resulting package-lock.json.
-# \`vibecarbon create\` ships this lockfile straight from the template, where CI
+# \`carbon8 create\` ships this lockfile straight from the template, where CI
 # has already verified it against \`npm ci\` — it is not re-resolved per project.
 RUN --mount=type=cache,id=npm,target=/root/.npm \\
     npm ci --no-audit --no-fund`;
@@ -324,7 +324,7 @@ const PNPM_WORKSPACE_HEADER = `# pnpm settings, including the dependency-securit
 # this file. Keep it in sync with \`overrides\` in package.json (npm/bun read
 # that one); a pin added to only one leaves that manager's users exposed.
 #
-# Your own entries are safe here: \`vibecarbon upgrade\` merges this file rather
+# Your own entries are safe here: \`carbon8 upgrade\` merges this file rather
 # than rewriting it, so anything you add (or that \`pnpm approve-builds\` adds
 # for you) survives. On a shared key the template's value wins: those are the
 # security floors.

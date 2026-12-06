@@ -79,7 +79,7 @@ async function provisionServer(ctx) {
     sshPublicKey: readFileSync(`${sshKeyPath}.pub`, 'utf-8').trim(),
     location: region,
     serverType: serverType || Provider.DEFAULT_COMPOSE_TYPE,
-    labels: { 'managed-by': 'vibecarbon' },
+    labels: { 'managed-by': 'carbon8' },
     allowedSshIps: (projectConfig.operatorCidrs ?? []).map((e) => e.cidr),
   });
   // A spinner over the whole provision: Pulumi upStack (typical 30-90s on
@@ -129,7 +129,7 @@ async function provisionServer(ctx) {
     ctx.providerServerId = result.outputs.serverId || null;
     ctx.providerServerName = `${projectConfig.projectName}-${environment}`;
     // Both compose programs export firewallId; nothing used to read it, so
-    // `vibecarbon scale` built its blue-green replacement with `firewalls: []`
+    // `carbon8 scale` built its blue-green replacement with `firewalls: []`
     // and the new server came up with NO cloud firewall while the old
     // (firewalled) one was deleted. Persisting it here is what makes
     // scale-servers able to re-attach — see buildReplacementServerArgs.
@@ -236,7 +236,7 @@ async function setupServer(ctx) {
       await setupServerRemote(node.ip, sshKeyPath, timeoutMs);
       await waitForDockerReady(node.ip, sshKeyPath);
     });
-    // First-boot timing (`[perf] <prefix>.boot.*`, VIBECARBON_PERF only):
+    // First-boot timing (`[perf] <prefix>.boot.*`, CARBON8_PERF only):
     // queued now, read once the command is over (lib/deploy/boot-timing.js).
     queueBootTiming([{ ip: node.ip, prefix: node.perf }], sshKeyPath);
     state.completeStep(step, { serverIp: node.ip });
@@ -255,7 +255,7 @@ async function setupServer(ctx) {
  * A pair's servers get the identical image under the tag their compose
  * resolves. compose-ha used to build natively on each server as well, after
  * the local build had already made the image (DO e2e 2026-11-02: a 117 s
- * two-server build fan, 51 s of it blocking compose up); vibecarbon is amd64
+ * two-server build fan, 51 s of it blocking compose up); carbon8 is amd64
  * only since 2026-07-30 (platform.js).
  */
 async function transferImage(ctx) {
@@ -328,7 +328,7 @@ async function transferImage(ctx) {
  * Skip-gate fingerprint for a registry token: a keyed HMAC, never a token
  * prefix. A prefix is a constant for known formats (`dckr_pat`, `github_p`),
  * so a rotated token skipped the login and pulls fell back to anonymous; it
- * also put token material in `.vibecarbon/deploy-state-*.json`.
+ * also put token material in `.carbon8/deploy-state-*.json`.
  *
  * @param {string|undefined} token
  * @returns {string} '' when absent, else a truncated keyed HMAC
@@ -361,7 +361,7 @@ async function dockerhubLogin(ctx) {
  * resolved once (ctx.ghcrPull, compose/ghcr-login.js): the read:packages
  * token for a private image, no login for a public image or an image this
  * deploy builds (null). State-gated on the mode and a keyed fingerprint of the
- * token, never the token. The gate an older vibecarbon recorded (its user and
+ * token, never the token. The gate an older carbon8 recorded (its user and
  * gh token fingerprint) has another shape and never matches, so the first
  * deploy after an upgrade runs this and replaces or removes that token.
  */

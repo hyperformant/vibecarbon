@@ -60,13 +60,13 @@ function calls(): Array<[string, string]> {
 
 describe('encodeLabel / encodeLabels', () => {
   it('encodes key:value, replacing invalid tag characters with -', () => {
-    expect(encodeLabel('managed-by', 'vibecarbon')).toBe('managed-by:vibecarbon');
+    expect(encodeLabel('managed-by', 'carbon8')).toBe('managed-by:carbon8');
     expect(encodeLabel('environment', 'e2 test')).toBe('environment:e2-test');
   });
 
   it('maps a labels object to an array of encoded tags', () => {
-    expect(encodeLabels({ 'managed-by': 'vibecarbon', environment: 'prod' })).toEqual([
-      'managed-by:vibecarbon',
+    expect(encodeLabels({ 'managed-by': 'carbon8', environment: 'prod' })).toEqual([
+      'managed-by:carbon8',
       'environment:prod',
     ]);
     expect(encodeLabels()).toEqual([]);
@@ -85,7 +85,7 @@ describe('encodeLabel / encodeLabels', () => {
     );
     expect(encodeLabel('cluster-autoscaler/node', 'static')).toBe('cluster-autoscaler-node:static');
     expect(encodeLabel('cluster', 'demo-cluster')).toBe('cluster:demo-cluster');
-    expect(encodeLabel('managed-by', 'vibecarbon')).toBe('managed-by:vibecarbon');
+    expect(encodeLabel('managed-by', 'carbon8')).toBe('managed-by:carbon8');
   });
 
   // Collision check: every OTHER real label key this codebase tags k8s
@@ -101,7 +101,7 @@ describe('encodeLabel / encodeLabels', () => {
       encodeLabel('cluster-autoscaler/node', 'worker-pool'),
       encodeLabel('cluster-autoscaler/node', 'static'),
       encodeLabel('cluster', 'demo-cluster'),
-      encodeLabel('managed-by', 'vibecarbon'),
+      encodeLabel('managed-by', 'carbon8'),
       encodeLabel('role', 'worker'),
       encodeLabel('role', 'db'),
       encodeLabel('node-pool', 'worker-pool'),
@@ -116,7 +116,7 @@ describe('decodeLabels (Task 7 — inverse of encodeLabels for the known key set
   it('round-trips every k8s-critical label through encodeLabels then decodeLabels', () => {
     const original = {
       'cluster-autoscaler/node': 'worker-pool',
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       cluster: 'demo-prod',
       role: 'worker',
       'node-pool': 'worker-pool',
@@ -161,7 +161,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
 
   describe('createServer', () => {
     it("looks the name up FIRST and reuses a same-named droplet carrying the create's labels without POSTing", async () => {
-      const labels = { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' };
+      const labels = { 'managed-by': 'carbon8', project: 'proj', environment: 'e2' };
       const droplet = { id: 5, name: 'proj-e2', tags: encodeLabels(labels) };
       fetchWithRetryMock.mockResolvedValueOnce(resp({ droplets: [droplet], links: {} }));
 
@@ -183,14 +183,14 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
         .mockResolvedValueOnce(resp({ droplets: [], links: {} }))
         .mockResolvedValueOnce(resp({ droplet: { id: 99, name: 'proj-e2' } }, 202));
 
-      const cloudInit = '#cloud-config\nruncmd:\n  - [touch, /var/lib/vibecarbon/ready]\n';
+      const cloudInit = '#cloud-config\nruncmd:\n  - [touch, /var/lib/carbon8/ready]\n';
       const result = await provider.createServer({
         name: 'proj-e2',
         region: 'nyc3',
         serverType: 's-2vcpu-4gb',
         image: 'ubuntu-26-04-x64',
         sshKeys: [111],
-        labels: { 'managed-by': 'vibecarbon', environment: 'e2' },
+        labels: { 'managed-by': 'carbon8', environment: 'e2' },
         userData: cloudInit,
       });
 
@@ -205,7 +205,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
         size: 's-2vcpu-4gb',
         image: 'ubuntu-26-04-x64',
         ssh_keys: [111],
-        tags: ['managed-by:vibecarbon', 'environment:e2'],
+        tags: ['managed-by:carbon8', 'environment:e2'],
         user_data: cloudInit,
         with_droplet_agent: false,
       });
@@ -814,11 +814,11 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
 
     it('single label → appends &tag_name=<encoded key:value>', async () => {
       fetchWithRetryMock.mockResolvedValueOnce(resp({ droplets: [], links: {} }));
-      await provider.listServers({ 'managed-by': 'vibecarbon' });
+      await provider.listServers({ 'managed-by': 'carbon8' });
       expect(calls()).toEqual([
         [
           'GET',
-          `${BASE}/droplets?per_page=50&tag_name=${encodeURIComponent('managed-by:vibecarbon')}&page=1`,
+          `${BASE}/droplets?per_page=50&tag_name=${encodeURIComponent('managed-by:carbon8')}&page=1`,
         ],
       ]);
     });
@@ -873,11 +873,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
           droplets: [
             {
               id: 1,
-              tags: [
-                'cluster-autoscaler-node:worker-pool',
-                'cluster:demo',
-                'managed-by:vibecarbon',
-              ],
+              tags: ['cluster-autoscaler-node:worker-pool', 'cluster:demo', 'managed-by:carbon8'],
             },
             { id: 2, tags: ['cluster-autoscaler-node:worker-pool', 'cluster:demo'] },
           ],
@@ -888,7 +884,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
       const out = await provider.listServers({
         'cluster-autoscaler/node': 'worker-pool',
         cluster: 'demo',
-        'managed-by': 'vibecarbon',
+        'managed-by': 'carbon8',
       });
 
       expect(out.map((d: { id: number }) => d.id)).toEqual([1]);
@@ -995,7 +991,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
                 { protocol: 'tcp', ports: 'all', destinations: { addresses: ['0.0.0.0/0'] } },
               ],
               droplet_ids: [123],
-              tags: ['managed-by:vibecarbon'],
+              tags: ['managed-by:carbon8'],
             },
           }),
         )
@@ -1018,7 +1014,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
           { protocol: 'tcp', ports: 'all', destinations: { addresses: ['0.0.0.0/0'] } },
         ],
         droplet_ids: [123],
-        tags: ['managed-by:vibecarbon'],
+        tags: ['managed-by:carbon8'],
       });
     });
 
@@ -1253,7 +1249,7 @@ describe('DigitalOceanProvider instance methods — exact wire shapes (B3)', () 
     });
 
     it('deletes leftover inbound tcp/5432 and tcp/6543 rules, touching nothing else', async () => {
-      // The database has no public port (operators use `vibecarbon shell` /
+      // The database has no public port (operators use `carbon8 shell` /
       // SSH). A firewall from before the external pooler was retired still
       // carries 5432/6543 operator rules; the next reconcile removes them,
       // leaving SSH (rewritten), HTTPS and the WireGuard rule as they were.

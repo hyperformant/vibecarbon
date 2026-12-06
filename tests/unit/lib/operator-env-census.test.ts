@@ -41,31 +41,30 @@ const ALIAS_ALLOWLIST: Record<string, string> = {
   'backup.js':
     'passes the whole env to a child-process runner (env: process.env), a spawn bag not a read',
   'cli.js':
-    'checkDbImageOverride({ env }) reads env.VIBECARBON_DB_IMAGE only, to validate it before dispatch',
+    'checkDbImageOverride({ env }) reads env.CARBON8_DB_IMAGE only, to validate it before dispatch',
   'telemetry.js':
-    'injectable env for the telemetry status command; reads CI/DO_NOT_TRACK/VIBECARBON_TELEMETRY_DISABLED only',
+    'injectable env for the telemetry status command; reads CI/DO_NOT_TRACK/CARBON8_TELEMETRY_DISABLED only',
   [join('lib', 'command.js')]:
     'spawn plumbing: gitSafeEnv/runCommand build child env bags from options.env || process.env',
   [join('lib', 'images.js')]:
-    'resolveDbImage({ env }) reads env.VIBECARBON_DB_IMAGE only (a test image ref, not a credential); localComposeEnv(base) is the local compose child env bag (a spawn bag) plus the resolved db image',
+    'resolveDbImage({ env }) reads env.CARBON8_DB_IMAGE only (a test image ref, not a credential); localComposeEnv(base) is the local compose child env bag (a spawn bag) plus the resolved db image',
   [join('lib', 'operator-ip.js')]:
     'shouldAutoDetectOperatorIp({ env }) reads env.CI only (the CIDR itself goes through the reader)',
   [join('lib', 'colors.js')]:
-    'supportsHyperlinks reads terminal facts only: FORCE_HYPERLINK/NO_COLOR/FORCE_COLOR/VIBECARBON_PLAIN/CI/TERM/TERM_PROGRAM/VTE_VERSION/WT_SESSION/KONSOLE_VERSION',
+    'supportsHyperlinks reads terminal facts only: FORCE_HYPERLINK/NO_COLOR/FORCE_COLOR/CARBON8_PLAIN/CI/TERM/TERM_PROGRAM/VTE_VERSION/WT_SESSION/KONSOLE_VERSION',
   [join('lib', 'cli', 'progress.js')]:
-    'shouldAnimateSpinner reads TTY facts: VIBECARBON_PLAIN/NO_COLOR/TERM/CI',
-  [join('lib', 'telemetry', 'index.js')]:
-    'env.VIBECARBON_API_BASE (host override) is the only read',
+    'shouldAnimateSpinner reads TTY facts: CARBON8_PLAIN/NO_COLOR/TERM/CI',
+  [join('lib', 'telemetry', 'index.js')]: 'env.CARBON8_API_BASE (host override) is the only read',
   [join('lib', 'telemetry', 'state.js')]:
-    'isAnalyticsDisabled reads VIBECARBON_TELEMETRY_DISABLED/DO_NOT_TRACK/CI',
+    'isAnalyticsDisabled reads CARBON8_TELEMETRY_DISABLED/DO_NOT_TRACK/CI',
   [join('lib', 'telemetry', 'update-check.js')]:
-    'reads CI and VIBECARBON_API_BASE to decide whether/where to check for updates',
+    'reads CI and CARBON8_API_BASE to decide whether/where to check for updates',
   [join('lib', 'deploy', 'preflight.js')]:
     'injectable env bag forwarded verbatim to checkOperatorConfig(scopes, { env }) — the reader ' +
     '(operator-env.js) is what actually reads each registered key off it',
   [join('lib', 'next', 'launch.js')]:
     'injectable env default (env = process.env) forwarded verbatim to spawn(..., { env }) as the ' +
-    "child vibecarbon process's env bag, a spawn bag not a read",
+    "child carbon8 process's env bag, a spawn bag not a read",
 };
 
 /**
@@ -88,13 +87,13 @@ const RUNTIME_DETECTION: Record<string, string> = {
   VITEST: 'test-runner detection so the deploy completion guard stays inert under vitest',
   npm_config_user_agent: 'package-manager detection set by npm/pnpm/yarn themselves (create.js)',
   COMPOSE_PROJECT_NAME: "docker compose's own project-name override for the dev stack (up.js)",
-  VIBECARBON_PERF: 'internal perf-timer switch (perf.js)',
-  VIBECARBON_HOME:
-    "internal override for the CLI's per-user state directory, set per test file (vibecarbon-home.js)",
-  VIBECARBON_BUNDLE_VERBOSE: 'internal bundle-render verbosity (orchestrator.js)',
+  CARBON8_PERF: 'internal perf-timer switch (perf.js)',
+  CARBON8_HOME:
+    "internal override for the CLI's per-user state directory, set per test file (carbon8-home.js)",
+  CARBON8_BUNDLE_VERBOSE: 'internal bundle-render verbosity (orchestrator.js)',
   GIT_SSH_COMMAND:
     "git's own ssh command override: the look at origin before a push (project-git.js) keeps it and adds batch mode, so it never asks for anything",
-  VIBECARBON_SKIP_CONFIG_SHAPES:
+  CARBON8_SKIP_CONFIG_SHAPES:
     'escape hatch for a vendor token-format change: downgrades shape problems to warnings in ' +
     'assertOperatorConfig (deploy/preflight.js); a switch about THIS process, not operator config',
 };

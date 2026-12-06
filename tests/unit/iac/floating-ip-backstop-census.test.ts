@@ -4,7 +4,7 @@
  *
  * A deploy killed while Pulumi was creating the IP leaves it named nowhere:
  * the pre-destroy refresh drops the pending create, and the address never
- * reached .vibecarbon.json. Destroy then finds it only by the labels the
+ * reached .carbon8.json. Destroy then finds it only by the labels the
  * program stamped on it, the project and the stack's environment
  * (deleteReservedIpsByLabels, asked by sweepTaggedReservedIps). So each
  * program is RUN here (Pulumi's mock runtime, no cloud) and every IP it
@@ -54,7 +54,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -133,7 +133,7 @@ describe('floating and reserved IPs a program makes are found by their labels', 
       k3sVersion: 'v1.37.2+k3s1',
       // The CLI always passes one (lib/iac/k3s-token.js); a k8s program refuses without it.
       k3sToken: 'SENTINEL-k3s-token',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     });
     const ips = await ipsOf(program);
     holdsToTheSweep(id, P, ips);

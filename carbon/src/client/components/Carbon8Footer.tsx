@@ -44,17 +44,17 @@ function FooterLink({ text, href }: { text: string; href: string }) {
   );
 }
 
-export function VibecarbonFooter() {
+export function Carbon8Footer() {
   const { t } = useTranslation();
   const docsVisibility = useDocsVisibility();
 
   const devServices: DevService[] = [
-    { label: 'GitHub', href: 'https://github.com/hyperformant/vibecarbon/', Icon: IconBrandGithub },
-    { label: 'npm', href: 'https://www.npmjs.com/package/vibecarbon', Icon: IconBrandNpm },
+    { label: 'GitHub', href: 'https://github.com/hyperformant/carbon8/', Icon: IconBrandGithub },
+    { label: 'npm', href: 'https://www.npmjs.com/package/carbon8', Icon: IconBrandNpm },
     { label: 'Discord', href: 'https://discord.gg/up8Z9sX6M6', Icon: IconBrandDiscord },
     {
       label: t('landing.footer.security'),
-      href: 'https://github.com/hyperformant/vibecarbon/blob/main/SECURITY.md',
+      href: 'https://github.com/hyperformant/carbon8/blob/main/SECURITY.md',
       Icon: IconShieldCheck,
     },
   ];

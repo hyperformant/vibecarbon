@@ -2,7 +2,7 @@
  * Clearing a Pulumi lock only on evidence that its holder is gone.
  *
  * `pulumi cancel` deletes a lock without looking at who holds it, and that lock
- * is the only guard between two `vibecarbon` processes on one stack. Cleared
+ * is the only guard between two `carbon8` processes on one stack. Cleared
  * unconditionally, it let a destroy report a clean teardown while the deploy it
  * raced kept creating servers nothing tracks (security review of #366, proven
  * on the real engine). tests/integration/iac/stack-lock.test.ts runs the same

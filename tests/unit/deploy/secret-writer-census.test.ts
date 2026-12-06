@@ -383,7 +383,7 @@ describe('Secret writer census', () => {
       'apply',
       '--server-side',
       '--force-conflicts',
-      '--field-manager=vibecarbon-cli',
+      '--field-manager=carbon8-cli',
       '-f',
       '-',
     ]);

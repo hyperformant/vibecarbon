@@ -101,7 +101,7 @@ describe.runIf(hasPulumi || process.env.CI)('a Vultr instance gone from the clou
   beforeAll(() => {
     mkdirSync(backend);
     mkdirSync(projectDir);
-    writeFileSync(join(projectDir, '.vibecarbon.json'), '{}\n');
+    writeFileSync(join(projectDir, '.carbon8.json'), '{}\n');
     writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
   });
   afterAll(() => {
@@ -114,7 +114,7 @@ describe.runIf(hasPulumi || process.env.CI)('a Vultr instance gone from the clou
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
     process.env.FAKECLOUD_FILE = cloudFile;
     process.env.PATH = `${PLUGIN_DIR}:${process.env.PATH}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+    process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
     __resetStatePassphraseForTests();
     __resetStateProbesForTests();
     fetchWithRetryMock.mockReset();

@@ -1,7 +1,7 @@
 # 2026-12-04: cloud-init reads a Hetzner k8s node's network settings once (#737)
 
 A Hetzner k8s node writes
-`/etc/cloud/cloud.cfg.d/99-vibecarbon-network-once.cfg` at first boot
+`/etc/cloud/cloud.cfg.d/99-carbon8-network-once.cfg` at first boot
 (`carbon/cloud-init/k3s/_hetzner-network-once.sh`, included by `master-init.sh`
 and `worker-init.sh`): cloud-init applies network settings when the server is
 new and when a NIC is attached, and no longer at every boot.

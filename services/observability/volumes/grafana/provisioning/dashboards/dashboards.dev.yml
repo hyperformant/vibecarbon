@@ -4,10 +4,10 @@
 apiVersion: 1
 
 providers:
-  - name: 'vibecarbon'
+  - name: 'carbon8'
     orgId: 1
-    folder: 'vibecarbon'
-    folderUid: 'vibecarbon'
+    folder: 'carbon8'
+    folderUid: 'carbon8'
     type: file
     disableDeletion: false
     updateIntervalSeconds: 30

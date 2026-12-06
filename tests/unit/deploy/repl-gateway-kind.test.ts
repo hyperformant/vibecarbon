@@ -81,6 +81,6 @@ describe('repl-gateway apply: the controller replaces pods; the CLI deletes none
   });
 
   it('the post-resize bounce restarts the Deployment', () => {
-    expect(SRC).toContain('rollout restart deployment/repl-gateway -n vibecarbon');
+    expect(SRC).toContain('rollout restart deployment/repl-gateway -n carbon8');
   });
 });

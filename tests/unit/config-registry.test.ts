@@ -125,7 +125,7 @@ describe('config-registry', () => {
       // cicd <env>`; operator shell, and stored only in the cluster.
       'GHCR_PULL_TOKEN',
       // Per-project Pulumi secrets passphrase (state-passphrase.js): .env.local only.
-      'VIBECARBON_STATE_PASSPHRASE',
+      'CARBON8_STATE_PASSPHRASE',
       // CLI-local operator override that rides the same guarantees
       // (.env.local only, stripped from any bundle baseline). ACME_CA_SERVER
       // is deliberately NOT here: the deployed server reads it from `.env`
@@ -307,6 +307,7 @@ describe('config-registry', () => {
         .sort();
       expect(tight).toEqual([
         'ACME_CA_SERVER',
+        'CARBON8_STATE_PASSPHRASE',
         'DIGITALOCEAN_PROJECT_ID',
         'GOOGLE_CLIENT_ID',
         'HETZNER_API_TOKEN',
@@ -316,7 +317,6 @@ describe('config-registry', () => {
         'SMTP_PORT',
         'STRIPE_SECRET_KEY',
         'STRIPE_WEBHOOK_SECRET',
-        'VIBECARBON_STATE_PASSPHRASE',
       ]);
       // This list IS the decision record for which formats are vendor-backed
       // enough to assert. Removed, and why (each stays loose until the vendor
@@ -368,8 +368,8 @@ describe('config-registry', () => {
       // none and both derive from operator-env.js.
       expect(registryEntry('ALLOWED_SSH_IPS').shape).toBeUndefined();
       expect(isOperatorKey('DOCKER_HUB_TOKEN')).toBe(true);
-      // ALLOWED_SSH_IPS is NOT operator-secret: `vibecarbon access` persists
-      // the allowlist to .vibecarbon.json, never via setEnvVar's `localOnly`
+      // ALLOWED_SSH_IPS is NOT operator-secret: `carbon8 access` persists
+      // the allowlist to .carbon8.json, never via setEnvVar's `localOnly`
       // (checked in src/access.js — it never touches an env file at all), so
       // the flip condition doesn't apply. It ships in plain `.env` like any
       // other runtime-config key (read by the CLI's operator-ip bootstrap and
