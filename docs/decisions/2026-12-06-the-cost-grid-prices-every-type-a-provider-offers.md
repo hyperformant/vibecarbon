@@ -1,4 +1,4 @@
-# 2026-12-06: The cost grid prices every type a provider offers, in stock or not
+# 2026-12-06: The cost grid prices every type a provider offers, in stock or not (#751)
 
 `scripts/cost-grid.js` picks its sizes and locations over
 `Provider._offeredTypes`: `_locationTypes` with out-of-stock entries kept.
