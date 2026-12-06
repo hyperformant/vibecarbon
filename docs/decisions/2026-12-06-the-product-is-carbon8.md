@@ -1,4 +1,4 @@
-# 2026-12-06: The product is Carbon8, renamed from vibecarbon
+# 2026-12-06: The product is Carbon8, renamed from vibecarbon (#754)
 
 Everything this repository names after the product now says carbon8: the npm
 package and its command (`carbon8`), every `CARBON8_*` variable,
