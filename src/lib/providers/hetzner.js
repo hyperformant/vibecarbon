@@ -563,14 +563,16 @@ export class HetznerProvider extends BaseProvider {
    * Drops SKU-level deprecated and ARM types. Per-location availability comes
    * from `locations[]` through isLocationOrderable (actual availability), not
    * from `prices[]` (which also lists locations where the type is priced but
-   * not placeable); prices come from `prices[]`.
+   * not placeable); prices come from `prices[]`. `_offeredTypes` is the same
+   * map with out-of-stock entries kept (BaseProvider._offeredTypes).
    *
    * @param {object[]} items - `/server_types` entries
-   * @returns {{SERVER_TYPES: object, _locationTypes: Record<string, Set<string>>, _prices: Record<string, Record<string, number|null>>}}
+   * @returns {{SERVER_TYPES: object, _locationTypes: Record<string, Set<string>>, _offeredTypes: Record<string, Set<string>>, _prices: Record<string, Record<string, number|null>>}}
    */
   static parseCatalog(items) {
     const types = {};
     const locationTypes = {};
+    const offeredTypes = {};
     const prices = {};
 
     for (const t of items) {
@@ -588,6 +590,9 @@ export class HetznerProvider extends BaseProvider {
 
       for (const loc of t.locations || []) {
         const locName = loc.name || loc;
+        if (loc?.deprecation) continue;
+        if (!offeredTypes[locName]) offeredTypes[locName] = new Set();
+        offeredTypes[locName].add(t.name);
         if (!HetznerProvider.isLocationOrderable(loc)) continue;
         if (!locationTypes[locName]) locationTypes[locName] = new Set();
         locationTypes[locName].add(t.name);
@@ -607,7 +612,12 @@ export class HetznerProvider extends BaseProvider {
       }
     }
 
-    return { SERVER_TYPES: types, _locationTypes: locationTypes, _prices: prices };
+    return {
+      SERVER_TYPES: types,
+      _locationTypes: locationTypes,
+      _offeredTypes: offeredTypes,
+      _prices: prices,
+    };
   }
 
   /**

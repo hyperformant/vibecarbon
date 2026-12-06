@@ -31,7 +31,7 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
-import { priceOf } from '../../../src/lib/sizing.js';
+import { cheapestDefaultRegion, priceOf } from '../../../src/lib/sizing.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { readCatalogFixture, seedCatalog } from '../helpers/catalog-fixtures.js';
 
@@ -166,7 +166,8 @@ describe('on the 2026-10-22 catalogs', () => {
     [
       HetznerProvider,
       'hetzner',
-      '| Hetzner (USD account) | $14.09 (nbg1) | $65.61 (nbg1) | $107.64 (nbg1 + fsn1) |',
+      // The capture has cx23 out of stock in every location: priced anyway.
+      '| Hetzner (USD account) | $7.09 (nbg1) | $25.61 (nbg1) | $44.14 (nbg1 + fsn1) |',
     ],
     [
       DigitalOceanProvider,
@@ -211,19 +212,19 @@ describe('on the 2026-10-22 catalogs', () => {
   it('computeEnvMonthly gives the brief grid for every provider and supported mode', () => {
     for (const [Provider, id] of EXPECTED) restores.push(seedCatalog(Provider, `2026-10-22/${id}`));
     expect(computeEnvMonthly(HetznerProvider, 'compose')).toMatchObject({
-      monthly: 14.09,
+      monthly: 7.09,
       locations: ['nbg1'],
     });
     expect(computeEnvMonthly(HetznerProvider, 'compose-ha')).toMatchObject({
-      monthly: 28.18,
+      monthly: 14.18,
       locations: ['nbg1', 'fsn1'],
     });
     expect(computeEnvMonthly(HetznerProvider, 'k8s')).toMatchObject({
-      monthly: 65.61,
+      monthly: 25.61,
       locations: ['nbg1'],
     });
     expect(computeEnvMonthly(HetznerProvider, 'k8s-ha')).toMatchObject({
-      monthly: 107.64,
+      monthly: 44.14,
       locations: ['nbg1', 'fsn1'],
     });
     // Every Hetzner and Linode line is a live price; a documented one is est.
@@ -376,15 +377,19 @@ describe('on the 2026-10-22 catalogs', () => {
     expect(storageFor(HetznerProvider)).toEqual({ monthly: 6.49, est: true, text: '€6.49 est' });
   });
 
-  it('the primary is the location the wizard pre-selects, the standby its default partner', () => {
-    // nbg1 loses cpx12: the wizard moves a new compose project to fsn1 and
-    // pairs it with nbg1's next partner, and the grid follows.
+  it('a stock-out moves the wizard, never a Hetzner price', () => {
+    // The capture has cx23 out of stock in every location, and nbg1 loses
+    // cpx12 too: the wizard starts a new compose project in fsn1 on cpx12,
+    // and the grid still prices cx23 in nbg1, the cheapest type offered.
     restores.push(
       seedCatalog(HetznerProvider, '2026-10-22/hetzner', { drop: { nbg1: ['cpx12'] } }),
     );
-    expect(computeEnvMonthly(HetznerProvider, 'compose').locations).toEqual(['fsn1']);
-    expect(computeEnvMonthly(HetznerProvider, 'compose-ha').locations[0]).toBe('fsn1');
-    expect(computeEnvMonthly(HetznerProvider, 'compose-ha').locations[1]).not.toBe('fsn1');
+    expect(cheapestDefaultRegion(HetznerProvider, ['compose'])).toBe('fsn1');
+    const row = computeEnvBreakdown(HetznerProvider, 'compose');
+    expect(row).toMatchObject({ monthly: 7.09, locations: ['nbg1'] });
+    expect(row.items[0].item).toBe('compose server (cx23)');
+    // The wizard's catalog is put back: still no cx23 to order.
+    expect(cheapestDefaultRegion(HetznerProvider, ['compose'])).toBe('fsn1');
   });
 });
 
