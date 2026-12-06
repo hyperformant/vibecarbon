@@ -2038,6 +2038,16 @@ export class BaseProvider {
   static _locationTypes = null;
 
   /**
+   * `_locationTypes` with out-of-stock types kept: every type the provider
+   * offers in a region, in stock today or not. Only scripts/cost-grid.js
+   * reads it, so the README's prices do not move with a day's stock; no
+   * deploy path may, or it would offer a type that cannot be ordered. null
+   * where the API does not tell the two apart (every provider but Hetzner).
+   * @type {Record<string, Set<string>>|null}
+   */
+  static _offeredTypes = null;
+
+  /**
    * Monthly price of `type` in `location` from the live capture (`_prices`),
    * through catalogPrice (src/lib/sizing.js): a captured 0 is no price, the
    * same backstop for every provider whatever its parse let through.

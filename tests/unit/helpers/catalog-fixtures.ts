@@ -151,6 +151,7 @@ const EXTRA_PRICES: Record<string, () => Json[]> = {
 const SEEDED_KEYS = [
   'SERVER_TYPES',
   '_locationTypes',
+  '_offeredTypes',
   '_prices',
   '_typeArch',
   '_currency',

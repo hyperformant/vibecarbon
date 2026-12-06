@@ -14,7 +14,8 @@
  * HETZNER_API_TOKEN, DIGITALOCEAN_API_TOKEN, VULTR_API_TOKEN (skipped with a
  * note without); Linode and Scaleway are public. Locations and HA sizes come
  * from the wizard's own pickers (cheapestDefaultRegion,
- * getDefaultStandbyRegion, haDefaultPair over haRoleSets). Run --write
+ * getDefaultStandbyRegion, haDefaultPair over haRoleSets), over every type a
+ * provider offers, in stock today or not (onOfferedTypes). Run --write
  * before a release that changes default sizes.
  */
 
@@ -99,6 +100,24 @@ function linePrice(Provider, item, location, scale = 1) {
 }
 
 /**
+ * Run `pick` with `Provider`'s catalog widened to every type it offers, in
+ * stock today or not (`_offeredTypes`), so a price here does not move with a
+ * day's stock: Hetzner's cx23 left and re-entered stock twice within an hour
+ * on 2026-12-05, moving k8s-ha between $44 and $101. A provider whose API
+ * does not tell the two apart is priced on what it lists.
+ */
+function onOfferedTypes(Provider, pick) {
+  if (!Provider._offeredTypes) return pick();
+  const inStock = Provider._locationTypes;
+  Provider._locationTypes = Provider._offeredTypes;
+  try {
+    return pick();
+  } finally {
+    Provider._locationTypes = inStock;
+  }
+}
+
+/**
  * The line items of one environment of `mode` on `Provider`: each server
  * with its billed IPv4 and root volume, and per k8s cluster the ingress IP
  * and db volume (BILLED_LINES), at the location a new project pre-selects
@@ -122,12 +141,17 @@ export function computeEnvBreakdown(Provider, mode) {
   const roles = k8s ? ['master', 'db', 'worker'] : ['compose'];
   // The location the wizard pre-selects for this mode: for HA, ranked by
   // the pair it creates (cheapestDefaultRegion with `ha`).
-  const primary = cheapestDefaultRegion(Provider, roles, { ha });
   // HA: the pair the wizard creates by default (haDefaultPair): its standby
   // location, and both sides on one CPU class, the best both locations sell
   // (haRoleSets). The k8s-ha pilot-light standby places a master and a db.
-  const pair = ha ? haDefaultPair(Provider, primary, roles) : null;
-  const set = ha ? null : cheapestRoleSet(Provider, primary, roles);
+  const { primary, pair, set } = onOfferedTypes(Provider, () => {
+    const primary = cheapestDefaultRegion(Provider, roles, { ha });
+    return {
+      primary,
+      pair: ha ? haDefaultPair(Provider, primary, roles) : null,
+      set: ha ? null : cheapestRoleSet(Provider, primary, roles),
+    };
+  });
   if (!(ha ? pair : set)) {
     throw new Error(`cost-grid: ${Provider.NAME} ${mode} is not orderable in ${primary}`);
   }
@@ -222,7 +246,7 @@ export function providerEntry(Provider) {
 export function storageFor(Provider) {
   const { storageText } = BILLED_LINES[providerId(Provider)];
   if (storageText) return { monthly: 0, est: false, text: storageText };
-  const location = cheapestDefaultRegion(Provider, ['compose']);
+  const location = onOfferedTypes(Provider, () => cheapestDefaultRegion(Provider, ['compose']));
   const { monthly, live } = linePrice(Provider, 'objectStorage', location);
   return { monthly, est: !live, text: priced(currencySymbol(Provider), monthly, !live) };
 }
@@ -277,7 +301,7 @@ export function renderCostGrid({ providers, date, storage }) {
     const other = code === 'EUR' ? 'USD' : 'EUR';
     footnote.push(
       `Hetzner bills this account in ${code}; ${other} accounts are billed in ${other}.`,
-      "Hetzner's cheaper cx23 comes and goes from stock in the EU, and new deploys pick it automatically when it is in stock.",
+      "Hetzner's row is priced on cx23, its cheapest server that fits, whether or not it is in stock on the day: it comes and goes from stock in the EU. A new deploy picks it when it is in stock and the next type up when it is not, and the deploy wizard shows that price before anything is ordered.",
     );
   }
 

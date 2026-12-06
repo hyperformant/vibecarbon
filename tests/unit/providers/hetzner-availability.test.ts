@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 import { buildK8sProfileOptions, K8S_PROFILES } from '../../../src/lib/server-types.js';
+import { REPO_ROOT, sourceFiles, stripComments } from '../../_shared/source-files.js';
 
 // Hetzner's EU locations (every region that is not in US_REGIONS).
 const EU_REGIONS = ['fsn1', 'nbg1', 'hel1'];
@@ -112,6 +115,22 @@ describe('fetchServerTypes honours per-location availability', () => {
     expect([...byLocation.regionA]).toEqual(['sku-live']);
     // sku-dead is placeable nowhere, so regionB has no entry at all.
     expect(byLocation.regionB).toBeUndefined();
+  });
+
+  it('_offeredTypes keeps an out-of-stock location and drops a deprecated one', () => {
+    const { _offeredTypes } = HetznerProvider.parseCatalog(apiResponse.server_types);
+    expect([..._offeredTypes.regionA]).toEqual(['sku-live', 'sku-dead']);
+    expect([..._offeredTypes.regionB]).toEqual(['sku-live']);
+  });
+
+  it('no deploy path reads _offeredTypes: only the cost grid prices a type out of stock', () => {
+    const readers = sourceFiles(join(REPO_ROOT, 'src'), {
+      exts: ['.js'],
+      relativeTo: REPO_ROOT,
+    }).filter((file) =>
+      /\._offeredTypes\b/.test(stripComments(readFileSync(join(REPO_ROOT, file), 'utf8'))),
+    );
+    expect(readers).toEqual([]);
   });
 });
 
