@@ -433,6 +433,57 @@ describe('server-class create timeouts (census)', () => {
     },
   );
 
+  // Reliability: a provider whose scale replaces workers
+  // (BaseProvider.SCALE_REPLACES_WORKERS) builds each worker to be replaced
+  // when its size changes, the old one deleted first, since the new one joins
+  // under its node name, and only in the program a scale's up asks for
+  // (`replaceWorkersOnSizeChange`): a deploy never retires a worker, so its
+  // program must never replace one. Masters and db nodes, and every other
+  // provider's servers, keep the in-place resize.
+  // Why: docs/decisions/2026-12-06-vultr-scale-replaces-each-worker-instead-of-resizing-it.md
+  it.each(
+    Object.keys(PROGRAMS).flatMap((file) => [
+      [file, true],
+      [file, false],
+    ]),
+  )(
+    "%s (a scale's up: %s): a size change replaces only the workers of a provider whose scale replaces them",
+    async (file, scaleUp) => {
+      const replaces =
+        scaleUp &&
+        file.endsWith('-k8s.js') &&
+        getProviderClass(file.split('-')[0]).SCALE_REPLACES_WORKERS;
+      const resources = await runProgram(file, {
+        ...PROGRAMS[file].config,
+        replaceWorkersOnSizeChange: scaleUp,
+      });
+      const servers = resources.filter((r) => r.token in SERVER_RESOURCE_TYPES);
+      expect(servers.length).toBeGreaterThan(0);
+      for (const server of servers) {
+        const { sizeInput } =
+          SERVER_RESOURCE_TYPES[server.token as keyof typeof SERVER_RESOURCE_TYPES];
+        const opts = (server.opts ?? {}) as {
+          replaceOnChanges?: string[];
+          deleteBeforeReplace?: boolean;
+        };
+        const at = `${file}: ${server.type} "${server.name}"`;
+        if (replaces && /^worker-/.test(server.name)) {
+          expect(opts.replaceOnChanges, at).toEqual([sizeInput]);
+          expect(opts.deleteBeforeReplace, at).toBe(true);
+        } else {
+          expect(opts, at).not.toHaveProperty('replaceOnChanges');
+          if (file.startsWith('vultr-')) expect(opts, at).not.toHaveProperty('deleteBeforeReplace');
+        }
+      }
+    },
+  );
+
+  it('Vultr is the one provider whose scale replaces workers', () => {
+    expect(
+      Object.keys(PROVIDERS).filter((id) => getProviderClass(id).SCALE_REPLACES_WORKERS),
+    ).toEqual(['vultr']);
+  });
+
   // Speed: Hetzner workers have a static master address, so nothing they are
   // built from needs the master to exist. A trigger built from master.id does:
   // the SDK resolves it before it registers the worker, and that alone took

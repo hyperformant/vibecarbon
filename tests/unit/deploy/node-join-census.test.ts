@@ -375,7 +375,7 @@ describe('every provider can say what it knows about a server that never joined'
 const NODE_WAITS: Record<string, string> = {
   awaitDbRollout: 'db-0 schedules only on the dedicated=db node',
   awaitDbPodReady: 'db-0 schedules only on the dedicated=db node',
-  waitForWorkersReady: "the failover's new standby workers",
+  waitForWorkersReady: "new workers: the failover's standby ones, the ones a scale replaced",
   waitForKubeletsRenewing: "every node's kubelet lease",
 };
 
@@ -394,7 +394,12 @@ const WAIT_SITES: Record<string, Treatment> = {
   'scale.js:scaleVerifyK8sReady': {
     exempt:
       'a resize reboots servers that registered and were Ready before scale touched them, and ' +
-      'its pod wait that follows reports a node that does not come back; no new node joins',
+      'its pod wait that follows reports a node that does not come back; a worker the scale ' +
+      'replaced is waited for first by scaleAwaitNewWorkers, the check',
+  },
+  // A scale that replaced workers: its body is the check.
+  'scale.js:scaleAwaitNewWorkers': {
+    isTheCheck: 'waitForWorkersReady runs awaitNodesJoined over the workers the scale replaced',
   },
   'lib/update/execute.js:restartServer': {
     exempt:
@@ -420,6 +425,8 @@ const NODE_READERS: Record<string, string> = {
     "never run: the command a skipped side's warning prints, to read that side by hand",
   'lib/update/inventory.js:listClusterNodes': "update's inventory, read once",
   'lib/update/execute.js:releaseLeftoverCordons': 'one read, to release cordon marks',
+  'scale.js:retireReplacedWorkers':
+    'one read of each worker a scale replaces, by name, before it takes the worker out',
   'lib/update/execute.js:restartServer':
     'waits on the one node it rebooted, by name and boot id: a node that had joined before',
   'lib/status/cluster-snapshot.js:<module>': "status' one snapshot read (SNAPSHOT_ARGV)",

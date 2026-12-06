@@ -1041,7 +1041,7 @@ vibecarbon scale -env prod -type cx33 -y
 | Topology | What you can change |
 |----------|---------------------|
 | Compose | VPS server type (blue-green; the app pauses for the cutover) |
-| Kubernetes | Worker / master / database server types (in-place) |
+| Kubernetes | Worker / master / database server types (in place; on Vultr each worker is replaced) |
 | Kubernetes | Worker bounds (autoscaler floor + ceiling) |
 
 A compose scale builds the new server, fences writes on the old one, pushes
@@ -1049,6 +1049,14 @@ a base backup, restores it on the new server and moves DNS. The app pauses
 from the fence until the new server serves. It needs the backup bucket's
 object-storage keys on your machine (the refusal names the variables), since
 the new server is seeded from a backup.
+
+On Vultr, a Kubernetes scale replaces each worker with a new server on the
+new type instead of resizing it: Vultr cannot resize a server whose host has
+no room for the bigger plan, and a new server lands on a host that has room.
+A worker holds no data. Scale drains each worker first, so its pods move to
+the cluster's other servers, then deletes it, makes the new one and waits for
+it to join. The master and database server are resized in place. If the
+scale stops, run the same command again: it picks up where it stopped.
 
 If a scale stops part way through the cutover (a killed terminal, a lost
 connection), run it again. It reads where it stopped, finishes the move to
@@ -1065,7 +1073,7 @@ vibecarbon scale prod
 | `-y` | Skip confirmations (required with -type) |
 | `-env <name>` | Environment seed (alternative to positional) |
 | `-direct` | Compose: build the app image on the new server instead of on this machine. A deploy run with -direct already does this; use it when this machine's docker cannot build amd64 |
-| `-type <id>` | Server type to scale to, from the environment's own provider catalog (e.g. cx33 on Hetzner, s-4vcpu-8gb on DigitalOcean). Compose: resizes the VPS. K8s: resizes all roles. HA: the primary takes it and the standby the same type, or its location's equivalent where that type is not sold; k8s-ha resizes the standby first and the primary once the standby streams again. |
+| `-type <id>` | Server type to scale to, from the environment's own provider catalog (e.g. cx33 on Hetzner, s-4vcpu-8gb on DigitalOcean). Compose: resizes the VPS. K8s: resizes all roles, except on Vultr, where each worker is replaced by a new server on the type. HA: the primary takes it and the standby the same type, or its location's equivalent where that type is not sold; k8s-ha resizes the standby first and the primary once the standby streams again. |
 {/* END GENERATED: flags scale */}
 
 ---

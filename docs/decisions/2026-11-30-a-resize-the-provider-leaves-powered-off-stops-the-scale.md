@@ -85,6 +85,11 @@ Replaced in part on 2026-12-01 (#635): every up is watched, not only the
 scale's, and a server Vultr reports running on its old plan that stops
 answering counts as down too.
 
+Replaced in part on 2026-12-06: a k8s scale on Vultr replaces each worker
+instead of resizing it
+(`2026-12-06-vultr-scale-replaces-each-worker-instead-of-resizing-it.md`).
+Masters and database servers still resize in place, and are still watched.
+
 ## How the stop works
 
 Moved from the `src/lib/iac/resize-stall.js` header.

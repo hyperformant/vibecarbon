@@ -43,6 +43,7 @@ const INSTANCE = 'vultr:index/instance:Instance';
  * @property {string} dbServerType
  * @property {string} workerServerType
  * @property {number} [minWorkers]       Default 1
+ * @property {boolean} [replaceWorkersOnSizeChange] Set by a scale's up alone, which retires each worker first (convergeClusterInfra).
  * @property {string} k3sVersion
  * @property {Record<string,string>} [labels]
  * @property {string[]} allowedSshIps    CIDR list, required; deployK3s writes the rule after the up.
@@ -211,6 +212,7 @@ export function buildVultrK8sProgram(config) {
           // nothing (see workerResourceOptions).
           workerResourceOptions(INSTANCE, {
             dependsOn: masterDeps,
+            replaceOnSizeChange: config.replaceWorkersOnSizeChange,
             joinTarget: {
               masterId: config.priorMaster?.id ?? master.id,
               masterPrivateIp,

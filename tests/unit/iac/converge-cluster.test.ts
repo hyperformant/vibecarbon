@@ -270,6 +270,86 @@ describe('convergeClusterInfra', () => {
     });
   });
 
+  // Scale on a provider whose scale replaces workers (Vultr): each worker the
+  // preview replaces on another size is handed to `retireWorkers` before the
+  // up deletes it, once, by its server name (its node name). A resize in place
+  // and a worker the preview creates are not.
+  describe('(b4) retireWorkers: the workers the preview replaces, before upStack', () => {
+    const TYPE = 'vultr:index/instance:Instance';
+    const event = (op: string, name: string, role: string, from: string, to: string) => ({
+      resourcePreEvent: {
+        metadata: {
+          op,
+          type: TYPE,
+          urn: `urn:pulumi:prod::proj::${TYPE}::${name}`,
+          old: { inputs: { label: `proj-prod-${name}`, tags: [`role:${role}`], plan: from } },
+          new: { inputs: { label: `proj-prod-${name}`, tags: [`role:${role}`], plan: to } },
+        },
+      },
+    });
+    const previewing = (...events: unknown[]) =>
+      getOrCreateStackMock.mockResolvedValue({
+        preview: vi.fn(async ({ onEvent }: { onEvent: (e: unknown) => void }) => {
+          for (const e of events) onEvent(e);
+        }),
+      });
+
+    it('hands each replaced worker over once, then runs the up', async () => {
+      previewing(
+        event('delete-replaced', 'worker-1', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'),
+        event('replace', 'worker-1', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'),
+        event('create-replacement', 'worker-1', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'),
+        event('replace', 'worker-2', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'),
+        event('update', 'db', 'db', 'vc2-1c-2gb', 'vc2-2c-4gb'),
+      );
+      const retireWorkers = vi.fn(async () => {});
+      const { Provider } = makeProvider();
+      await convergeClusterInfra({ ...baseArgs(), Provider, retireWorkers });
+      expect(retireWorkers.mock.calls).toEqual([[['proj-prod-worker-1', 'proj-prod-worker-2']]]);
+      expect(retireWorkers.mock.invocationCallOrder[0]).toBeLessThan(
+        upStackMock.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('a retire that fails stops the converge before the up', async () => {
+      previewing(event('replace', 'worker-1', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'));
+      const failure = Object.assign(new Error('could not drain'), {
+        logLines: ['could not drain'],
+      });
+      const { Provider } = makeProvider();
+      await expect(
+        convergeClusterInfra({
+          ...baseArgs(),
+          Provider,
+          retireWorkers: vi.fn(async () => {
+            throw failure;
+          }),
+        }),
+      ).rejects.toBe(failure);
+      expect(upStackMock).not.toHaveBeenCalled();
+    });
+
+    it('only an up that retires workers asks the program to replace them', async () => {
+      previewing();
+      const { Provider } = makeProvider();
+      await convergeClusterInfra({ ...baseArgs(), Provider });
+      await convergeClusterInfra({ ...baseArgs(), Provider, retireWorkers: vi.fn(async () => {}) });
+      const asked = Provider.getK8sProgram.mock.calls.map(
+        ([config]: [{ replaceWorkersOnSizeChange?: boolean }]) => config.replaceWorkersOnSizeChange,
+      );
+      expect(asked).toEqual([undefined, true]);
+    });
+
+    it('a worker resized in place is not retired', async () => {
+      previewing(event('update', 'worker-1', 'worker', 'vc2-1c-2gb', 'vc2-2c-4gb'));
+      const retireWorkers = vi.fn(async () => {});
+      const { Provider } = makeProvider();
+      await convergeClusterInfra({ ...baseArgs(), Provider, retireWorkers });
+      expect(retireWorkers).not.toHaveBeenCalled();
+      expect(upStackMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // Failover's up plans from the state its size read just refreshed
   // (index.js prepareStackForUp `stateRefreshed`): passed to upStack only
   // when the caller sets it, so scale, deploy and every other converge
