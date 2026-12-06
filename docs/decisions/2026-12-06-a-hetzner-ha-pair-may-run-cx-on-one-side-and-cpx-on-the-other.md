@@ -1,4 +1,4 @@
-# 2026-12-06: A Hetzner HA pair may run cx on one side and cpx on the other
+# 2026-12-06: A Hetzner HA pair may run cx on one side and cpx on the other (#752)
 
 `HetznerProvider.HA_MIXES_CLASSES` is true. Each side of a new HA pair takes
 its own lowest-priced type that fits (`haRoleSets`), the standby never
