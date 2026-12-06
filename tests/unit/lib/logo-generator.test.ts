@@ -45,6 +45,16 @@ describe('renderWordmark', () => {
     expect(Math.abs(wm.inkBottom - ICON_BASELINE)).toBeLessThan(2);
   });
 
+  // opentype.js 2.0.0's own path writer turns a coordinate within a millionth
+  // above a whole number into NaN, and the A of these names lands on one.
+  it('every coordinate is a number, also one that lands on a whole number', () => {
+    const font = loadBundledFont();
+    for (const name of ['Acme', 'Alpha', 'Kite', 'AWAKE', 'Analytics 4 All']) {
+      const { d } = renderWordmark(font, name);
+      expect(d, name).toMatch(/^[MLQCZ\d .-]+$/);
+    }
+  });
+
   it('caps a very long name width and leaves short names unscaled', () => {
     const font = loadBundledFont();
     const short = renderWordmark(font, 'Acme', {});
@@ -59,6 +69,17 @@ describe('generateLogoSvgs', () => {
   const build = () =>
     generateLogoSvgs({ font: loadBundledFont(), iconSvg: ICON_SVG, displayName: 'CarbonApp' });
 
+  it("the template's own four files are this generator's output for Your App", () => {
+    const files = generateLogoSvgs({
+      font: loadBundledFont(),
+      iconSvg: ICON_SVG,
+      displayName: 'Your App',
+    });
+    for (const [name, svg] of Object.entries(files)) {
+      expect(readRepoFile(`carbon/src/client/assets/${name}`), name).toBe(svg);
+    }
+  });
+
   it('produces the four logo files', () => {
     expect(Object.keys(build()).sort()).toEqual([
       'logo-dark.svg',
@@ -68,10 +89,10 @@ describe('generateLogoSvgs', () => {
     ]);
   });
 
-  it('every file is an svg on the 1660 canvas of the icon', () => {
+  it('every file is an svg on the 1012 canvas', () => {
     for (const svg of Object.values(build())) {
       expect(svg.trimStart()).toMatch(/^<svg/);
-      expect(viewBoxHeight(svg)).toBe(1660);
+      expect(viewBoxHeight(svg)).toBe(1012);
     }
   });
 
@@ -109,7 +130,7 @@ describe('writeLogoSvgs', () => {
     }
   });
 
-  it('does not overwrite the icon', () => {
+  it('does not overwrite the hex icon', () => {
     writeLogoSvgs('CarbonApp', dir);
     expect(readFileSync(join(dir, 'logo-icon.svg'), 'utf8')).toBe(ICON_SVG);
   });

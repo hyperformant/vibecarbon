@@ -1,7 +1,7 @@
 /**
  * `carbon8 create` must generate a name-specific logo (Space Grotesk
- * wordmark) into the new project, replacing the shipped Carbon8 wordmark,
- * while leaving the icon untouched.
+ * wordmark) into the new project, replacing the template's placeholder wordmark,
+ * while leaving the hex icon untouched.
  */
 
 import { readFileSync } from 'node:fs';
@@ -19,17 +19,17 @@ describe('create generates a name-specific logo', () => {
     dir = undefined;
   });
 
-  it('replaces the Carbon8 wordmark with a generated one and keeps the icon', () => {
+  it('replaces the placeholder wordmark with one for the project and keeps the icon', () => {
     dir = realProject();
     const wordmark = readFileSync(join(dir, 'src/client/assets/logo-wordmark-dark.svg'), 'utf8');
 
-    // Generation ran: the wordmark differs from the shipped Carbon8 one and
-    // carries our generator's fingerprint (fill="#ffffff"; the original is "white").
+    // Generation ran for this project's name: the wordmark differs from the
+    // template's, which is the generator's output for another name.
     expect(wordmark).not.toBe(templateAsset('logo-wordmark-dark.svg'));
     expect(wordmark).toContain('fill="#ffffff"');
-    expect(wordmark).toMatch(/viewBox="0 0 [\d.]+ 1660"/);
+    expect(wordmark).toMatch(/viewBox="0 0 [\d.]+ 1012"/);
 
-    // The icon is left exactly as shipped.
+    // The hex icon is left exactly as shipped.
     expect(readFileSync(join(dir, 'src/client/assets/logo-icon.svg'), 'utf8')).toBe(
       templateAsset('logo-icon.svg'),
     );

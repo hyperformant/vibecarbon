@@ -495,12 +495,7 @@ describe('terminology census', () => {
     ).toEqual([]);
   });
 
-  it("the README banners are the app's logo lockups, byte for byte, under the product's name", () => {
-    for (const theme of ['light', 'dark']) {
-      expect(readRepoFile('docs', 'assets', `banner-${theme}.svg`), theme).toBe(
-        readRepoFile('carbon', 'src', 'client', 'assets', `logo-${theme}.svg`),
-      );
-    }
+  it("the README banner carries the product's name as its alt text", () => {
     expect(readRepoFile('README.md')).toMatch(/src="[^"]*banner-light\.svg" alt="Carbon8"/);
   });
 

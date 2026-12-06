@@ -7,14 +7,19 @@ machine, the names and `carbon8.dev/` labels of what a deploy creates on a
 server or in a cluster, the site (carbon8.dev), the repository
 (hyperformant/carbon8) and the contact addresses. Prose says Carbon8.
 
-The app ships the three logo files Brandon supplied as `logo-icon.svg`,
-`logo-light.svg` and `logo-dark.svg`. The wordmark files are the lockup's
-lettering alone, and `favicon.svg`, the PNG icons and `og-image.png` are the
-icon on a square or black canvas. `src/lib/logo-generator.js` is measured
-against the new icon (a canvas 1660 tall, caps from 235.04 to 1401.43), so a
-created project gets the icon, then its own name. The README banners are the
-lockup files themselves, and `scripts/banner-generator.py`, which stacked the
-old mark over the old wordmark, is gone.
+Carbon8's own logo is the three files Brandon supplied: the lockups are the
+README banners (`docs/assets/banner-light.svg`, `banner-dark.svg`) and the
+icon is `docs/assets/carbon8-icon.svg`. `scripts/banner-generator.py`, which
+stacked the old mark over the old wordmark, is gone.
+
+A created project does not carry Carbon8's mark. The app's `logo-icon.svg`,
+`favicon.svg`, PNG icons and `og-image.png` are a plain hexagon in the theme's
+gradient, a generic mark to replace. `src/lib/logo-generator.js` composes that
+icon with the project's name (caps on the hexagon's straight side, y=265 to
+747), and the app's own four lockup and wordmark files are its output for
+"Your App". The generator writes its path data itself: opentype.js 2.0.0
+writes NaN for a coordinate within a millionth above a whole number, which
+the hexagon's whole-number band produced for any name with an A.
 
 The old name stays in the files `tests/unit/docs/old-name-census.test.ts`
 lists, for three reasons:
@@ -29,13 +34,16 @@ lists, for three reasons:
   `package.json`'s `repository.url` must equal their source label. They move
   together, with a rebuild of the four images.
 
-**Why:** Brandon renamed the product on 2026-12-06 and supplied the logos.
+**Why:** Brandon renamed the product on 2026-12-06 and supplied the logos,
+and ruled the same day that a created project gets a generic icon, not
+Carbon8's.
 There are no known users, so nothing reads the old names: a project made by
 an older CLI is not carried over, and `carbon8` does not look for
 `.vibecarbon.json`, `VIBECARBON_*` or resources under the old names.
 
-**Do not undo:** never create a repository named hyperformant/vibecarbon
-again. Released CLIs read the version channel under that name, and the
+**Do not undo:** do not put Carbon8's mark in the app's assets: every created
+project would ship it as its own. Never create a repository named
+hyperformant/vibecarbon again. Released CLIs read the version channel under that name, and the
 channel chooses the images that run on servers. Do not rename the pinned
 copies or the recorded corpus: their value is their bytes. Do not add a
 reader for the old file, variable or resource names.
@@ -44,6 +52,6 @@ reader for the old file, variable or resource names.
 tracked file or path but the listed ones),
 `tests/unit/lib/version-channel-lines.test.ts` (a release that fetches under
 the old repository name is still served),
-`tests/unit/docs/terminology-census.test.ts` (the README banners are the
-app's lockups, byte for byte), `tests/unit/lib/logo-generator.test.ts` (the
-caps sit on the icon's band).
+`tests/unit/lib/logo-generator.test.ts` (the caps sit on the icon's band,
+every coordinate is a number, the app's own logo files are the generator's
+output).

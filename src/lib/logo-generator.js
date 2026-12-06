@@ -1,11 +1,12 @@
 /**
  * Logo generator — draws a project's display name as a vector wordmark (Space
- * Grotesk, single-story "a") and composes it with the bundled icon, so a
- * generated app ships its OWN name in the logo instead of the Carbon8
- * wordmark. Runs at `create` time; the output SVGs drop into the unchanged
- * Logo.tsx (which loads them as <img>), so text-to-path is required (an <img>
- * SVG can't use a webfont) and the vertical metrics are matched to the icon so
- * the caps sit on its straight right vertical side.
+ * Grotesk, single-story "a") and composes it with the bundled hex icon, so a
+ * generated app ships its OWN name in its logo. Runs at `create` time; the
+ * output SVGs drop into the unchanged Logo.tsx (which loads them as <img>), so
+ * text-to-path is required (an <img> SVG can't use a webfont) and the vertical
+ * metrics are matched to the icon so the caps sit on its straight right
+ * vertical side. The template's own four files are this generator's output for
+ * the name "Your App".
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -21,18 +22,18 @@ const FONT_PATH = join(
   'SpaceGrotesk.ttf',
 );
 
-// Geometry of the bundled icon (logo-icon.svg), a fixed brand asset: two
-// stacked hexagons on a canvas 1660 tall. The upper one's straight right side
-// starts at y=235.04 and the lower one's ends at y=1401.43, measured from that
-// file's path. The wordmark's caps span that band, the size the lettering has
-// beside the mark in the Carbon8 lockup. If the icon is ever replaced these
-// must be re-measured.
-const ICON_CANVAS = 1660;
-export const ICON_SIDE_TOP = 235.04;
-export const ICON_BASELINE = 1401.43;
+// Geometry of the bundled hex icon (logo-icon.svg): a plain hexagon, the
+// generic mark a created project starts with. Its canvas is 1012 tall and its
+// straight right side runs from y=265 to y=747, measured from that file's
+// path. The wordmark caps are mapped onto this band so, at the sidebar's
+// `h-8 w-auto`, they sit on the icon's vertical side. If the icon is ever
+// replaced these must be re-measured.
+const ICON_CANVAS = 1012;
+export const ICON_SIDE_TOP = 265;
+export const ICON_BASELINE = 747;
 // Gap between the icon and the wordmark in the composite lockup.
 const COMPOSITE_GAP = 300;
-// Max wordmark aspect (width / canvas height). At `h-8` (32px) this is ≈170px
+// Max wordmark aspect (width / 1012-canvas). At `h-8` (32px) this is ≈170px
 // wide, which fits the 15rem (240px) expanded sidebar beside the icon; longer
 // names are uniformly scaled down to fit rather than overflow.
 export const MAX_ASPECT = 5.3;
@@ -100,7 +101,7 @@ export function renderWordmark(font, text, opts = {}) {
   }
   const width = x2 + xpad;
   return {
-    d: paths.map((p) => p.toPathData(2)).join(' '),
+    d: paths.map(pathData).join(' '),
     width,
     aspect: width / canvas,
     inkTop,
@@ -109,9 +110,26 @@ export function renderWordmark(font, text, opts = {}) {
   };
 }
 
+/**
+ * SVG path data for an opentype path, to 2 decimals. Not `Path#toPathData`:
+ * opentype.js 2.0.0 writes NaN for a coordinate within a millionth above a
+ * whole number (its rounding reads the fraction's exponent form as text).
+ */
+function pathData(path) {
+  const n = (v) => String(+v.toFixed(2));
+  return path.commands
+    .map((c) => {
+      if (c.type === 'Z') return 'Z';
+      if (c.type === 'Q') return `Q${n(c.x1)} ${n(c.y1)} ${n(c.x)} ${n(c.y)}`;
+      if (c.type === 'C') return `C${n(c.x1)} ${n(c.y1)} ${n(c.x2)} ${n(c.y2)} ${n(c.x)} ${n(c.y)}`;
+      return `${c.type}${n(c.x)} ${n(c.y)}`;
+    })
+    .join('');
+}
+
 const INK = { dark: '#ffffff', light: '#000000' };
 
-/** Parse the icon SVG for its dimensions and inner markup. */
+/** Parse the hex icon SVG for its dimensions and inner markup. */
 function parseIconSvg(iconSvg) {
   const vb = iconSvg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
   if (!vb) throw new Error('logo-icon.svg has no parseable "0 0 W H" viewBox');
@@ -135,7 +153,7 @@ function compositeFile(iconInner, d, wmWidth, iconWidth, canvas, ink) {
 /**
  * Build the four generated logo SVGs from a display name: the wordmark alone
  * (dark/light ink) and the full lockup (icon + wordmark, dark/light ink). The
- * icon and favicon are NOT generated: they stay the shipped mark.
+ * hex icon and favicon are NOT generated: they stay the shipped mark.
  *
  * @param {{ font: import('opentype.js').Font, iconSvg: string, displayName: string }} args
  * @returns {Record<string, string>} filename -> SVG markup
@@ -154,7 +172,7 @@ export function generateLogoSvgs({ font, iconSvg, displayName }) {
 
 /**
  * Generate the wordmark + lockup SVGs from `displayName` and write them into
- * `assetsDir`, reading the icon from `<assetsDir>/logo-icon.svg` (which is
+ * `assetsDir`, reading the hex icon from `<assetsDir>/logo-icon.svg` (which is
  * left untouched, along with favicon.svg). Called at `create` time after the
  * template's assets are copied.
  *

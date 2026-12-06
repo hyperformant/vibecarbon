@@ -929,7 +929,7 @@ async function bootstrap(cliArgs) {
   copyTemplateDir('src', join(projectDir, 'src'), variables);
 
   // Generate a name-specific logo (Space Grotesk wordmark + icon lockup) from
-  // the display name, replacing the shipped Carbon8 wordmark. The icon
+  // the display name, replacing the template's placeholder one. The hex icon
   // and favicon are left as-is. Cosmetic and deterministic, so on the off chance
   // it fails we keep the default logo rather than block project creation.
   try {
