@@ -301,7 +301,7 @@ export function renderCostGrid({ providers, date, storage }) {
     const other = code === 'EUR' ? 'USD' : 'EUR';
     footnote.push(
       `Hetzner bills this account in ${code}; ${other} accounts are billed in ${other}.`,
-      "Hetzner's row is priced on cx23, its cheapest server that fits, whether or not it is in stock on the day: it comes and goes from stock in the EU. A new deploy picks it when it is in stock and the next type up when it is not, and the deploy wizard shows that price before anything is ordered.",
+      "Hetzner's row is priced on cx23, its cheapest server that fits, whether or not it is in stock on the day: it comes and goes from stock in the EU. A new deploy picks it wherever it is in stock and the next type up where it is not, each side of an HA pair on its own, and the deploy wizard shows that price before anything is ordered.",
     );
   }
 

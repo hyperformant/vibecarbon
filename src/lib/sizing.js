@@ -477,7 +477,8 @@ export function haSidesMatch(Provider, primary, standby) {
  *
  * With no such class, the primary keeps its single-region default, the standby
  * takes `haStandbyType` of it, and `shared` is false (the deploy warns). One
- * class or no live catalog: single-region defaults, `shared` true, `cpuClass`
+ * class, no live catalog, or a provider whose sides may differ
+ * (`HA_MIXES_CLASSES`): single-region defaults, `shared` true, `cpuClass`
  * null. Example: sfo3 + tor1 runs -intel on both sides.
  *
  * @param {object} Provider - a provider class
@@ -507,7 +508,7 @@ export function haRoleSets(Provider, primaryRegion, standbyRegion, roles, minRam
     }
     return { primary, standby };
   };
-  if (!classRuleApplies(Provider)) {
+  if (!classRuleApplies(Provider) || Provider.HA_MIXES_CLASSES) {
     return { ...perSide((role) => defaults[role]), cpuClass: null, shared: true };
   }
 
@@ -630,7 +631,8 @@ function commonClassAt(Provider, regionA, regionB, floors) {
  * The line an HA deploy prints about its sides' CPU classes: which class both
  * run, or a warning naming each differing role's class per side, whether a
  * failover may run slower (`CPU_CLASS_ORDER`), and the fix (`vibecarbon scale`)
- * or that no class is sold in both. null with one class, no live catalog, or
+ * or that no class is sold in both; where `HA_MIXES_CLASSES`, a difference is
+ * info with no fix. null with one class, no live catalog, or
  * sides matching on several classes or none. Lower case: `haClassMessage`
  * prefixes it.
  *
@@ -692,6 +694,14 @@ export function haClassNote(
       return `${r}: ${name(standby[r])} in ${standbyRegion}, ${name(primary[r])} in ${primaryRegion}${fewer}`;
     })
     .join('; ');
+  if (Provider.HA_MIXES_CLASSES) {
+    return {
+      level: 'info',
+      line:
+        `your standby runs a different CPU class from your primary (${detail}). That is fine: ` +
+        'no run has measured a speed gap between these classes, so nothing needs changing',
+    };
+  }
   const slower =
     bySpeed && differing.some((r) => rank(standby[r]) > rank(primary[r]))
       ? ', so a failover may run slower than your primary'
@@ -834,7 +844,7 @@ export function rankLocationsByPrice(Provider, locations, roles, minRamGb = {}) 
  *
  * Locations where both sides match (`haSidesMatch`) rank first, then by the
  * standby's monthly price, so a default never takes a mixed pair while a
- * matching one is orderable. On k8s-ha the worker is not placed or priced
+ * matching one is orderable (price alone where `HA_MIXES_CLASSES`). On k8s-ha the worker is not placed or priced
  * (pilot light), but failover brings it up, so a location where it would
  * differ in class, or has none, does not count as matching.
  *
@@ -890,7 +900,9 @@ export function rankStandbyLocations(
     return {
       types,
       ...serversMonthly(Provider, location, Object.values(types)),
-      shared: !unplaced && haSidesMatch(Provider, primaries, { ...types, ...recorded }),
+      shared:
+        !unplaced &&
+        (Provider.HA_MIXES_CLASSES || haSidesMatch(Provider, primaries, { ...types, ...recorded })),
     };
   });
 }

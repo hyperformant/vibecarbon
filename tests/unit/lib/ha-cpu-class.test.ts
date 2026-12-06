@@ -26,6 +26,7 @@ import { LinodeProvider } from '../../../src/lib/providers/linode.js';
 import { ScalewayProvider } from '../../../src/lib/providers/scaleway.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 import {
+  cheapestDefaultRegion,
   cheapestRoleSet,
   haClassMessage,
   haClassNote,
@@ -502,6 +503,20 @@ describe('haClassNote / haClassMessage', () => {
   });
 
   it('a price-ranked provider says only that the classes differ', () => {
+    seed(VultrProvider, '2026-10-22/vultr');
+    const note = haClassNote(VultrProvider, {
+      primaryRegion: 'ewr',
+      standbyRegion: 'ord',
+      primary: { compose: 'vc2-1c-2gb' },
+      standby: { compose: 'vhf-1c-2gb' },
+      environment: 'prod',
+    });
+    expect(note?.level).toBe('warn');
+    expect(note?.line).toContain('your standby runs a different CPU class from your primary (');
+    expect(note?.line).not.toContain('slower');
+  });
+
+  it('Hetzner, whose sides may differ, notes the difference and asks for nothing', () => {
     seed(HetznerProvider, 'flux-hetzner-cx23-hel1');
     const note = haClassNote(HetznerProvider, {
       primaryRegion: 'hel1',
@@ -510,12 +525,13 @@ describe('haClassNote / haClassMessage', () => {
       standby: { compose: 'cpx22' },
       environment: 'prod',
     });
-    expect(note?.level).toBe('warn');
-    expect(note?.line).toContain(
-      'your standby runs a different CPU class from your primary (compose: regular AMD (cpx) ' +
-        'in fsn1, cost-optimized (cx) in hel1).',
-    );
-    expect(note?.line).not.toContain('slower');
+    expect(note).toEqual({
+      level: 'info',
+      line:
+        'your standby runs a different CPU class from your primary (compose: regular AMD (cpx) ' +
+        'in fsn1, cost-optimized (cx) in hel1). That is fine: no run has measured a speed gap ' +
+        'between these classes, so nothing needs changing',
+    });
   });
 
   it('is silent for a provider with one class', () => {
@@ -532,19 +548,26 @@ describe('haClassNote / haClassMessage', () => {
 });
 
 describe('haRoleSets: other providers with classes', () => {
-  it('Hetzner: cx23 only in hel1 puts both hel1 and fsn1 on cpx, never below the cx23 size', () => {
+  it('Hetzner: cx23 only in hel1 stays on the primary, and the fsn1 standby takes cpx, never below the cx23 size', () => {
     seed(HetznerProvider, 'flux-hetzner-cx23-hel1');
-    // Single-region hel1 still takes the cheaper cx23 (2 vCPU, 4 GB) for every role.
-    expect(cheapestRoleSet(HetznerProvider, 'hel1', ['db'])?.types.db).toBe('cx23');
     const sets = haRoleSets(HetznerProvider, 'hel1', 'fsn1', K8S);
-    expect(sets).toMatchObject({ cpuClass: 'cpx', shared: true });
+    expect(sets).toMatchObject({ cpuClass: null, shared: true });
+    expect(sets.primary).toEqual({ master: 'cx23', db: 'cx23', worker: 'cx23' });
     // The db stays at 2 vCPU / 4 GB: cpx22, not the 1 vCPU / 2 GB cpx12.
-    const cpx = { master: 'cpx22', db: 'cpx22', worker: 'cpx22' };
-    expect(sets.primary).toEqual(cpx);
-    expect(sets.standby).toEqual(cpx);
+    expect(sets.standby).toEqual({ master: 'cpx22', db: 'cpx22', worker: 'cpx22' });
+    // A mixed pair ranks by price alone, and is the pair a new project gets.
+    expect(
+      rankStandbyLocations(HetznerProvider, ['fsn1', 'nbg1'], K8S, {}, 'hel1').every(
+        (l) => l.shared,
+      ),
+    ).toBe(true);
+    expect(cheapestDefaultRegion(HetznerProvider, K8S, { ha: true })).toBe('hel1');
+    const mixed = haDefaultPair(HetznerProvider, 'hel1', K8S)?.monthly ?? 0;
+    const allCpx = haDefaultPair(HetznerProvider, 'nbg1', K8S)?.monthly ?? 0;
+    expect(Math.round((allCpx - mixed) * 100) / 100).toBe(30.5);
   });
 
-  it('Hetzner: cx23 in both locations keeps both on cx23 (price order, no surcharge)', () => {
+  it('Hetzner: cx23 in both locations keeps both on cx23', () => {
     seed(HetznerProvider, '2026-10-22/hetzner');
     for (const loc of ['nbg1', 'fsn1']) {
       HetznerProvider._locationTypes[loc] = new Set([
@@ -553,7 +576,7 @@ describe('haRoleSets: other providers with classes', () => {
       ]);
     }
     const sets = haRoleSets(HetznerProvider, 'nbg1', 'fsn1', ['compose']);
-    expect(sets).toMatchObject({ cpuClass: 'cx', shared: true });
+    expect(sets).toMatchObject({ cpuClass: null, shared: true });
     expect(sets.primary.compose).toBe('cx23');
     expect(sets.standby.compose).toBe('cx23');
   });
