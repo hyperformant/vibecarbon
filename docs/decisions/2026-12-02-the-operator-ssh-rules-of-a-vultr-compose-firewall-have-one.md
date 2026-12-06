@@ -10,7 +10,7 @@ The flag that turns it on is `OPERATOR_RULES_AFTER_UP`, renamed from
 for a stack an earlier release made: there are no known users.
 
 **Why:** Vultr rules are separate resources with their own ids, and
-`vibecarbon access` and every command's operator IP check rewrite the port 22
+`carbon8 access` and every command's operator IP check rewrite the port 22
 ones over REST. The compose program declared the same rules, one per operator
 CIDR, named by their place in the list. Run under Pulumi's mock runtime against
 a fake of Vultr's rule API, an `access add` followed by an up declared a rule

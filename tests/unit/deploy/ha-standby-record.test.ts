@@ -97,7 +97,7 @@ describe('after swapHaRoles the record follows the role', () => {
   it('the new standby carries the old primary types', () => {
     dir = createTempDir('vc-standby-record-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: {

@@ -71,7 +71,7 @@ describe('planDeploy(compose)', () => {
 
     // Docker Hub's login gated on credentials being present. ghcr-login runs
     // on every deploy (below): with no pull credential it removes a login, so
-    // the gh token an older vibecarbon left on a server goes.
+    // the gh token an older carbon8 left on a server goes.
     expect(byName['dockerhub-login'].when({ dockerHubCreds: { username: 'x' } })).toBe(true);
     expect(byName['dockerhub-login'].when({ dockerHubCreds: null })).toBe(false);
 

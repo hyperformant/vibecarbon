@@ -1,9 +1,9 @@
 /**
  * The real-infra e2e harness keeps its CLI state in one fixed home of its
- * own, ~/.vibecarbon-e2e, never the developer's ~/.vibecarbon
+ * own, ~/.carbon8-e2e, never the developer's ~/.carbon8
  * (tests/e2e/utils/e2e-home.js).
  *
- * Importing that module sets VIBECARBON_HOME. A few src modules build their
+ * Importing that module sets CARBON8_HOME. A few src modules build their
  * path when they load, and a module's imports all load before its first
  * statement runs, so the import has to come first in every e2e entry point.
  * A later import would leave the SSH mux dir, local Pulumi state and the
@@ -40,8 +40,8 @@ const fakeHome = createTempDir('e2e-home-test-');
 /** Run a module script in a fresh node whose home dir is `fakeHome`. */
 function runWithFakeHome(script: string, preset?: string): string {
   const env: Record<string, string | undefined> = { ...process.env, HOME: fakeHome };
-  delete env.VIBECARBON_HOME;
-  if (preset) env.VIBECARBON_HOME = preset;
+  delete env.CARBON8_HOME;
+  if (preset) env.CARBON8_HOME = preset;
   return execFileSync('node', ['--input-type=module', '-e', script], {
     cwd: REPO_ROOT,
     env,
@@ -53,11 +53,11 @@ function runWithFakeHome(script: string, preset?: string): string {
 const url = (rel: string) => JSON.stringify(pathToFileURL(join(REPO_ROOT, rel)).href);
 
 describe('e2e harness CLI home', () => {
-  it('is ~/.vibecarbon-e2e, and a preset VIBECARBON_HOME wins', () => {
-    expect(E2E_HOME_DIRNAME).toBe('.vibecarbon-e2e');
-    expect(resolveE2EHome({}, '/home/dev')).toBe('/home/dev/.vibecarbon-e2e');
-    expect(resolveE2EHome({ VIBECARBON_HOME: '' }, '/home/dev')).toBe('/home/dev/.vibecarbon-e2e');
-    expect(resolveE2EHome({ VIBECARBON_HOME: '/elsewhere' }, '/home/dev')).toBe('/elsewhere');
+  it('is ~/.carbon8-e2e, and a preset CARBON8_HOME wins', () => {
+    expect(E2E_HOME_DIRNAME).toBe('.carbon8-e2e');
+    expect(resolveE2EHome({}, '/home/dev')).toBe('/home/dev/.carbon8-e2e');
+    expect(resolveE2EHome({ CARBON8_HOME: '' }, '/home/dev')).toBe('/home/dev/.carbon8-e2e');
+    expect(resolveE2EHome({ CARBON8_HOME: '/elsewhere' }, '/home/dev')).toBe('/elsewhere');
   });
 
   it.each(ENTRY_POINTS)('%s imports it before anything else', (file) => {
@@ -92,9 +92,9 @@ describe('e2e harness CLI home', () => {
       `import ${url(HOME_MODULE)};
        import { SSH_MUX_DIR } from ${url('src/lib/host-keys.js')};
        import { UPLINK_LOCK_DIR } from ${url('src/lib/deploy/uplink-lock.js')};
-       console.log(JSON.stringify([process.env.VIBECARBON_HOME, SSH_MUX_DIR, UPLINK_LOCK_DIR]));`,
+       console.log(JSON.stringify([process.env.CARBON8_HOME, SSH_MUX_DIR, UPLINK_LOCK_DIR]));`,
     );
-    const e2eHome = join(fakeHome, '.vibecarbon-e2e');
+    const e2eHome = join(fakeHome, '.carbon8-e2e');
     expect(JSON.parse(out)).toEqual([
       e2eHome,
       join(e2eHome, 'ssh-mux'),
@@ -108,7 +108,7 @@ describe('e2e harness CLI home', () => {
     const out = runWithFakeHome(
       `import ${url(HOME_MODULE)};
        import { SSH_MUX_DIR } from ${url('src/lib/host-keys.js')};
-       console.log(JSON.stringify([process.env.VIBECARBON_HOME, SSH_MUX_DIR]));`,
+       console.log(JSON.stringify([process.env.CARBON8_HOME, SSH_MUX_DIR]));`,
       preset,
     );
     expect(JSON.parse(out)).toEqual([preset, join(preset, 'ssh-mux')]);

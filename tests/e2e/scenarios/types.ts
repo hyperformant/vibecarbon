@@ -31,7 +31,7 @@ export interface ScenarioConfig {
   dnsProvider: DnsProvider;
   envPrefix: string;
   /**
-   * A pinned server type, seeded into `.vibecarbon.json` before deploy. The
+   * A pinned server type, seeded into `.carbon8.json` before deploy. The
    * matrix leaves it undefined so the deploy picks the default sizes a
    * customer gets (tests/e2e/utils/region-resolver.ts); a scenario that pins
    * one must be on the allow-list in
@@ -80,20 +80,20 @@ export const STEP_NAMES = [
   'add-features',
   'deploy',
   'verify-deploy',
-  // The CLI's own view of the environment (`vibecarbon status -json`) must
+  // The CLI's own view of the environment (`carbon8 status -json`) must
   // agree with what verify-deploy just proved from the outside. See
   // tests/e2e/checks/status-health.ts.
   'verify-status',
   // Marks a restart due on one server, checks every surface reports it, runs
-  // `vibecarbon update`, and checks it clears with downtime within the plan.
+  // `carbon8 update`, and checks it clears with downtime within the plan.
   // See tests/e2e/checks/host-restart.ts.
   'update',
-  // Re-invokes `vibecarbon deploy` against the already-provisioned env to
+  // Re-invokes `carbon8 deploy` against the already-provisioned env to
   // time the no-op convergence path — the push-to-deploy iteration loop
   // customers actually live in after the initial cold deploy.
   'warm-deploy',
   // k8s only. Mutates a bundled manifest AND an app source file, re-invokes
-  // `vibecarbon deploy` against the EXISTING state, and asserts both changes
+  // `carbon8 deploy` against the EXISTING state, and asserts both changes
   // are live. Deliberately a separate step from `warm-deploy` (which is a
   // curated perf-table column measuring the NO-OP convergence path — making
   // that step mutating would silently redefine a published number and move
@@ -121,9 +121,9 @@ export const STEP_NAMES = [
   'failover',
   'verify-failover',
   // Both HA modes. A failover before the reconverge deploy must refuse,
-  // naming `vibecarbon deploy`, and move no role.
+  // naming `carbon8 deploy`, and move no role.
   'second-failover',
-  // Both HA modes. Re-invokes `vibecarbon deploy` after failover: k8s-ha
+  // Both HA modes. Re-invokes `carbon8 deploy` after failover: k8s-ha
   // converges the recovered ex-primary to pilot-light (app tier + workers to
   // zero, full serial reseed as the new streaming standby), compose-ha
   // rebuilds the retired node as the standby. Proves the DR posture that
@@ -221,7 +221,7 @@ export interface CliResult {
   exitCode: number;
   /**
    * Sub-stage [perf] timings parsed from the CLI's stderr (sorted slowest
-   * first). Empty when VIBECARBON_PERF was off or the command emitted none.
+   * first). Empty when CARBON8_PERF was off or the command emitted none.
    * cli-runner additionally persists these to perf_substep via the
    * scenarioContext.recordPerfSubsteps hook when available.
    */

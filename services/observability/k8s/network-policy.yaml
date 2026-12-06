@@ -1,15 +1,15 @@
 # =============================================================================
 # OBSERVABILITY NAMESPACE NETWORK POLICIES (H-9)
 # =============================================================================
-# The observability stack runs in its own `vibecarbon-observability` namespace so
+# The observability stack runs in its own `carbon8-observability` namespace so
 # the permissive `allow-intra-namespace` baseline (podSelector:{}, all ports) in
-# the `vibecarbon` namespace no longer selects Grafana. Here we default-deny
+# the `carbon8` namespace no longer selects Grafana. Here we default-deny
 # ingress and open only the required paths, so grafana:3000 is reachable by
 # exactly {Traefik, app}. Cross-namespace `from`/`to` rules pair a
 # namespaceSelector + podSelector IN THE SAME LIST ITEM (AND semantics): "pod X
-# in namespace vibecarbon", not "any pod OR any pod in vibecarbon".
+# in namespace carbon8", not "any pod OR any pod in carbon8".
 #
-# DNS: the vibecarbon `allow-dns` policy does NOT cover this namespace, so we ship
+# DNS: the carbon8 `allow-dns` policy does NOT cover this namespace, so we ship
 # our own `allow-dns` below. Because it selects all pods with an Egress
 # policyType, every pod here is implicitly default-deny-egress (DNS only) unless a
 # policy below grants more — so Loki needs no egress rule, while Grafana and
@@ -19,7 +19,7 @@
 # NetworkPolicies. k3s enforces them via its built-in kube-router controller by
 # default (see carbon/cloud-init/k3s/master-init.sh — it must NOT pass
 # `--disable-network-policy`). If enforcement is ever disabled, these policies
-# (and the vibecarbon baseline default-deny) silently become no-ops and ANY pod
+# (and the carbon8 baseline default-deny) silently become no-ops and ANY pod
 # could reach grafana:3000 again — the H-9 forge vector reopens with no error.
 # Same caveat for any non-enforcing CNI.
 
@@ -29,7 +29,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny-ingress
-  namespace: vibecarbon-observability
+  namespace: carbon8-observability
 spec:
   podSelector: {}
   policyTypes:
@@ -38,12 +38,12 @@ spec:
 ---
 # DNS egress for all pods (kube-system CoreDNS). namespaceSelector only — no
 # podSelector — so kustomize label injection can't exclude the k3s-managed
-# CoreDNS pods (mirrors the vibecarbon allow-dns rationale).
+# CoreDNS pods (mirrors the carbon8 allow-dns rationale).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-dns
-  namespace: vibecarbon-observability
+  namespace: carbon8-observability
 spec:
   podSelector: {}
   policyTypes:
@@ -67,11 +67,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: grafana-policy
-  namespace: vibecarbon-observability
+  namespace: carbon8-observability
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-grafana
+      app: carbon8-grafana
   policyTypes:
     - Ingress
     - Egress
@@ -81,10 +81,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: vibecarbon
+              kubernetes.io/metadata.name: carbon8
           podSelector:
             matchLabels:
-              app: vibecarbon-traefik
+              app: carbon8-traefik
       ports:
         - protocol: TCP
           port: 3000
@@ -98,10 +98,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: vibecarbon
+              kubernetes.io/metadata.name: carbon8
           podSelector:
             matchLabels:
-              app: vibecarbon-app
+              app: carbon8-app
       ports:
         - protocol: TCP
           port: 3000
@@ -110,14 +110,14 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-prometheus
+              app: carbon8-prometheus
       ports:
         - protocol: TCP
           port: 9090
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-loki
+              app: carbon8-loki
       ports:
         - protocol: TCP
           port: 3100
@@ -130,11 +130,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: prometheus-policy
-  namespace: vibecarbon-observability
+  namespace: carbon8-observability
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-prometheus
+      app: carbon8-prometheus
   policyTypes:
     - Ingress
     - Egress
@@ -143,7 +143,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: vibecarbon-grafana
+              app: carbon8-grafana
       ports:
         - protocol: TCP
           port: 9090
@@ -151,24 +151,24 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: vibecarbon
+              kubernetes.io/metadata.name: carbon8
           podSelector:
             matchLabels:
-              app: vibecarbon-app
+              app: carbon8-app
       ports:
         - protocol: TCP
           port: 9090
   egress:
-    # Scrape targets in the vibecarbon namespace (kubernetes-pods SD job). Scrape
+    # Scrape targets in the carbon8 namespace (kubernetes-pods SD job). Scrape
     # ports vary per target's prometheus.io/port annotation, so allow all ports to
-    # that namespace. NOTE: the vibecarbon namespace's own default-deny-all ingress
+    # that namespace. NOTE: the carbon8 namespace's own default-deny-all ingress
     # must additionally allow ingress from here for any annotated target to be
     # reachable — nothing is annotated today, so this is latent capability (see the
     # H-9 spec addendum for the follow-up).
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: vibecarbon
+              kubernetes.io/metadata.name: carbon8
     # Scrape kubelet / cAdvisor on the nodes. Node IPs sit outside the pod CIDR, so
     # allow egress to the node network on 10250 (except the pod CIDR, already
     # covered by the namespace rule above).
@@ -209,11 +209,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: loki-policy
-  namespace: vibecarbon-observability
+  namespace: carbon8-observability
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-loki
+      app: carbon8-loki
   policyTypes:
     - Ingress
   ingress:
@@ -221,10 +221,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: vibecarbon
+              kubernetes.io/metadata.name: carbon8
           podSelector:
             matchLabels:
-              app: vibecarbon-app
+              app: carbon8-app
       ports:
         - protocol: TCP
           port: 3100
@@ -232,7 +232,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: vibecarbon-grafana
+              app: carbon8-grafana
       ports:
         - protocol: TCP
           port: 3100

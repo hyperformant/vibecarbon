@@ -1,5 +1,5 @@
 /**
- * `vibecarbon deploy` on a cluster Flux runs: it reads that from the cluster
+ * `carbon8 deploy` on a cluster Flux runs: it reads that from the cluster
  * (readGitOps, gitops-cluster.test.ts), then builds, delivers and patches in
  * no app image, and applies only what Flux leaves to the CLI
  * (k3s-apply-manifests-ordering.test.ts, "on a cluster Flux runs"). Infra
@@ -111,7 +111,7 @@ describe('deployK3s reads the cluster before the image, and threads what it read
 });
 
 describe('a deploy on a cluster Flux runs starts no docker build', () => {
-  const KUBECONFIG = '/project/.vibecarbon/kubeconfig-prod';
+  const KUBECONFIG = '/project/.carbon8/kubeconfig-prod';
   /** A cluster's answers to readGitOps's two reads, and every kubectl asked. */
   const cluster = (flux: boolean) => {
     const asked: Array<{ args: string[]; opts: Record<string, unknown> }> = [];

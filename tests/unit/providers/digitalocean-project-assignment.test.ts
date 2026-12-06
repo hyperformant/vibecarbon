@@ -192,7 +192,7 @@ describe('ensureProjectAssignment', () => {
     });
   });
 
-  it('without the env var: find-or-creates the project by vibecarbon project name', async () => {
+  it('without the env var: find-or-creates the project by carbon8 project name', async () => {
     fetchWithRetryMock
       .mockResolvedValueOnce(resp({ projects: [], links: {} }))
       .mockResolvedValueOnce(resp({ project: { id: 'p-new' } }, 201))

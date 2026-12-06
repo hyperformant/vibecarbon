@@ -95,7 +95,7 @@ jobs:
   # The db image: one NATIVE build per arch, then one multi-arch tag.
   #
   # amd64 + arm64. Servers are amd64 only (src/lib/deploy/platform.js); the
-  # arm64 child exists solely so local `vibecarbon up` on Apple Silicon runs
+  # arm64 child exists solely so local `carbon8 up` on Apple Silicon runs
   # Postgres natively, since every mode (local dev included) pulls this image.
   #
   # The build itself is native-multiarch-image.yml, shared with the branch dev

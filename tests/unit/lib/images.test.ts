@@ -34,12 +34,12 @@ describe('db image ref', () => {
   });
 });
 
-describe('resolveDbImage (VIBECARBON_DB_IMAGE override)', () => {
+describe('resolveDbImage (CARBON8_DB_IMAGE override)', () => {
   const DEV = `${DEV_DB_IMAGE}:${DB_IMAGE_TAG}-0123456789ab`;
 
   it('unset: the pinned release, no warning', () => {
     const warn = vi.fn();
-    for (const env of [{}, { VIBECARBON_DB_IMAGE: '' }, { VIBECARBON_DB_IMAGE: '  ' }]) {
+    for (const env of [{}, { CARBON8_DB_IMAGE: '' }, { CARBON8_DB_IMAGE: '  ' }]) {
       expect(resolveDbImage({ env, warn })).toEqual({
         image: DB_IMAGE,
         tag: DB_IMAGE_TAG,
@@ -52,7 +52,7 @@ describe('resolveDbImage (VIBECARBON_DB_IMAGE override)', () => {
 
   it('set: exactly that ref, split into repo + tag, with the warning', () => {
     const warn = vi.fn();
-    expect(resolveDbImage({ env: { VIBECARBON_DB_IMAGE: DEV }, warn })).toEqual({
+    expect(resolveDbImage({ env: { CARBON8_DB_IMAGE: DEV }, warn })).toEqual({
       image: DEV_DB_IMAGE,
       tag: `${DB_IMAGE_TAG}-0123456789ab`,
       ref: DEV,
@@ -62,7 +62,7 @@ describe('resolveDbImage (VIBECARBON_DB_IMAGE override)', () => {
   });
 
   it('keeps a registry port in the repository', () => {
-    const r = resolveDbImage({ env: { VIBECARBON_DB_IMAGE: 'localhost:5000/pg:t1' }, warn() {} });
+    const r = resolveDbImage({ env: { CARBON8_DB_IMAGE: 'localhost:5000/pg:t1' }, warn() {} });
     expect([r.image, r.tag]).toEqual(['localhost:5000/pg', 't1']);
   });
 
@@ -73,19 +73,19 @@ describe('resolveDbImage (VIBECARBON_DB_IMAGE override)', () => {
     'ghcr.io/x/pg:',
     'ghcr.io/x/pg:a b',
   ])('refuses a ref with no usable tag: %s', (bad) => {
-    expect(() => resolveDbImage({ env: { VIBECARBON_DB_IMAGE: bad }, warn() {} })).toThrow(
-      /VIBECARBON_DB_IMAGE must be a full image ref/,
+    expect(() => resolveDbImage({ env: { CARBON8_DB_IMAGE: bad }, warn() {} })).toThrow(
+      /CARBON8_DB_IMAGE must be a full image ref/,
     );
   });
 
   it('the default reads process.env', () => {
-    const saved = process.env.VIBECARBON_DB_IMAGE;
-    process.env.VIBECARBON_DB_IMAGE = DEV;
+    const saved = process.env.CARBON8_DB_IMAGE;
+    process.env.CARBON8_DB_IMAGE = DEV;
     try {
       expect(resolveDbImage({ warn() {} }).ref).toBe(DEV);
     } finally {
-      if (saved === undefined) delete process.env.VIBECARBON_DB_IMAGE;
-      else process.env.VIBECARBON_DB_IMAGE = saved;
+      if (saved === undefined) delete process.env.CARBON8_DB_IMAGE;
+      else process.env.CARBON8_DB_IMAGE = saved;
     }
   });
 });

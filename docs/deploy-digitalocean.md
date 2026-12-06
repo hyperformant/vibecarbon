@@ -1,9 +1,9 @@
-# Vibecarbon: DigitalOcean Deployment
+# Carbon8: DigitalOcean Deployment
 
 Deploying to DigitalOcean is fully automated by the CLI. You do not create Droplets, configure Cloud Firewalls, edit compose files, or set up replication by hand. One command provisions the infrastructure, deploys the app, and wires DNS + TLS:
 
 ```bash
-vibecarbon deploy -mode compose  # or -mode k8s / k8s-ha
+carbon8 deploy -mode compose  # or -mode k8s / k8s-ha
 ```
 
 This guide covers setup prerequisites, cloud resource handling, and operational procedures for DigitalOcean deployments.
@@ -30,7 +30,7 @@ This guide covers setup prerequisites, cloud resource handling, and operational 
 4. **A domain** you control, for the application URL and Let's Encrypt TLS certificates.
 5. **Docker running locally**: images are built on your machine and pushed over SSH (`local` build mode).
 
-Vibecarbon does not install DigitalOcean's Droplet Console agent, which keeps first boot about a minute faster per node. The in-browser Droplet Console is unavailable on new Droplets; SSH and DigitalOcean's Recovery Console still work.
+Carbon8 does not install DigitalOcean's Droplet Console agent, which keeps first boot about a minute faster per node. The in-browser Droplet Console is unavailable on new Droplets; SSH and DigitalOcean's Recovery Console still work.
 
 ---
 
@@ -44,7 +44,7 @@ Vibecarbon does not install DigitalOcean's Droplet Console agent, which keeps fi
 
 > `k8s-ha` (pilot-light standby cluster) is fully supported: the standby is the same k8s stack provisioned in a second region (`-standby-region`), with failover as a DNS flip between the two clusters' master Droplets. A DigitalOcean cluster has no reserved IP: its domain points at the master Droplet's own address, as `compose` does (a resize keeps that address). The dormant standby serves a self-signed certificate by design (single-issuer policy: only the primary-role cluster holds an active Let's Encrypt certificate); promotion re-points it automatically.
 
-Server sizes can be selected interactively during deploy or pre-configured in `.vibecarbon/state.json`:
+Server sizes can be selected interactively during deploy or pre-configured in `.carbon8/state.json`:
 - Compose: `s-1vcpu-2gb` (2 GB floor), or `s-2vcpu-4gb` with the observability add-on (4 GB floor)
 - k3s master and worker nodes: `s-2vcpu-4gb` (4 GB floor)
 - Larger workloads: `s-4vcpu-8gb` for PostgreSQL / Database nodes
@@ -54,13 +54,13 @@ Server sizes can be selected interactively during deploy or pre-configured in `.
 ## Architecture & Storage Notes
 
 ### S3 & NetworkPolicy Egress (DO Spaces)
-On DigitalOcean, same-region Spaces endpoints resolve internally to a VPC gateway IP address (e.g. `nyc3.digitaloceanspaces.com` → `10.10.15.254`). Vibecarbon's `DigitalOceanProvider` automatically injects the DO VPC CIDR into the cluster's Kubernetes NetworkPolicies (`s3-egress-vpc.yaml`), allowing continuous WAL-G backups to reach Spaces without breaching network isolation.
+On DigitalOcean, same-region Spaces endpoints resolve internally to a VPC gateway IP address (e.g. `nyc3.digitaloceanspaces.com` → `10.10.15.254`). Carbon8's `DigitalOceanProvider` automatically injects the DO VPC CIDR into the cluster's Kubernetes NetworkPolicies (`s3-egress-vpc.yaml`), allowing continuous WAL-G backups to reach Spaces without breaching network isolation.
 
 ### The app's own storage key
-Every deploy gives the environment's app a Spaces key of its own, minted through the DigitalOcean API with a `readwrite` grant on that environment's bucket only (never `fullaccess`). The Spaces keys you configured stay with the infrastructure: bucket setup, CORS, the Pulumi state and `wal-g` backups. `vibecarbon status` shows the result as `storage access: isolated`.
+Every deploy gives the environment's app a Spaces key of its own, minted through the DigitalOcean API with a `readwrite` grant on that environment's bucket only (never `fullaccess`). The Spaces keys you configured stay with the infrastructure: bucket setup, CORS, the Pulumi state and `wal-g` backups. `carbon8 status` shows the result as `storage access: isolated`.
 
 - **What the app can reach:** its own environment's bucket. Not the backups, not the Pulumi state, not another environment's uploads.
-- **Lifecycle:** the key's id (never its secret) is recorded in `.vibecarbon/state.json`; the secret stays in `.env.local` on the machine that deployed. Git ignores both files. A deploy from another checkout that has the project's `.vibecarbon/` folder but not that `.env.local` mints a new key and revokes the old one once the deploy succeeds. A checkout without `.vibecarbon/` takes the record from the project's state bucket when a command starts, the old key's id in it: `.vibecarbon.json` says where under `stateStore` (the first deploy adds it, so commit that file), and reading it needs the Spaces keys in `.env.local`. The deploy SSH key is never in the bucket, so `vibecarbon deploy` then stops before it changes anything. Copy `.vibecarbon/` from the checkout you last deployed from before you deploy from another one. A checkout of a commit from before the first deploy has no `stateStore` and so no record of the old key: a deploy there mints a new one, and the old one keeps working until you delete it in the DigitalOcean console. Every `vibecarbon destroy`, with or without `-purge`, revokes the key on record.
+- **Lifecycle:** the key's id (never its secret) is recorded in `.carbon8/state.json`; the secret stays in `.env.local` on the machine that deployed. Git ignores both files. A deploy from another checkout that has the project's `.carbon8/` folder but not that `.env.local` mints a new key and revokes the old one once the deploy succeeds. A checkout without `.carbon8/` takes the record from the project's state bucket when a command starts, the old key's id in it: `.carbon8.json` says where under `stateStore` (the first deploy adds it, so commit that file), and reading it needs the Spaces keys in `.env.local`. The deploy SSH key is never in the bucket, so `carbon8 deploy` then stops before it changes anything. Copy `.carbon8/` from the checkout you last deployed from before you deploy from another one. A checkout of a commit from before the first deploy has no `stateStore` and so no record of the old key: a deploy there mints a new one, and the old one keeps working until you delete it in the DigitalOcean console. Every `carbon8 destroy`, with or without `-purge`, revokes the key on record.
 - **Token scopes:** a custom-scoped Personal Access Token needs the `spaces_key` create and delete scopes (plus read for the redeploy check). Without them the deploy stops before anything is provisioned; it never falls back to the account-wide key.
 
 ### StorageClass
@@ -72,10 +72,10 @@ For Kubernetes stateful workloads (`k8s`), PVCs target DigitalOcean's Block Stor
 
 ```bash
 # Interactive mode picker: select DigitalOcean as provider
-vibecarbon deploy
+carbon8 deploy
 
 # Scripted deployment
-vibecarbon deploy prod -mode compose -region nyc3 -y
+carbon8 deploy prod -mode compose -region nyc3 -y
 ```
 
 A deployment executes the following steps:
@@ -91,14 +91,14 @@ A deployment executes the following steps:
 
 | Task | Command |
 |------|---------|
-| Check health & replication | `vibecarbon status <env>` |
-| Scale worker nodes | `vibecarbon scale <env>` |
-| Database backup / restore | `vibecarbon backup <env>` / `vibecarbon restore <env>` |
-| Failover HA standby (k8s-ha) | `vibecarbon failover <env>` |
-| Manage operator IP allowlist | `vibecarbon access` |
-| Teardown resources | `vibecarbon destroy <env>` |
+| Check health & replication | `carbon8 status <env>` |
+| Scale worker nodes | `carbon8 scale <env>` |
+| Database backup / restore | `carbon8 backup <env>` / `carbon8 restore <env>` |
+| Failover HA standby (k8s-ha) | `carbon8 failover <env>` |
+| Manage operator IP allowlist | `carbon8 access` |
+| Teardown resources | `carbon8 destroy <env>` |
 
 ### Certificates
-Your certificate is issued once and then reused: it is saved to the environment's Spaces backup bucket, and a restore, a scale onto new Droplets, or a failover puts it back instead of ordering a new one. A deploy whose certificate is not trusted yet finishes with TLS pending and the server keeps retrying; the TLS row of `vibecarbon status <env>` shows the live state, and the command to run if the retries gave up. On a GitOps environment too, the certificate and its snapshot settings come from `vibecarbon deploy <env>`, never from GitHub. The full story is in [Certificates](./deploy-hetzner.md#certificates); it is the same on every provider.
+Your certificate is issued once and then reused: it is saved to the environment's Spaces backup bucket, and a restore, a scale onto new Droplets, or a failover puts it back instead of ordering a new one. A deploy whose certificate is not trusted yet finishes with TLS pending and the server keeps retrying; the TLS row of `carbon8 status <env>` shows the live state, and the command to run if the retries gave up. On a GitOps environment too, the certificate and its snapshot settings come from `carbon8 deploy <env>`, never from GitHub. The full story is in [Certificates](./deploy-hetzner.md#certificates); it is the same on every provider.
 
 For security details, firewall locking, and process isolation, refer to [docs/security.md](./security.md).

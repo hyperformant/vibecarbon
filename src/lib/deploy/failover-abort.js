@@ -1,5 +1,5 @@
 /**
- * `vibecarbon failover <env> -abort`: call off a failover whose journal is set
+ * `carbon8 failover <env> -abort`: call off a failover whose journal is set
  * (HA-correctness final review C1). The journal (`ha.failoverInFlight`) makes
  * deploy, restore and scale refuse, and a rerun refuses too when the standby
  * can no longer be proven, so without this the site stays down. It keeps the
@@ -58,7 +58,7 @@ export function recordFailoverAbort(
     const envConfig = config.environments?.[ctx.environment];
     if (!envConfig) {
       throw new Error(
-        `failover abort: environment ${ctx.environment} is not in .vibecarbon/state.json`,
+        `failover abort: environment ${ctx.environment} is not in .carbon8/state.json`,
       );
     }
     const ha = { ...(envConfig.ha ?? {}) };
@@ -103,7 +103,7 @@ export async function abortFailover({
   if (!envConfig?.ha?.failoverInFlight) {
     throw new FailoverRefusedError(
       `Abort refused: no failover is in flight for ${environment} (no journal is set), so ` +
-        `there is nothing to call off. vibecarbon status ${environment} shows the roles`,
+        `there is nothing to call off. carbon8 status ${environment} shows the roles`,
     );
   }
   const { primary, standby } = backend.ips;
@@ -116,7 +116,7 @@ export async function abortFailover({
   // 0. Read-only and best effort: the standby's lineage while it still runs.
   // If the failover's promote landed, the standby now runs a newer timeline of
   // the same database, and the next deploy would refuse it as promoted outside
-  // vibecarbon. This abort keeps the old primary, so that exact copy is given
+  // carbon8. This abort keeps the old primary, so that exact copy is given
   // up: record it, and the deploy reseeds over it (and only over it).
   let reading = null;
   try {
@@ -134,7 +134,7 @@ export async function abortFailover({
       `Abort refused: could not prove the standby's database (${standby}) stopped` +
         `${stopped.reason ? ` (${stopped.reason})` : ''}, so it could still promote and serve ` +
         `next to the old primary. stop it yourself (${backend.stopDbHint}) or power the server ` +
-        `off, then rerun vibecarbon failover ${environment} -abort`,
+        `off, then rerun carbon8 failover ${environment} -abort`,
     );
   }
   log(`stopped the standby's database (${standby}): it cannot promote or serve`);
@@ -143,7 +143,7 @@ export async function abortFailover({
   if (!(await backend.disarmStandby())) {
     note(
       `could not stop the standby's writers or set its wal-g role to standby (${standby}); its ` +
-        'database is down, and vibecarbon deploy rebuilds it as the standby',
+        'database is down, and carbon8 deploy rebuilds it as the standby',
     );
   }
 
@@ -172,7 +172,7 @@ export async function abortFailover({
     if (!(await backend.armPrimary())) {
       note(
         `could not confirm the old primary's backups and ACME issuer re-armed (${primary}); ` +
-          `vibecarbon deploy ${environment} re-renders both`,
+          `carbon8 deploy ${environment} re-renders both`,
       );
     }
     const fence = await backend.writeBackupFence();
@@ -180,14 +180,14 @@ export async function abortFailover({
     fenceRecord = backupFenceRecord(fence);
     if (!(await backend.startPrimaryWriters())) {
       note(
-        `could not start the old primary's app tier (${primary}); vibecarbon deploy ` +
+        `could not start the old primary's app tier (${primary}); carbon8 deploy ` +
           `${environment} brings it up`,
       );
     }
   } else {
     note(
       `the old primary ${primary} does not answer, so its write fence stays recorded and the ` +
-        `backup-prefix fence may still name the standby; the next vibecarbon deploy ` +
+        `backup-prefix fence may still name the standby; the next carbon8 deploy ` +
         `${environment} that reaches it lifts the one and rewrites the other`,
     );
   }
@@ -196,14 +196,14 @@ export async function abortFailover({
     log(
       `the standby ${standby} was out of recovery on timeline ${discardable.timeline} (the ` +
         "failover's promote landed): its copy is recorded as discardable, so the next " +
-        `vibecarbon deploy ${environment} reseeds over it`,
+        `carbon8 deploy ${environment} reseeds over it`,
     );
   } else if (reading?.inRecovery !== true) {
     note(
       `could not read the standby's lineage (${standby}) before stopping it, so nothing records ` +
         "its copy as discardable. If the failover's promote landed, the next deploy refuses to " +
         `reseed it, and "Deploy after failover -abort" in docs/technical.md says what to do ` +
-        `before you run vibecarbon deploy ${environment}`,
+        `before you run carbon8 deploy ${environment}`,
     );
   }
   record(
@@ -212,7 +212,7 @@ export async function abortFailover({
   );
   log(
     `failover called off: ${primary} stays the primary. replication is marked degraded; run ` +
-      `vibecarbon deploy ${environment} to reseed the standby ${standby} from it`,
+      `carbon8 deploy ${environment} to reseed the standby ${standby} from it`,
   );
   return { fenceLifted, warnings };
 }

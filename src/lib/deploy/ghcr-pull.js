@@ -156,7 +156,7 @@ export async function githubTokenScopes(token, { fetcher = fetchWithRetry } = {}
  * lives", `readers` is who can read it there, `puller` is what pulls with it.
  * `ghTokenLeft` is the why of the line warned when a token stored there can
  * do what only the operator's gh token could (GH_TOKEN_SCOPES): an earlier
- * vibecarbon wrote that token to compose servers. The line then says to
+ * carbon8 wrote that token to compose servers. The line then says to
  * revoke it (ghTokenRevokeLine). Absent where none was ever written (a
  * cluster).
  *
@@ -186,7 +186,7 @@ function ghTokenRevokeLine(why, page) {
   return `${why}, revoke GitHub CLI's token at ${page}`;
 }
 
-/** A cluster's: the Secret in the vibecarbon namespace. */
+/** A cluster's: the Secret in the carbon8 namespace. */
 const CLUSTER_WHERE = {
   lives: 'in your cluster as ghcr-pull-secret',
   readers: 'anyone who can read Secrets',

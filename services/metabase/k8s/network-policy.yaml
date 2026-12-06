@@ -4,7 +4,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: metabase-policy
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
@@ -16,10 +16,10 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: vibecarbon-traefik
+              app: carbon8-traefik
         - podSelector:
             matchLabels:
-              app: vibecarbon-app
+              app: carbon8-app
       ports:
         - protocol: TCP
           port: 3000
@@ -34,7 +34,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-db
+              app: carbon8-db
       ports:
         - protocol: TCP
           port: 5432
@@ -57,11 +57,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: metabase-database-ingress
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-db
+      app: carbon8-db
   policyTypes:
     - Ingress
   ingress:

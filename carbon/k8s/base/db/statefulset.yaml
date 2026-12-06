@@ -2,7 +2,7 @@
 #
 # The same published db image every compose mode pulls (official postgres
 # Alpine + pg_cron + wal-g + a baked /etc/postgresql/postgresql.conf, built
-# once from docker/postgres-walg in the vibecarbon repo), started with the
+# once from docker/postgres-walg in the carbon8 repo), started with the
 # same flags as compose's db `command:` (carbon/docker-compose.yml). WAL
 # archiving is therefore on from the first boot: there is no ALTER SYSTEM step
 # and no restart to enable it.
@@ -20,7 +20,7 @@
 #                             one prefix per environment, shared by primary
 #                             and standby. Each database lineage archives in
 #                             its own folder under it, named by its system
-#                             identifier: walg-env.sh (vibecarbon-wal-archive
+#                             identifier: walg-env.sh (carbon8-wal-archive
 #                             ConfigMap) exports WALG_S3_PREFIX from it, and
 #                             every wal-g caller sources that file first
 #   S3_ENDPOINT / S3_REGION   the backup bucket's endpoint
@@ -29,7 +29,7 @@
 #
 # Names other code relies on (src/lib/deploy/k8s/db-workload.js): StatefulSet
 # `db`, pod `db-0`, container `db`, PVC `data-db-0`, pod label
-# `app: vibecarbon-db` (also read by the admin Infrastructure page).
+# `app: carbon8-db` (also read by the admin Infrastructure page).
 #
 # The db volume stays attached for the life of the pod. A k8s-ha standby
 # reseed (cold deploy, failover, restore) never scales this StatefulSet to
@@ -38,16 +38,16 @@
 # $PGDATA/.vc-reseed in the running container, stops postgres there, and the
 # kubelet restarts the container in the same pod, where db-guard.sh (the db
 # container's command below) swaps the staged tree in before postgres starts.
-# The wal-g role is a file on this volume (subPath vibecarbon-role), never
+# The wal-g role is a file on this volume (subPath carbon8-role), never
 # env, so a role move is one write with no restart either.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: db
   labels:
-    app: vibecarbon-db
+    app: carbon8-db
     component: database
-  # The vibecarbon CLI's deploy owns this object; Flux strips it from its
+  # The carbon8 CLI's deploy owns this object; Flux strips it from its
   # base build (flux/clusters/*). prune: disabled keeps Flux's garbage
   # collection from deleting the live one in either handoff order.
   annotations:
@@ -57,11 +57,11 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      app: vibecarbon-db
+      app: carbon8-db
   template:
     metadata:
       labels:
-        app: vibecarbon-db
+        app: carbon8-db
         component: database
       annotations:
         # `kubectl exec statefulset/db` (the backup CronJob) and every
@@ -72,7 +72,7 @@ spec:
         # updates a subPath ConfigMap mount in place, so a changed script only
         # reaches postgres when the pod is recreated. A changed sha changes the
         # template, which rolls the pod on the next apply.
-        vibecarbon.dev/wal-archive-sha: "{{WAL_ARCHIVE_SHA}}"
+        carbon8.dev/wal-archive-sha: "{{WAL_ARCHIVE_SHA}}"
     spec:
       # Nothing in this pod talks to the Kubernetes API.
       automountServiceAccountToken: false
@@ -104,12 +104,12 @@ spec:
         #
         # Normal boot (RESTORE_BACKUP empty): exit 0, unless a restore's
         # in-progress marker is in PGDATA (a swap this init left half done);
-        # then exit 1 with "restore interrupted; rerun vibecarbon restore".
+        # then exit 1 with "restore interrupted; rerun carbon8 restore".
         # It never sources walg-env.sh: a fresh volume has no system
         # identifier to read.
         #
-        # Restore (RESTORE_BACKUP set by `vibecarbon restore` on
-        # vibecarbon-infra-secrets, with RESTORE_RECOVERY_CONF rendered by the
+        # Restore (RESTORE_BACKUP set by `carbon8 restore` on
+        # carbon8-infra-secrets, with RESTORE_RECOVERY_CONF rendered by the
         # CLI and RESTORE_LINEAGE naming the archive folder, sourced through
         # walg-env.sh): fetch exactly that base backup into $PGDATA/.vc-restore,
         # write the recovery config and recovery.signal into it, then swap it
@@ -143,7 +143,7 @@ spec:
                 # Every boot: a swap this init left half done must not boot. Rerunning
                 # the restore settles it (see the settle step below).
                 if [ -e "$VC_MARKER" ]; then
-                  echo "restore interrupted; rerun vibecarbon restore" >&2
+                  echo "restore interrupted; rerun carbon8 restore" >&2
                   exit 1
                 fi
                 echo "walg-restore: no restore requested, normal boot."
@@ -154,7 +154,7 @@ spec:
                 *) echo "walg-restore: RESTORE_BACKUP=${RESTORE_BACKUP} is not a wal-g backup name" >&2; exit 1 ;;
               esac
               if [ -z "${RESTORE_RECOVERY_CONF:-}" ]; then
-                echo "walg-restore: RESTORE_BACKUP is set without RESTORE_RECOVERY_CONF; rerun vibecarbon restore" >&2
+                echo "walg-restore: RESTORE_BACKUP is set without RESTORE_RECOVERY_CONF; rerun carbon8 restore" >&2
                 exit 1
               fi
               # This init runs on EVERY boot while the marker is set. A completed swap
@@ -175,7 +175,7 @@ spec:
               # fetches sources it: a normal boot (a fresh volume included) has no wal-g call
               # and nothing to read a system identifier from.
               if [ -z "${RESTORE_LINEAGE:-}" ]; then
-                echo "walg-restore: RESTORE_BACKUP is set without RESTORE_LINEAGE; rerun vibecarbon restore" >&2
+                echo "walg-restore: RESTORE_BACKUP is set without RESTORE_LINEAGE; rerun carbon8 restore" >&2
                 exit 1
               fi
               . /etc/postgresql/walg-env.sh
@@ -258,7 +258,7 @@ spec:
               #    none can wedge the swap. The source database's WAL gap record goes
               #    too: the restored one has its own.
               find "$PGDATA/.vc-restore" -mindepth 1 -maxdepth 1 -name '.vc-*' -exec rm -rf {} +
-              rm -rf "$PGDATA/.vc-restore/vibecarbon-wal-gap" "$PGDATA/.vc-restore/vibecarbon-wal-gap.clearing"
+              rm -rf "$PGDATA/.vc-restore/carbon8-wal-gap" "$PGDATA/.vc-restore/carbon8-wal-gap.clearing"
               # Recovery config into staging: strip the settings it rewrites, append the
               # new ones (rendered by the CLI, the same text on both tiers).
               VC_AUTO_CONF="$PGDATA/.vc-restore/postgresql.auto.conf"
@@ -342,31 +342,31 @@ spec:
             - name: RESTORE_TARGET
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: RESTORE_TARGET
                   optional: true
             - name: RESTORE_BACKUP
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: RESTORE_BACKUP
                   optional: true
             - name: RESTORE_RECOVERY_CONF
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: RESTORE_RECOVERY_CONF
                   optional: true
             - name: RESTORE_ATTEMPT
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: RESTORE_ATTEMPT
                   optional: true
             - name: RESTORE_LINEAGE
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: RESTORE_LINEAGE
                   optional: true
             - name: WALG_S3_PREFIX_BASE
@@ -402,7 +402,7 @@ spec:
           # role file, finishes a pending in-place standby reseed (only when
           # the intent is standby and the staged tree's attempt id matches the
           # ready marker), then execs db-entrypoint.sh with these args.
-          # Mounted from the vibecarbon-wal-archive ConfigMap and run through
+          # Mounted from the carbon8-wal-archive ConfigMap and run through
           # sh, so it needs no exec bit. The CLI stops postgres in place
           # (SIGINT to PID 1) only after it has read this command and the
           # mounted file's reseed protocol marker in the RUNNING pod.
@@ -421,7 +421,7 @@ spec:
             - -c
             - archive_mode=on
             - -c
-            # Fault-tolerant wrapper around `wal-g wal-push` (vibecarbon-wal-archive
+            # Fault-tolerant wrapper around `wal-g wal-push` (carbon8-wal-archive
             # ConfigMap, k8s/base/backup/configmap-walg.yaml): retries, then
             # logs WAL_ARCHIVE_FAILED and exits 0 so a persistent S3 outage
             # cannot pin pg_wal and fill the disk. Invoked through bash so the
@@ -457,12 +457,12 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: DB_PASSWORD
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: vibecarbon-infra-secrets
+                  name: carbon8-infra-secrets
                   key: DB_PASSWORD
             - name: POSTGRES_DB
               value: postgres
@@ -487,7 +487,7 @@ spec:
             - name: WALG_PREVENT_WAL_OVERWRITE
               value: "true"
             # The durable wal-g role intent, held in the CLI-owned ConfigMap
-            # vibecarbon-db-role (never in this base, so Flux never sees it;
+            # carbon8-db-role (never in this base, so Flux never sees it;
             # src/lib/deploy/walg-role.js). db-guard.sh writes it to the role
             # file on every container start. Optional: a cluster before its
             # first deploy, or with the ConfigMap gone, starts with the file
@@ -495,7 +495,7 @@ spec:
             - name: VC_WALG_ROLE_INTENT
               valueFrom:
                 configMapKeyRef:
-                  name: vibecarbon-db-role
+                  name: carbon8-db-role
                   key: VC_WALG_ROLE_INTENT
                   optional: true
             - name: WALG_COMPRESSION_METHOD
@@ -570,8 +570,8 @@ spec:
             # pg_basebackup never copies it. Writable: db-guard.sh and the
             # CLI's live role write (setK8sWalgRole) write it in place.
             - name: data
-              mountPath: /var/lib/vibecarbon/role
-              subPath: vibecarbon-role
+              mountPath: /var/lib/carbon8/role
+              subPath: carbon8-role
             - name: walg-s3-creds
               mountPath: /etc/walg
               readOnly: true
@@ -580,10 +580,10 @@ spec:
           configMap:
             # Invoked as `bash /etc/postgresql/wal-archive.sh` (archive_command),
             # so no exec bit is required on the mounted file.
-            name: vibecarbon-wal-archive
+            name: carbon8-wal-archive
         - name: walg-s3-creds
           secret:
-            secretName: vibecarbon-infra-secrets
+            secretName: carbon8-infra-secrets
             # Optional so a no-S3 deploy still schedules the db pod; wal-g is
             # simply unconfigured then. items maps the INI key → credentials.
             optional: true
@@ -594,7 +594,7 @@ spec:
     - metadata:
         name: data
         labels:
-          app: vibecarbon-db
+          app: carbon8-db
       spec:
         accessModes:
           - ReadWriteOnce

@@ -1,7 +1,7 @@
 /**
  * Census: the wal-g role has one file, one parser, one writer module. The
  * file is WALG_ROLE_FILE (k8s: the db volume's role subPath; compose:
- * `/opt/<project>/.vibecarbon-role`, bound read-only).
+ * `/opt/<project>/.carbon8-role`, bound read-only).
  *   - One parser: WALG_ROLE_PARSE_SH (walg-role.js), carried verbatim by both
  *     walg-env.sh copies and tls-snapshot.sh, rendered elsewhere through
  *     walgRoleReadFragment / walgRoleReadShell.
@@ -130,7 +130,7 @@ function unrenderedReaders(root: string): string[] {
   return RENDERED_READERS.filter(
     (f) =>
       !/walgRoleReadFragment|walgRoleReadShell/.test(text(f)) ||
-      /\.vibecarbon-role\/walg-role[^\n]*\bcat\b|\bcat\b[^\n]*\.vibecarbon-role/.test(text(f)),
+      /\.carbon8-role\/walg-role[^\n]*\bcat\b|\bcat\b[^\n]*\.carbon8-role/.test(text(f)),
   );
 }
 
@@ -161,8 +161,7 @@ function dbEnvRolls(root: string): string[] {
 }
 
 /** A role path: the literal paths and file name, and (JS) walg-role.js's path constants. */
-const ROLE_PATH =
-  /\/var\/lib\/vibecarbon\/role|\.vibecarbon-role|(?<![\w[-])walg-role(?![\w\]-]|\.js)/g;
+const ROLE_PATH = /\/var\/lib\/carbon8\/role|\.carbon8-role|(?<![\w[-])walg-role(?![\w\]-]|\.js)/g;
 const ROLE_PATH_JS = new RegExp(
   `${ROLE_PATH.source}|(?<![\\w'"])(?:WALG_ROLE_FILE|WALG_ROLE_DIR|COMPOSE_WALG_ROLE_HOST_DIR)(?![\\w='"])`,
   'g',
@@ -241,8 +240,8 @@ function rawRoleAccess(root: string): string[] {
       if (/^\s*#/.test(line) || !new RegExp(ROLE_PATH.source).test(line)) return;
       const t = line.trim();
       if (parser && /^vc_walg_role_file=/.test(t)) return; // the parser's input
-      if (/^mountPath:\s*\/var\/lib\/vibecarbon\/role$/.test(t)) return;
-      if (/^-\s*\.\/\.vibecarbon-role:\/var\/lib\/vibecarbon\/role(:[\w,]+)?$/.test(t)) return;
+      if (/^mountPath:\s*\/var\/lib\/carbon8\/role$/.test(t)) return;
+      if (/^-\s*\.\/\.carbon8-role:\/var\/lib\/carbon8\/role(:[\w,]+)?$/.test(t)) return;
       if (/^echo\s+"/.test(t) && !READ_VERB.test(t) && !/>(?!&)/.test(t)) return; // a message
       const guard = f === DB_GUARD || (f === DB_GUARD_COPY && guardLines.has(t));
       if (guard && !READ_VERB.test(t)) return; // db-guard.sh's intent apply
@@ -438,14 +437,14 @@ describe('census bites', () => {
   it('a reader without THE parser is caught', () => {
     const dir = fixture({
       'carbon/backup/stray.sh':
-        'vc_walg_role_file=.vibecarbon-role/walg-role\nrole=$(cat "$vc_walg_role_file")\n',
+        'vc_walg_role_file=.carbon8-role/walg-role\nrole=$(cat "$vc_walg_role_file")\n',
     });
     expect(roleFileReaders(dir).withoutParser).toEqual(['carbon/backup/stray.sh']);
   });
 
   it('a host reader that cats the role file itself is caught', () => {
     const dir = fixture({
-      'src/lib/deploy/bundle.js': 'export const s = `cat .vibecarbon-role/walg-role`;\n',
+      'src/lib/deploy/bundle.js': 'export const s = `cat .carbon8-role/walg-role`;\n',
     });
     expect(unrenderedReaders(dir)).toEqual(['src/lib/deploy/bundle.js']);
   });
@@ -485,18 +484,18 @@ describe('census bites', () => {
         '',
       ].join('\n'),
       'tests/e2e/c.ts':
-        "export const c = (ip) => ssh(ip, 'cat /opt/app/.vibecarbon-role/walg-role');\n",
-      'carbon/backup/d.sh': 'role=$(head -1 /var/lib/vibecarbon/role/walg-role)\n',
-      'carbon/volumes/db/e.sh': "printf 'standby\\n' > /var/lib/vibecarbon/role/walg-role\n",
+        "export const c = (ip) => ssh(ip, 'cat /opt/app/.carbon8-role/walg-role');\n",
+      'carbon/backup/d.sh': 'role=$(head -1 /var/lib/carbon8/role/walg-role)\n',
+      'carbon/volumes/db/e.sh': "printf 'standby\\n' > /var/lib/carbon8/role/walg-role\n",
     });
     expect(rawRoleAccess(dir)).toEqual([
-      'carbon/backup/d.sh:1: role=$(head -1 /var/lib/vibecarbon/role/walg-role)',
-      "carbon/volumes/db/e.sh:1: printf 'standby\\n' > /var/lib/vibecarbon/role/walg-role",
+      'carbon/backup/d.sh:1: role=$(head -1 /var/lib/carbon8/role/walg-role)',
+      "carbon/volumes/db/e.sh:1: printf 'standby\\n' > /var/lib/carbon8/role/walg-role",
       // biome-ignore lint/suspicious/noTemplateCurlyInString: JS source text for the scanner
       "src/a.js:10: export const b = (dir) => writeFileSync(`${dir}/walg-role`, 'primary');",
       'src/a.js:11: const p = WALG_ROLE_FILE;',
       'src/a.js:7: WALG_ROLE_FILE,',
-      "tests/e2e/c.ts:1: export const c = (ip) => ssh(ip, 'cat /opt/app/.vibecarbon-role/walg-role');",
+      "tests/e2e/c.ts:1: export const c = (ip) => ssh(ip, 'cat /opt/app/.carbon8-role/walg-role');",
     ]);
   });
 
@@ -505,15 +504,15 @@ describe('census bites', () => {
       'src/ok.js': [
         "import { WALG_ROLE_DIR, walgRoleReadShell } from './walg-role.js';",
         'export const r = walgRoleReadShell(WALG_ROLE_DIR);',
-        'export const f = () => walgRoleReadFragment(`.vibecarbon-role/walg-role`);',
+        'export const f = () => walgRoleReadFragment(`.carbon8-role/walg-role`);',
         // biome-ignore lint/suspicious/noTemplateCurlyInString: JS source text for the scanner
         'throw new Error(`no ${WALG_ROLE_DIR} mount on db-0; run a deploy`);',
         '',
       ].join('\n'),
       'carbon/k8s/base/ok.yaml':
-        '        - name: role\n          mountPath: /var/lib/vibecarbon/role\n',
+        '        - name: role\n          mountPath: /var/lib/carbon8/role\n',
       'carbon/backup/ok.sh':
-        'echo "backup refused: no wal-g role in /var/lib/vibecarbon/role/walg-role" >&2\n',
+        'echo "backup refused: no wal-g role in /var/lib/carbon8/role/walg-role" >&2\n',
     });
     expect(rawRoleAccess(dir)).toEqual([]);
   });

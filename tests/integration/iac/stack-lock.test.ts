@@ -22,7 +22,7 @@ const hasPulumi = pulumiOnPath();
 const PROJECT = 'locktest';
 const dir = createTempDir('vc-stack-lock-');
 const backend = join(dir, 'state');
-// projectDir keeps the passphrase check (and its .vibecarbon.json) in this
+// projectDir keeps the passphrase check (and its .carbon8.json) in this
 // test's temp dir instead of the repo checkout.
 const opts = { projectName: PROJECT, projectDir: dir };
 const emptyProgram = async () => ({});
@@ -52,14 +52,14 @@ async function lockedStack(stack: string, holder: { host: string; pid: number; a
 
 describe.runIf(hasPulumi || process.env.CI)('stale locks on the real engine', () => {
   // Each test, not once: tests/setup/global-setup.ts resets process.env after
-  // every test, and without this the CLI falls back to ~/.vibecarbon/pulumi-state.
+  // every test, and without this the CLI falls back to ~/.carbon8/pulumi-state.
   beforeEach(() => {
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = 'stack-lock-integration-passphrase-0123456789abcdef';
+    process.env.CARBON8_STATE_PASSPHRASE = 'stack-lock-integration-passphrase-0123456789abcdef';
   });
   beforeAll(() => {
     mkdirSync(backend);
-    writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+    writeFileSync(join(dir, '.carbon8.json'), '{}\n');
   });
 
   it('destroy refuses a run on another machine and leaves its lock', async () => {

@@ -28,7 +28,7 @@ import { HetznerProvider } from '../../../src/lib/providers/hetzner.js';
 
 const TOKEN = 'test-token';
 const provider = new HetznerProvider(TOKEN);
-const CLUSTER_NAME = 'vibecarbon-prod';
+const CLUSTER_NAME = 'carbon8-prod';
 const ENVIRONMENT = 'prod';
 const NETWORK_ID = 4242;
 /** The labels carbon-autoscaler puts on this cluster's workers. */
@@ -144,7 +144,7 @@ describe('cleanupAutoscalerWorkers', () => {
           id: 100,
           name: 'other-cluster-ca-worker',
           private_net: [{ network_id: NETWORK_ID }],
-          labels: { ...OURS, cluster: 'vibecarbon-staging' },
+          labels: { ...OURS, cluster: 'carbon8-staging' },
         },
         {
           id: 101,

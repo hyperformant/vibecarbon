@@ -273,7 +273,7 @@ describe('probeSentence: what the facts say, and only that', () => {
       'Vultr lists no private address for it, and its public address 137.220.58.74 does not ' +
         'answer the k3s server (no ping came back and port 22 gave no answer in 3s), which the ' +
         'cluster firewall would cause anyway (it drops ping there and admits port 22 only from ' +
-        'the addresses `vibecarbon access` lists), so this cannot tell whether the server is up.',
+        'the addresses `carbon8 access` lists), so this cannot tell whether the server is up.',
     );
     expect(say({ pub: pub({ port22: 'refused' }) })).toBe(
       'Vultr lists no private address for it, and its public address 137.220.58.74 answers the ' +

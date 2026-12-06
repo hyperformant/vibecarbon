@@ -21,7 +21,7 @@ vi.mock('../../../src/lib/deploy/image.js', async (orig) => {
     ...actual,
     buildLocalImage: vi.fn(async () => {
       return {
-        tag: `vibecarbon-local/proj:abc1234-20260101000000`,
+        tag: `carbon8-local/proj:abc1234-20260101000000`,
         gitSha: 'abc1234',
         isDirty: false,
       };
@@ -63,7 +63,7 @@ describe('M3 Task 2 — Hetzner byte-identical pin', () => {
 
   it('buildAppImage names no registry; the Hetzner registry ref is still 10.0.1.1:5000', async () => {
     // The build now starts before the cluster exists, so it tags for no
-    // registry (buildLocalImage's vibecarbon-local default) and
+    // registry (buildLocalImage's carbon8-local default) and
     // deliverAppImage retags it with the master's private IP. Hetzner's
     // program exports the static 10.0.1.1, so the ref the pods run is the
     // same bytes as before.

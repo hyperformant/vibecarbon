@@ -87,7 +87,7 @@ export async function getZones(apiToken) {
   for (let page = 1; ; page++) {
     if (page > MAX_ZONE_PAGES) {
       throw new Error(
-        `Cloudflare account has more than ${MAX_ZONE_PAGES * ZONE_PAGE_SIZE} zones, more than vibecarbon reads`,
+        `Cloudflare account has more than ${MAX_ZONE_PAGES * ZONE_PAGE_SIZE} zones, more than carbon8 reads`,
       );
     }
     const response = await fetchWithRetry(

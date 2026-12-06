@@ -12,12 +12,12 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 import { checkStateCopy } from '../../e2e/checks/state-copy.js';
 
 const POINTER = { provider: 'hetzner', bucket: 'vc-e2e-state-local', region: 'fsn1' };
-const KEY = 'vibecarbon/e2e-app/state.json';
+const KEY = 'carbon8/e2e-app/state.json';
 
 let projectDir: string;
 function seed({ pointer = true, state = true } = {}) {
   writeFileSync(
-    join(projectDir, '.vibecarbon.json'),
+    join(projectDir, '.carbon8.json'),
     `${JSON.stringify({ projectName: 'e2e-app', ...(pointer ? { stateStore: POINTER } : {}) })}\n`,
   );
   if (state) {

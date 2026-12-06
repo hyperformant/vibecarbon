@@ -150,7 +150,7 @@ export async function applyAppBucketCors({ createProvider, bucket, domain, log }
       return;
     }
     log.warn(
-      `Browser uploads will fail until the bucket allows your origin (${corsErr.message}). Re-run \`vibecarbon deploy\` to apply it again, or set CORS on ${bucket} in your provider console.`,
+      `Browser uploads will fail until the bucket allows your origin (${corsErr.message}). Re-run \`carbon8 deploy\` to apply it again, or set CORS on ${bucket} in your provider console.`,
     );
   }
 }
@@ -244,7 +244,7 @@ export function startAppBucketFinalize({
       const fence = await fenced;
       if (fence?.skipped?.length) {
         log.warn(
-          `app key fence NOT set on ${fence.skipped.join(', ')}: the bucket does not exist and no environment finished a deploy into it. A pasted app key could use it once it is created; \`vibecarbon status\` marks it until a deploy fences it.`,
+          `app key fence NOT set on ${fence.skipped.join(', ')}: the bucket does not exist and no environment finished a deploy into it. A pasted app key could use it once it is created; \`carbon8 status\` marks it until a deploy fences it.`,
         );
       }
       if (fence?.unverified?.length) {
@@ -326,7 +326,7 @@ export function assertBucketReady(result, role) {
   throw new Error(
     `${role} bucket ${result.name} was created, but the object storage provider did not make it ` +
       'readable within 2 minutes (no frontend answered HEAD, LIST and a write round-trip ' +
-      'consistently). Nothing was provisioned. Re-run `vibecarbon deploy` once the bucket is ' +
+      'consistently). Nothing was provisioned. Re-run `carbon8 deploy` once the bucket is ' +
       'visible in the provider console; bucket creation is idempotent and the existing bucket is reused.',
   );
 }
@@ -389,15 +389,15 @@ export function k8sReadyNoteLines({ projectDir, environment, ha, masterIp, gitop
     `Master IP:   ${masterIp ?? '(unknown: check Pulumi output)'}`,
     '',
     'Next steps:',
-    `  vibecarbon shell ${environment}    # bash with KUBECONFIG set`,
-    `  vibecarbon diagnose ${environment} # full cluster state dump`,
-    `  vibecarbon destroy ${environment}  # tear down when done`,
+    `  carbon8 shell ${environment}    # bash with KUBECONFIG set`,
+    `  carbon8 diagnose ${environment} # full cluster state dump`,
+    `  carbon8 destroy ${environment}  # tear down when done`,
     ...(gitops
       ? []
       : [
           '',
           `# To let Flux pull your repo into ${ha ? 'both clusters' : 'the cluster'}:`,
-          `  vibecarbon configure cicd ${environment}`,
+          `  carbon8 configure cicd ${environment}`,
         ]),
   ];
 }
@@ -458,7 +458,7 @@ export async function liftStrandedFenceAtEntry({
     warn = (line) => p.log.warn(line),
   } = deps;
   if (hasWriteFence(tier) && envConfig?.ha?.writeFence) {
-    // Inside the try: `vibecarbon deploy` is the remedy an ambiguous-roles
+    // Inside the try: `carbon8 deploy` is the remedy an ambiguous-roles
     // error recommends, so that error can never be what stops this deploy.
     try {
       const rolePrimary = rolePrimaryOf(envConfig, environment);
@@ -788,7 +788,7 @@ export function nodesRecord(tier, deployResult, { ha, region, secondaryRegion, m
  * standby's region-resolved types may differ from the primary's;
  * provisionStandbyCapacity pins them so a failover converge never resizes the
  * standby's master or db node). The primary's worker type is recorded too; the
- * standby's is the pilot standby's worker spec, what `vibecarbon failover`
+ * standby's is the pilot standby's worker spec, what `carbon8 failover`
  * provisions (derived from this deploy's own inputs, never hardcoded in
  * failover), and a failover moves the two worker records with the roles. A
  * compose-ha node's record is its servers[] entry.
@@ -1191,7 +1191,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // FIRST skeleton save BEFORE any S3 work: bucket creation itself mutates
   // provider state (and can partially succeed), and a failure inside s3-setup
   // used to exit before the post-s3 skeleton save ever ran — leaving an env
-  // entry with NO deployMode, which crashed `vibecarbon destroy` at planning
+  // entry with NO deployMode, which crashed `carbon8 destroy` at planning
   // ("Unknown deployMode: undefined", DO run 32670715722) so teardown never
   // ran at all. Region/endpoint fields may still be provisional here; the
   // post-s3 call re-persists the corrected values.
@@ -1291,7 +1291,7 @@ export async function executeDeployment(args, gatheredConfig) {
       // Said once: from this deploy on, the bucket is on record.
       if (settled.source === 'adopted') {
         p.log.info(
-          `${environment} has no backups record from an older vibecarbon, so its backups stay in ${settled.target.bucket} (${settled.target.region}), where its earlier backups are, and this deploy records it`,
+          `${environment} has no backups record from an older carbon8, so its backups stay in ${settled.target.bucket} (${settled.target.region}), where its earlier backups are, and this deploy records it`,
         );
       }
 
@@ -1377,7 +1377,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // Always resolve stateBucket (deterministic derivation) so the Pulumi
   // backend targets the dedicated bucket, whether s3-setup ran or was skipped.
   // Every downstream iac call reads it via s3Config, and it's persisted into
-  // .vibecarbon.json so scale / failover / destroy resolve the same backend.
+  // .carbon8.json so scale / failover / destroy resolve the same backend.
   s3Config.stateBucket = s3Result?.stateBucket || stateBucket;
   // Record the settled buckets now, before anything below can exit (the
   // `deploy -restore` resolution, the app key mint): the backups record then
@@ -1401,7 +1401,7 @@ export async function executeDeployment(args, gatheredConfig) {
     }).stateStore;
     p.log.info(
       `this project's environments are now saved to the bucket ${stateStore.bucket}. Commit ` +
-        '.vibecarbon.json (it records where, under stateStore) so another machine can find them.',
+        '.carbon8.json (it records where, under stateStore) so another machine can find them.',
     );
   }
   // A send that fails warns, and the next command sends: it never stops a deploy.
@@ -1502,7 +1502,7 @@ export async function executeDeployment(args, gatheredConfig) {
   p.log.info(`storage access: ${appStorage.tier} (${appStorage.reason})`);
   if (appStorage.tier === 'shared' && appStorage.scoping === 'paste-fence') {
     p.log.info(
-      `the app shares the deploy key; give it its own with \`vibecarbon configure storage ${environment}\``,
+      `the app shares the deploy key; give it its own with \`carbon8 configure storage ${environment}\``,
     );
   }
   // Record the key right away: destroy revokes what is recorded.
@@ -1549,10 +1549,10 @@ export async function executeDeployment(args, gatheredConfig) {
     }),
   });
 
-  // SKELETON SAVE: persist the minimum env entry that `vibecarbon destroy`
+  // SKELETON SAVE: persist the minimum env entry that `carbon8 destroy`
   // needs to recover, BEFORE any `pulumi up` runs. Without this, a crash
   // during k3s install / cloud-init / health probe leaves Pulumi state in
-  // S3 + real Hetzner infra alive while .vibecarbon.json has no entry —
+  // S3 + real Hetzner infra alive while .carbon8.json has no entry:
   // destroy reads the empty config, finds nothing, exits cleanly, and the
   // PG/network/firewall/FIP outlive the test until the sweep catches them
   // (or, worse, blocks the next deploy with a quota error). Observed in
@@ -1625,7 +1625,7 @@ export async function executeDeployment(args, gatheredConfig) {
     // interleave with the upStack spinner; a failure carries docker's last
     // lines. It passes the VITE_* build args (Vite inlines them into the
     // browser bundle) and pins amd64 (an Apple Silicon operator once shipped
-    // arm64 to an amd64 VPS; vibecarbon is x86-64 only, see platform.js).
+    // arm64 to an amd64 VPS; carbon8 is x86-64 only, see platform.js).
     // compose delivers it to its server, compose-ha to both, by layer delta.
     const { buildComposeAppImage } = await import('./compose/app-image.js');
     composeLocalBuildPromise = perfAsync('deploy.image.localBuild', () =>
@@ -1668,7 +1668,7 @@ export async function executeDeployment(args, gatheredConfig) {
         yes: args.yes,
         tracker,
         buildArgs: ciBuildArgs,
-        rerun: `vibecarbon deploy ${environment}`,
+        rerun: `carbon8 deploy ${environment}`,
       }),
     );
   }
@@ -1743,7 +1743,7 @@ export async function executeDeployment(args, gatheredConfig) {
   // verbose=false: per-file `[bundle] Copying X` lines bypass the clack
   // gutter and print flush-left, breaking the visual flow. Bundle content
   // is reproducible from the project tree; debug it by re-running with
-  // VIBECARBON_PERF=1 + VIBECARBON_BUNDLE_VERBOSE=1 if needed.
+  // CARBON8_PERF=1 + CARBON8_BUNDLE_VERBOSE=1 if needed.
   const bundleOptions = {
     domain,
     environment,
@@ -1768,7 +1768,7 @@ export async function executeDeployment(args, gatheredConfig) {
           ca: caSlug(readOperatorVar('ACME_CA_SERVER').value ?? ''),
         })
       : '',
-    verbose: process.env.VIBECARBON_BUNDLE_VERBOSE === '1',
+    verbose: process.env.CARBON8_BUNDLE_VERBOSE === '1',
   };
   let bundlePath = null;
   if (isComposeTier(tier)) {
@@ -2187,7 +2187,7 @@ export async function executeDeployment(args, gatheredConfig) {
       if (writable === 'unknown') {
         p.log.warn(
           `could not read the primary's write-fence setting (${primaryIp}); ` +
-            'vibecarbon status shows it once the database answers',
+            'carbon8 status shows it once the database answers',
         );
       }
     }
@@ -2227,13 +2227,13 @@ export async function executeDeployment(args, gatheredConfig) {
 
   // Persist backupS3 alongside the storage-s3 block. restore, backup, status,
   // destroy, failover and scale all read it through backupsTargetOf from
-  // .vibecarbon.json — without it here, `vibecarbon restore` against a
+  // .carbon8.json: without it here, `carbon8 restore` against a
   // destroyed-then-redeployed environment falls through to server-side
   // `ls /opt/*/backups/*` on a fresh VM with no files, so DR from a populated
   // backup bucket is broken. Keep the shape backupsTargetOf reads
   // (bucket/region/endpoint, no credentials — those are resolved from the
   // provider's object-storage env vars at read time, never persisted to
-  // .vibecarbon.json).
+  // .carbon8.json).
   const backupS3Persist = backupS3Config
     ? {
         bucket: backupS3Config.bucket,
@@ -2415,7 +2415,7 @@ export async function executeDeployment(args, gatheredConfig) {
           ? { provider: dnsProvider, zoneId: dnsZoneId }
           : null,
       servers: nodes.servers,
-      // Persist k8s sizing inputs so post-deploy `vibecarbon scale` can
+      // Persist k8s sizing inputs so post-deploy `carbon8 scale` can
       // rebuild the same Pulumi inputs without falling back to defaults.
       // Without `minWorkers/maxWorkers` here, scale.js would read
       // `envConfig.minWorkers/maxWorkers` as `undefined` and fall back to

@@ -1,6 +1,6 @@
 /**
  * The one way the CLI reaches an app's public domain from the operator's
- * machine: deploy's health and TLS probes, `vibecarbon status`'s readiness
+ * machine: deploy's health and TLS probes, `carbon8 status`'s readiness
  * and TLS rows, and deploy's failure diagnostics all go through here.
  *
  * Resolution always goes through public DNS (makePublicDnsLookup), so every

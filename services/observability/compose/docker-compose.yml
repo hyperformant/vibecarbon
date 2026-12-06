@@ -11,7 +11,7 @@
 services:
   prometheus:
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
-    container_name: ${PROJECT_NAME:-vibecarbon}-prometheus
+    container_name: ${PROJECT_NAME:-carbon8}-prometheus
     restart: unless-stopped
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -25,7 +25,7 @@ services:
       # Default to 9190 to avoid conflict with Google's Antigravity IDE (uses 9090-9092)
       - "${DEV_PROMETHEUS_PORT:-9190}:9090"
     networks:
-      - vibecarbon-network
+      - carbon8-network
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:9090/-/healthy']
       interval: 10s
@@ -39,7 +39,7 @@ services:
 
   grafana:
     image: grafana/grafana:13.3.0@sha256:488984b716c0862639f91a698adbe2862677a5a07bad42da5f03f3030883b205
-    container_name: ${PROJECT_NAME:-vibecarbon}-grafana
+    container_name: ${PROJECT_NAME:-carbon8}-grafana
     restart: unless-stopped
     environment:
       - GF_SECURITY_ADMIN_USER=${ADMIN_EMAIL}
@@ -60,7 +60,7 @@ services:
       # SECURITY (header trust boundary): only requests whose SOURCE IP is in the
       # whitelist may present X-Authenticated-User. Grafana checks the direct TCP
       # peer (not X-Forwarded-For), so this must be Traefik's address. Traefik is
-      # pinned to a static IP on vibecarbon-network (see the traefik/network stanzas
+      # pinned to a static IP on carbon8-network (see the traefik/network stanzas
       # at the bottom of this file) so the whitelist can be exact — a header-capable
       # SSRF from another in-network container (e.g. the app) cannot forge identity
       # to grafana:3000. The unauthenticated /api/health probe is unaffected (the
@@ -78,7 +78,7 @@ services:
     # H-9: no host port. Grafana is reachable only via Traefik (grafana.localhost),
     # which enforces ForwardAuth. Direct host access would bypass authentication.
     networks:
-      - vibecarbon-network
+      - carbon8-network
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://localhost:3000/api/health']
       interval: 10s
@@ -102,7 +102,7 @@ services:
 
   loki:
     image: grafana/loki:3.7.9@sha256:0db216b630ae1f348a1584c67f3cead8b4c1fc839169a39501db664744158e28
-    container_name: ${PROJECT_NAME:-vibecarbon}-loki
+    container_name: ${PROJECT_NAME:-carbon8}-loki
     restart: unless-stopped
     command: -config.file=/etc/loki/loki-config.yml
     volumes:
@@ -111,7 +111,7 @@ services:
     ports:
       - "${DEV_LOKI_PORT:-3100}:3100"
     networks:
-      - vibecarbon-network
+      - carbon8-network
     healthcheck:
       # The image has no shell and no wget since Loki 3.5.8.
       test: ['CMD', '/usr/bin/loki', '-health']
@@ -123,7 +123,7 @@ services:
 
   alloy:
     image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
-    container_name: ${PROJECT_NAME:-vibecarbon}-alloy
+    container_name: ${PROJECT_NAME:-carbon8}-alloy
     restart: unless-stopped
     # Reads logs through the Docker API, so the socket is the only host path it
     # needs. The image's default command runs /etc/alloy/config.alloy.
@@ -131,20 +131,20 @@ services:
       - ./volumes/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
-      - vibecarbon-network
+      - carbon8-network
     depends_on:
       - loki
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
-    container_name: ${PROJECT_NAME:-vibecarbon}-postgres-exporter
+    container_name: ${PROJECT_NAME:-carbon8}-postgres-exporter
     restart: unless-stopped
     environment:
       # Least-privilege metrics role (pg_monitor), not the postgres
       # superuser. Provisioned by volumes/db/observability-init.sh.
       DATA_SOURCE_NAME: "postgresql://observability_ro:${OBSERVABILITY_DB_PASSWORD}@db:5432/postgres?sslmode=disable"
     networks:
-      - vibecarbon-network
+      - carbon8-network
     depends_on:
       db:
         condition: service_healthy
@@ -158,14 +158,14 @@ services:
     volumes:
       - ./volumes/db/observability-init.sh:/docker-entrypoint-initdb.d/zz-observability-init.sh:Z
 
-  # H-9 header trust boundary: pin Traefik to a fixed IP on vibecarbon-network so
+  # H-9 header trust boundary: pin Traefik to a fixed IP on carbon8-network so
   # Grafana's GF_AUTH_PROXY_WHITELIST can name it exactly. This override only
   # merges in when the observability overlay is active. The `traefik` service and
   # the network's IPAM subnet (${DEV_SUBNET_PREFIX:-172.30.0}.0/24) are BOTH
   # defined in the base compose file; here we only add Traefik's static address
   # within that subnet. GF_AUTH_PROXY_WHITELIST (in the grafana env above), this
   # ipv4_address, and the base subnet all derive from the SAME
-  # DEV_SUBNET_PREFIX variable so they cannot drift apart when `vibecarbon up`
+  # DEV_SUBNET_PREFIX variable so they cannot drift apart when `carbon8 up`
   # moves the project to a free /24 (multi-project daemons).
   #
   # The subnet deliberately lives in base (not here): if it lived only in this
@@ -175,7 +175,7 @@ services:
   # "has active endpoints". Pinning in base makes every overlay subset agree.
   traefik:
     networks:
-      vibecarbon-network:
+      carbon8-network:
         # .10 sits BELOW the base ipam's dynamic ip_range (.128/25), so a
         # dynamic sibling can never squat it across recreate waves — see the
         # ip_range note on the network definition in the base file.

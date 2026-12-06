@@ -174,7 +174,7 @@ describe('deploy wizard HA standby', () => {
         'orderable nearby: tor1 (s-2vcpu-4gb $24.00/mo)',
     );
     const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
-    expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod -standby-region tor1');
+    expect(hint.split('\n').at(-1)).toBe('  carbon8 deploy prod -standby-region tor1');
     expect(disk.envConfig.secondaryRegion).toBe('sfo3');
     expect(providerWrites).toEqual([]);
   });
@@ -463,7 +463,7 @@ describe('deploy wizard HA standby', () => {
           'orderable nearby: hel1 (cpx32 $42.59/mo)',
       );
       const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
-      expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod -standby-region hel1');
+      expect(hint.split('\n').at(-1)).toBe('  carbon8 deploy prod -standby-region hel1');
       expect(providerWrites).toEqual([]);
     });
 
@@ -481,7 +481,7 @@ describe('deploy wizard HA standby', () => {
       expect(hint).toContain('-server-type sizes the primary and its standby together');
       expect(hint).not.toContain('\u2014');
       expect(line).not.toContain('\u2014');
-      expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod -server-type <type>');
+      expect(hint.split('\n').at(-1)).toBe('  carbon8 deploy prod -server-type <type>');
       expect(providerWrites).toEqual([]);
     });
   });
@@ -503,7 +503,7 @@ describe('deploy wizard HA standby', () => {
         ]);
         const hint = String(clackMock.log.info.mock.calls.at(-1)?.[0]);
         expect(hint).toContain('https://www.digitalocean.com/pricing/droplets');
-        expect(hint.split('\n').at(-1)).toBe('  vibecarbon deploy prod');
+        expect(hint.split('\n').at(-1)).toBe('  carbon8 deploy prod');
         expect(providerWrites).toEqual([]);
       });
     }

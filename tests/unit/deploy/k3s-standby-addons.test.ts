@@ -50,7 +50,7 @@ describe('zeroWorkloadsOnStandby', () => {
     expect(mutating[0]).toContain('--field-manager=flux-client-side-apply');
     expect(calls).toContainEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'get',
       'deployment',
       'metabase',
@@ -73,7 +73,7 @@ describe('zeroWorkloadsOnStandby', () => {
     });
     expect(zeroed).toEqual(['grafana', 'prometheus', 'loki']);
     expect(calls).toContainEqual(
-      replicasPatchArgv({ namespace: 'vibecarbon-observability', name: 'grafana', replicas: 0 }),
+      replicasPatchArgv({ namespace: 'carbon8-observability', name: 'grafana', replicas: 0 }),
     );
   });
 
@@ -92,7 +92,7 @@ describe('settleObservabilityOnStandby', () => {
   });
 
   it('with the namespace and nothing left over: it is found, and nothing is patched, scaled or deleted', async () => {
-    const { calls, kubectl } = fakeKubectl(['vibecarbon-observability']);
+    const { calls, kubectl } = fakeKubectl(['carbon8-observability']);
     expect(await settleObservabilityOnStandby({ env: {}, kubectl })).toBe(true);
     expect(calls.every((a) => a.includes('get'))).toBe(true);
   });
@@ -100,7 +100,7 @@ describe('settleObservabilityOnStandby', () => {
 
 describe('settleObservabilityOnStandby with a leftover stack', () => {
   it('zeroes the leftover Deployments once the namespace is found', async () => {
-    const { calls, kubectl } = fakeKubectl(['vibecarbon-observability', 'grafana', 'loki']);
+    const { calls, kubectl } = fakeKubectl(['carbon8-observability', 'grafana', 'loki']);
     await settleObservabilityOnStandby({
       env: {},
       leftoverWorkloads: k8sStandbyZeroedWorkloads(['observability']),

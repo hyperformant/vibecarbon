@@ -1,10 +1,10 @@
 /**
  * The host-state format: what each server's reporter publishes (the node
- * annotation on k8s, /run/vibecarbon-host/state.json on compose) and how the
+ * annotation on k8s, /run/carbon8-host/state.json on compose) and how the
  * CLI and the app read it. Reporter: carbon/cloud-init/k3s/_host-reporter.sh.
  */
 
-export const HOST_STATE_ANNOTATION = 'vibecarbon.dev/host-state';
+export const HOST_STATE_ANNOTATION = 'carbon8.dev/host-state';
 
 const MAX_PACKAGES = 20;
 

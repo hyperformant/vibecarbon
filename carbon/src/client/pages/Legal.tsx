@@ -9,7 +9,7 @@ import type { MdxProps } from '@/lib/docs';
 // Raw {{PLACEHOLDER}} tokens inside MDX bodies are parsed as JSX expressions
 // and crash at render, so the legal pages take template values as props
 // instead ({props.projectName}). The fallback string below is substituted by
-// `vibecarbon create`, same as PROJECT_DISPLAY_NAME in Logo.tsx.
+// `carbon8 create`, same as PROJECT_DISPLAY_NAME in Logo.tsx.
 const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL ?? '{{ADMIN_EMAIL}}';
 
 type LegalMdxProps = MdxProps & { projectName: string; adminEmail: string };

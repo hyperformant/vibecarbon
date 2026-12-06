@@ -5,7 +5,7 @@
  * - `certificate_request_unchanged` (k8s): no new cert-manager
  *   CertificateRequest, compared by uid.
  * - `tls_served_is_secret` (k8s, verify-deploy): the domain serves what
- *   Secret/vibecarbon-tls holds.
+ *   Secret/carbon8-tls holds.
  * - `tls_one_certificate_per_name` (k8s, verify-deploy): no other Certificate
  *   or `kubernetes.io/tls` Secret in any namespace covers the domain (a second
  *   one once let a correct restore fail `tls_reused`).
@@ -138,11 +138,11 @@ export function parseCertificateRequestUids(out: string): string[] | null {
   }
 }
 
-/** The CertificateRequest uids in the vibecarbon namespace, or null when unread. */
+/** The CertificateRequest uids in the carbon8 namespace, or null when unread. */
 export function listCertificateRequestUids(kubeconfig: string): string[] | null {
   const r = spawnSync(
     'kubectl',
-    ['--kubeconfig', kubeconfig, '-n', 'vibecarbon', 'get', 'certificaterequest', '-o', 'json'],
+    ['--kubeconfig', kubeconfig, '-n', 'carbon8', 'get', 'certificaterequest', '-o', 'json'],
     { encoding: 'utf-8', timeout: 30_000, env: gitScrubbedEnv() },
   );
   if (r.status !== 0) return null;
@@ -180,7 +180,7 @@ export function checkNoNewCertificateRequest({
       status: 'fail',
       errorMessage:
         `${where} created CertificateRequest ${added.join(', ')} during the step: ` +
-        're-issued instead of reused (cert-manager did not find a valid vibecarbon-tls Secret)',
+        're-issued instead of reused (cert-manager did not find a valid carbon8-tls Secret)',
       details: { before: before.length, after: after.length, added },
     };
   }
@@ -198,7 +198,7 @@ export function parseSecretCertificateSerial(tlsCrtBase64: string): string | nul
 }
 
 /**
- * The serial of the certificate Secret/vibecarbon-tls holds, or null when
+ * The serial of the certificate Secret/carbon8-tls holds, or null when
  * unread. Asks kubectl for tls.crt alone: the key never leaves the cluster.
  */
 export function readSecretCertificateSerial(kubeconfig: string): string | null {
@@ -208,10 +208,10 @@ export function readSecretCertificateSerial(kubeconfig: string): string | null {
       '--kubeconfig',
       kubeconfig,
       '-n',
-      'vibecarbon',
+      'carbon8',
       'get',
       'secret',
-      'vibecarbon-tls',
+      'carbon8-tls',
       '-o',
       'jsonpath={.data.tls\\.crt}',
     ],
@@ -223,7 +223,7 @@ export function readSecretCertificateSerial(kubeconfig: string): string | null {
 
 /**
  * `tls_served_is_secret`: the serial the domain serves (ssl_valid's, at
- * verify-deploy) is the serial of Secret/vibecarbon-tls on the primary.
+ * verify-deploy) is the serial of Secret/carbon8-tls on the primary.
  */
 export function checkServedIsSecret(
   servedSerial: string,
@@ -238,14 +238,14 @@ export function checkServedIsSecret(
       status: 'fail',
       errorMessage:
         'no served certificate serial (ssl_valid did not pass), so the served certificate ' +
-        'cannot be matched to Secret/vibecarbon-tls',
+        'cannot be matched to Secret/carbon8-tls',
     };
   }
   if (!kubeconfig) {
     return {
       checkName,
       status: 'fail',
-      errorMessage: 'no kubeconfig for the primary cluster, so Secret/vibecarbon-tls was not read',
+      errorMessage: 'no kubeconfig for the primary cluster, so Secret/carbon8-tls was not read',
       details: { servedSerial: served },
     };
   }
@@ -254,7 +254,7 @@ export function checkServedIsSecret(
     return {
       checkName,
       status: 'fail',
-      errorMessage: `could not read the certificate of Secret/vibecarbon-tls through ${kubeconfig}`,
+      errorMessage: `could not read the certificate of Secret/carbon8-tls through ${kubeconfig}`,
       details: { servedSerial: served },
     };
   }
@@ -264,9 +264,9 @@ export function checkServedIsSecret(
       checkName,
       status: 'fail',
       errorMessage:
-        `the domain serves certificate serial ${served}, but Secret/vibecarbon-tls holds ` +
+        `the domain serves certificate serial ${served}, but Secret/carbon8-tls holds ` +
         `${secret}: Traefik holds another certificate for the same name, so a restore of ` +
-        'vibecarbon-tls would not change what is served',
+        'carbon8-tls would not change what is served',
       details,
     };
   }
@@ -280,7 +280,7 @@ export interface TlsObject {
   dnsNames: string[];
 }
 
-const BASE_TLS = { namespace: 'vibecarbon', name: 'vibecarbon-tls' };
+const BASE_TLS = { namespace: 'carbon8', name: 'carbon8-tls' };
 
 /** `domain` matches one of `dnsNames` exactly or through a one-label wildcard. */
 export function coversDomain(dnsNames: string[], domain: string): boolean {
@@ -375,7 +375,7 @@ export function readClusterTlsInventory(kubeconfig: string): {
 
 /**
  * `tls_one_certificate_per_name`: on the primary, only
- * vibecarbon/vibecarbon-tls covers `domain`, as a Certificate and as a TLS
+ * carbon8/carbon8-tls covers `domain`, as a Certificate and as a TLS
  * Secret, and that Secret is there.
  */
 export function checkOneCertificatePerName({
@@ -409,7 +409,7 @@ export function checkOneCertificatePerName({
       status: 'fail',
       errorMessage:
         `${others.join(', ')} also cover ${domain}: Traefik can serve either certificate, ` +
-        'and only vibecarbon/vibecarbon-tls is snapshotted and restored',
+        'and only carbon8/carbon8-tls is snapshotted and restored',
       details: { others },
     };
   }
@@ -417,7 +417,7 @@ export function checkOneCertificatePerName({
     return {
       checkName,
       status: 'fail',
-      errorMessage: `no Secret vibecarbon/vibecarbon-tls covering ${domain} was found`,
+      errorMessage: `no Secret carbon8/carbon8-tls covering ${domain} was found`,
     };
   }
   return {

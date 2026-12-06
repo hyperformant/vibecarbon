@@ -14,7 +14,7 @@ vi.mock('../../../src/lib/db-volume-version.js', () => ({ checkDbVolumeVersion: 
 vi.mock('../../../src/lib/project-guard.js', () => ({ assertInProjectDir: () => {} }));
 vi.mock('../../../src/lib/cli/intro.js', () => ({ introCommand: () => {} }));
 vi.mock('../../../src/lib/local-stacks.js', () => ({
-  listVibecarbonStacks: () => [],
+  listCarbon8Stacks: () => [],
   formatStackPath: (x: string) => x,
 }));
 vi.mock('../../../src/lib/compose-project-name.js', () => ({
@@ -32,7 +32,7 @@ vi.mock('node:child_process', async (orig) => ({
 
 import { run } from '../../../src/up.js';
 
-describe('vibecarbon up: a mismatched db volume stops it before anything is written or started', () => {
+describe('carbon8 up: a mismatched db volume stops it before anything is written or started', () => {
   const cwd = process.cwd();
   let dir: string;
 

@@ -1,8 +1,8 @@
 /**
  * M3 Task 9f: `updateProjectConfigEffect` keeps an environment's
- * `.vibecarbon.json` entry when its k8s Pulumi destroy could not be verified
+ * `.carbon8.json` entry when its k8s Pulumi destroy could not be verified
  * (`ctx.results.pulumiDestroyFailed`, record-pulumi-destroy-outcome.test.ts).
- * Without the entry a second `vibecarbon destroy <env>` falls through to
+ * Without the entry a second `carbon8 destroy <env>` falls through to
  * orphan-stack handling, and recordPulumiDestroyOutcome would see no
  * envConfig and pass a still-broken destroy as "(all via Pulumi)".
  * Drives the effect through DESTROY_EFFECTS with `updateProjectConfig` backed
@@ -73,7 +73,7 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
   it("records the destroyed environment's identity under destroyedEnvironments.<env> so a redeploy needs no hand-typed block", async () => {
     // Region-move runbook, 2026-09-15: after destroy the operator had to
     // re-type provider/domain/DNS zone/backup bucket/schedule into
-    // .vibecarbon.json before `deploy -y` could run. Those fields describe
+    // .carbon8.json before `deploy -y` could run. Those fields describe
     // WHAT the env is, not what exists; keep them somewhere `deploy` reads
     // and nothing else treats as "a deployed environment" (access, console,
     // status, operator-ip all key off presence in `environments`).
@@ -142,7 +142,7 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
     expect(entry.resourceClass).toBe('project-config');
     expect(entry.resource).toContain('prod');
     expect(entry.reason).toMatch(/kept/i);
-    expect(entry.hint).toContain('vibecarbon destroy prod');
+    expect(entry.hint).toContain('carbon8 destroy prod');
   });
 
   it('logs a spinner message distinct from the normal "Configuration updated" success line', async () => {
@@ -215,7 +215,7 @@ describe('updateProjectConfigEffect (DESTROY_EFFECTS.updateProjectConfig)', () =
     expect(ctx.results.leaks.entries).toEqual([]);
     const [message] = ctx.spinner.stop.mock.calls[0];
     expect(message).toContain('203.0.113.7');
-    expect(message).toContain('`vibecarbon destroy prod`');
+    expect(message).toContain('`carbon8 destroy prod`');
     expect(message).not.toContain('—');
   });
 
@@ -309,7 +309,7 @@ describe("the kept-config line uses the provider's own word for the IP", () => {
 /**
  * A label listing that cannot be read leaves an IP no record names possibly
  * billing. The sweep records it unverified, and the entry stays, so
- * `vibecarbon destroy <env>` can run the sweep again.
+ * `carbon8 destroy <env>` can run the sweep again.
  */
 describe('an unreadable label listing keeps the entry', () => {
   function unreadable() {
@@ -335,7 +335,7 @@ describe('an unreadable label listing keeps the entry', () => {
     });
     const [entry] = ctx.results.leaks.entries;
     expect(entry).toMatchObject({ severity: 'unverified', resourceClass: 'reserved-ip' });
-    expect(entry.hint).toContain('`vibecarbon destroy prod`');
+    expect(entry.hint).toContain('`carbon8 destroy prod`');
 
     await DESTROY_EFFECTS.updateProjectConfig(ctx);
 
@@ -343,6 +343,6 @@ describe('an unreadable label listing keeps the entry', () => {
     expect(ctx.projectConfig.environments).toHaveProperty('prod');
     const [message] = ctx.spinner.stop.mock.calls[0];
     expect(message).toContain('the Floating IPs labelled for prod-primary could not be listed');
-    expect(message).toContain('`vibecarbon destroy prod`');
+    expect(message).toContain('`carbon8 destroy prod`');
   });
 });

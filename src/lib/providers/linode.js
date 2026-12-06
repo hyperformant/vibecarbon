@@ -504,7 +504,7 @@ export class LinodeProvider extends BaseProvider {
    * provider's value to be distinct and to live in this file.
    * @type {string}
    */
-  static K8S_STORAGE_CLASS = 'linode-block-storage-vibecarbon';
+  static K8S_STORAGE_CLASS = 'linode-block-storage-carbon8';
   static CSI_DRIVER = {
     name: 'linodebs.csi.linode.com',
     regionKeys: ['topology.linode.com/region', 'topology.kubernetes.io/region'],
@@ -1500,7 +1500,7 @@ export class LinodeProvider extends BaseProvider {
     }
     if (complete) return ips;
     throw new Error(
-      `the Linode account has more than ${maxPages * pageSize} reserved IPs, more than vibecarbon reads`,
+      `the Linode account has more than ${maxPages * pageSize} reserved IPs, more than carbon8 reads`,
     );
   }
 

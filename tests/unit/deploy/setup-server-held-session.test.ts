@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// setupServer holds one ssh session for /var/lib/vibecarbon/ready and shows
+// setupServer holds one ssh session for /var/lib/carbon8/ready and shows
 // the boot log's latest stage in the spinner. spawn is faked; the spinner is
 // captured.
 vi.mock('node:child_process', async () => {
@@ -58,7 +58,7 @@ function sessionScripts() {
   return vi
     .mocked(spawn)
     .mock.calls.map((c) => (c[1] as string[]).at(-1) as string)
-    .filter((cmd) => cmd.includes('/var/lib/vibecarbon/ready'));
+    .filter((cmd) => cmd.includes('/var/lib/carbon8/ready'));
 }
 
 /** Sessions answer from `sessions` in order; anything else exits quietly. */
@@ -67,7 +67,7 @@ function route(sessions: Fake[], other: (cmd: string) => Fake = () => ({})) {
   vi.mocked(spawn).mockReset();
   vi.mocked(spawn).mockImplementation(((_bin: string, argv: string[]) => {
     const cmd = argv.at(-1) as string;
-    if (cmd.includes('/var/lib/vibecarbon/ready')) {
+    if (cmd.includes('/var/lib/carbon8/ready')) {
       return fakeChild(sessions[Math.min(i++, sessions.length - 1)]);
     }
     return fakeChild(other(cmd));
@@ -92,7 +92,7 @@ describe('setupServer stage labels', () => {
 
     const [bin, argv] = vi.mocked(spawn).mock.calls[0] as [string, string[]];
     expect(bin).toBe('ssh');
-    expect(argv.join(' ')).toContain('/var/lib/vibecarbon/ready');
+    expect(argv.join(' ')).toContain('/var/lib/carbon8/ready');
     expect(H.messages.some((m) => m.endsWith(': setting up the firewall'))).toBe(true);
     expect(H.stops).toEqual(['Server 1.2.3.4 ready (cloud-init complete)']);
   });

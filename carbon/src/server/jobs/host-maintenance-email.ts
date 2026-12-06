@@ -79,7 +79,7 @@ function emailFor(hosts: HostMaintenance, reminder: boolean) {
   const siteUrl = env.SITE_URL.replace(/\/+$/, '');
   return hostRestartDueEmail({
     servers: hosts.servers.filter((s) => s.rebootRequired),
-    command: `vibecarbon update ${hosts.envName ?? '<your environment>'}`,
+    command: `carbon8 update ${hosts.envName ?? '<your environment>'}`,
     docsUrl: `${siteUrl}${SUBJECT_DOCS_PATH}`,
     reminder,
   });

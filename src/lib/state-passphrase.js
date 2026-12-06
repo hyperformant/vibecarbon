@@ -1,9 +1,9 @@
 /**
  * The per-project Pulumi state passphrase: generate it once, keep it only in
- * `.env.local`, and record a fingerprint of it in `.vibecarbon.json` so a
+ * `.env.local`, and record a fingerprint of it in `.carbon8.json` so a
  * wrong or missing copy is caught before Pulumi touches the state.
  *
- * - The passphrase lives in `VIBECARBON_STATE_PASSPHRASE` (an operator secret:
+ * - The passphrase lives in `CARBON8_STATE_PASSPHRASE` (an operator secret:
  *   `.env.local` only, never `.env`, never bundled, never on a server).
  * - The fingerprint (`stateEncryption.fingerprint`) is committed; it cannot
  *   be reversed into the passphrase, and it is a slow hash (scrypt), so
@@ -22,7 +22,7 @@ import { readProjectConfigAtHead } from './git-head.js';
 import { readOperatorVar } from './operator-env.js';
 import { describeCredentialSource, loadEnvVariables, setEnvVar } from './project.js';
 
-export const STATE_PASSPHRASE_KEY = 'VIBECARBON_STATE_PASSPHRASE';
+export const STATE_PASSPHRASE_KEY = 'CARBON8_STATE_PASSPHRASE';
 
 /** Per-process memo of verified passphrases, keyed by absolute project dir. */
 const verified = new Map();
@@ -40,7 +40,7 @@ export function __resetStatePassphraseForTests() {
  * Whether this process generated the project's passphrase: it found neither
  * a value nor a recorded fingerprint, and made both. A state Pulumi then
  * refuses was written by a passphrase this clone never had (a teammate's,
- * from a .vibecarbon.json not yet pulled), not by one that is lost, which
+ * from a .carbon8.json not yet pulled), not by one that is lost, which
  * is why destroy keeps that stack's record.
  * @param {string} projectDir
  * @returns {boolean}
@@ -55,13 +55,13 @@ export function statePassphraseGeneratedThisRun(projectDir) {
  *   state Pulumi refuses with it may be one a teammate's passphrase reads
  * @property {boolean} thisRun this process made it (statePassphraseGeneratedThisRun)
  * @property {'committed' | 'uncommitted' | 'unknown' | 'no-git'} head what
- *   git's HEAD says about the fingerprint .vibecarbon.json records:
+ *   git's HEAD says about the fingerprint .carbon8.json records:
  *   committed (HEAD's copy records the same one), uncommitted (HEAD lacks
  *   the file or its `stateEncryption`, or records another), unknown (git
  *   failed some other way, or HEAD's copy doesn't parse), no-git (not a git
  *   checkout, or git isn't installed)
  * @property {true} [untracked] set only for an uncommitted fingerprint whose
- *   .vibecarbon.json no commit at HEAD holds at all: .gitignore lists it, or
+ *   .carbon8.json no commit at HEAD holds at all: .gitignore lists it, or
  *   it was never added (the hint says to commit the file the team relies on)
  * @property {string} [detail] git's own line, for `unknown`
  */
@@ -70,7 +70,7 @@ export function statePassphraseGeneratedThisRun(projectDir) {
  * Was this project's passphrase made in this clone, across processes? Destroy
  * asks once Pulumi has refused it on a stack: a passphrase made here (an
  * `upgrade` or deploy on a clone that hadn't pulled a teammate's
- * .vibecarbon.json) says nothing about whether the team's passphrase reads
+ * .carbon8.json) says nothing about whether the team's passphrase reads
  * the state, so that record must stay.
  *
  * In a git checkout the signal lasts: a fingerprint HEAD doesn't record was
@@ -105,7 +105,7 @@ export function statePassphraseProvenance(projectDir) {
       committed = JSON.parse(read.content)?.stateEncryption?.fingerprint ?? null;
     } catch {
       head = 'unknown';
-      detail = "the .vibecarbon.json committed at HEAD isn't valid JSON";
+      detail = "the .carbon8.json committed at HEAD isn't valid JSON";
     }
     head ??= recorded && committed === recorded ? 'committed' : 'uncommitted';
   }
@@ -149,7 +149,7 @@ export function generateStatePassphrase() {
  * format: bump the version in the salt and the prefix together.
  */
 const FINGERPRINT_PREFIX = 'scrypt:';
-const FINGERPRINT_SALT = 'vibecarbon-state-passphrase-fingerprint-v1';
+const FINGERPRINT_SALT = 'carbon8-state-passphrase-fingerprint-v1';
 const FINGERPRINT_SCRYPT = Object.freeze({ N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
 /** Bytes of the derived key kept: 64 bits, as hex. */
 const FINGERPRINT_BYTES = 8;
@@ -210,7 +210,7 @@ function sourceOf(read) {
 function invalidError(from) {
   return new StatePassphraseError(
     'invalid',
-    `Your ${STATE_PASSPHRASE_KEY} (from ${from.where}) is too weak to protect your Pulumi state: it needs at least 43 letters, digits, dashes or underscores. Use the value vibecarbon generated for this project. If this project has no deployed state yet, delete the line and run this again to make a new one.`,
+    `Your ${STATE_PASSPHRASE_KEY} (from ${from.where}) is too weak to protect your Pulumi state: it needs at least 43 letters, digits, dashes or underscores. Use the value carbon8 generated for this project. If this project has no deployed state yet, delete the line and run this again to make a new one.`,
     from.source,
   );
 }
@@ -223,7 +223,7 @@ function invalidError(from) {
 function missingError() {
   return new StatePassphraseError(
     'missing',
-    `This project's state passphrase isn't set. vibecarbon needs ${STATE_PASSPHRASE_KEY} to read your Pulumi state (.vibecarbon.json records the fingerprint of the one this project uses). Copy it into .env.local from where you saved it (a teammate who deployed this project has it too), then run this again. If it's lost for good, first run \`vibecarbon backup\` for each environment you deployed with it, to keep a copy of its database. Then delete the \`stateEncryption\` entry from .vibecarbon.json; vibecarbon makes a new passphrase the next time it needs one. Run \`vibecarbon destroy\` (once more if it asks) and deploy again for each of those environments: their state can't be read any more, so destroy removes the record.`,
+    `This project's state passphrase isn't set. carbon8 needs ${STATE_PASSPHRASE_KEY} to read your Pulumi state (.carbon8.json records the fingerprint of the one this project uses). Copy it into .env.local from where you saved it (a teammate who deployed this project has it too), then run this again. If it's lost for good, first run \`carbon8 backup\` for each environment you deployed with it, to keep a copy of its database. Then delete the \`stateEncryption\` entry from .carbon8.json; carbon8 makes a new passphrase the next time it needs one. Run \`carbon8 destroy\` (once more if it asks) and deploy again for each of those environments: their state can't be read any more, so destroy removes the record.`,
   );
 }
 
@@ -232,7 +232,7 @@ function mismatchError(from) {
   const wins = from.source === 'shell' ? ', which wins over .env.local' : '';
   return new StatePassphraseError(
     'mismatch',
-    `Your ${STATE_PASSPHRASE_KEY} (from ${from.where}${wins}) doesn't match the fingerprint .vibecarbon.json records for this project. Fix the value, then run this again.`,
+    `Your ${STATE_PASSPHRASE_KEY} (from ${from.where}${wins}) doesn't match the fingerprint .carbon8.json records for this project. Fix the value, then run this again.`,
     from.source,
   );
 }
@@ -250,7 +250,7 @@ function recordedLine(dir, value) {
   const stored = readOperatorVar(STATE_PASSPHRASE_KEY, {
     env: { [STATE_PASSPHRASE_KEY]: loadEnvVariables(dir)[STATE_PASSPHRASE_KEY] },
   }).value;
-  const line = "Recorded your state passphrase's fingerprint in .vibecarbon.json. Commit it.";
+  const line = "Recorded your state passphrase's fingerprint in .carbon8.json. Commit it.";
   return stored === value
     ? line
     : `${line} The passphrase itself is only in your shell: add it to .env.local too.`;
@@ -389,7 +389,7 @@ export async function ensureStatePassphrase(projectDir) {
   process.env[STATE_PASSPHRASE_KEY] = fresh;
   generatedHere.add(dir);
   p.log.info(
-    `Made a state passphrase for this project and saved it to .env.local as ${STATE_PASSPHRASE_KEY}. Commit .vibecarbon.json (it records only the passphrase's fingerprint) and keep a copy of the passphrase in your password manager.`,
+    `Made a state passphrase for this project and saved it to .env.local as ${STATE_PASSPHRASE_KEY}. Commit .carbon8.json (it records only the passphrase's fingerprint) and keep a copy of the passphrase in your password manager.`,
   );
   verified.set(dir, fresh);
   return fresh;

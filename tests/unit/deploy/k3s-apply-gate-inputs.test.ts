@@ -21,7 +21,7 @@ import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
  * whose only change was a bundled manifest edit therefore left every gate input
  * identical, and a warm/state-resumed redeploy SKIPPED the apply: observed live
  * when the cluster-autoscaler probe-budget fix never reached a running cluster
- * until `k3s-apply` was hand-deleted from `.vibecarbon/deploy-state-<env>.json`.
+ * until `k3s-apply` was hand-deleted from `.carbon8/deploy-state-<env>.json`.
  */
 
 const REPO_BUNDLED_K8S = join(REPO_ROOT, 'carbon', 'k8s');
@@ -39,7 +39,7 @@ describe('buildK3sApplyInputs — bundled manifest tree is part of the gate', ()
     dir = createTempDir('vc-k3s-gate-');
     mkdirSync(join(dir, 'k8s', 'base'), { recursive: true });
     writeFileSync(join(dir, 'k8s', 'base', 'kustomization.yaml'), 'resources: []\n');
-    // StateTracker keys its state file off process.cwd()/.vibecarbon.
+    // StateTracker keys its state file off process.cwd()/.carbon8.
     cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(dir);
   });
   afterEach(() => {
@@ -206,7 +206,7 @@ describe('buildK3sApplyInputs: where the buckets are is part of the gate', () =>
   const base = { imageTag: 'r:5000/app:abc', dbImageTag: 'db:v1', projectDir: tmpdir() };
   const inputs = (s3Config: unknown, backupTarget: unknown) =>
     buildK3sApplyInputs({ ...base, s3Config, backupTarget });
-  // StateTracker keys its state file off process.cwd()/.vibecarbon.
+  // StateTracker keys its state file off process.cwd()/.carbon8.
   let dir: string;
   let cwdSpy: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
@@ -305,7 +305,7 @@ describe('buildK3sApplyInputs — a replaced provider token opens the gate', () 
     expect(withToken.providerTokenDigest).toMatch(/^[0-9a-f]{16}$/);
     expect(JSON.stringify(withToken)).not.toContain(MARK);
     deployed(MARK);
-    const file = readFileSync(join(dir, '.vibecarbon', 'deploy-state-prod.json'), 'utf-8');
+    const file = readFileSync(join(dir, '.carbon8', 'deploy-state-prod.json'), 'utf-8');
     expect(file).not.toContain(MARK);
     expect(file).not.toContain(withToken.providerTokenDigest);
   });

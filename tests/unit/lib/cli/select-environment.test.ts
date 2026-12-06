@@ -35,7 +35,7 @@ describe('selectEnvironment', () => {
       selectEnvironment({ environments: {} }, { actionVerb: 'back up', seed: null }),
     ).rejects.toThrow('process.exit:1');
     expect(p.log.error).toHaveBeenCalledWith(expect.stringContaining('back up'));
-    expect(p.log.info).toHaveBeenCalledWith(expect.stringContaining('vibecarbon deploy'));
+    expect(p.log.info).toHaveBeenCalledWith(expect.stringContaining('carbon8 deploy'));
   });
 
   it('exits 1 when the seeded env name is not in the project', async () => {

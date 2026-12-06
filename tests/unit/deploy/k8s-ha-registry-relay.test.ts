@@ -100,7 +100,7 @@ describe('withRegistryRelay', () => {
     expect(result).toBe('done');
     expect(calls[0]).toEqual([
       'S',
-      'kubectl delete pod registry-relay -n vibecarbon --ignore-not-found',
+      'kubectl delete pod registry-relay -n carbon8 --ignore-not-found',
       undefined,
     ]);
     expect(calls[1][0]).toBe('P');
@@ -108,7 +108,7 @@ describe('withRegistryRelay', () => {
     expect(calls[1][2]).toContain('name: registry-relay');
     expect(calls[2]).toEqual([
       'P',
-      'kubectl wait --for=condition=Ready pod/registry-relay -n vibecarbon --timeout=60s',
+      'kubectl wait --for=condition=Ready pod/registry-relay -n carbon8 --timeout=60s',
       undefined,
     ]);
     expect(order).toEqual(['fn after 3 calls']);

@@ -1,7 +1,7 @@
 /**
  * Collect VITE_* build args for compose production deploys. Vite inlines
  * `import.meta.env.VITE_*` at build time, and the prod compose file pulls a
- * pre-built image (`build: !reset null`), so the image vibecarbon builds itself
+ * pre-built image (`build: !reset null`), so the image carbon8 builds itself
  * (orchestrator.js / compose/ha.js) must pass them as `--build-arg`, or the
  * bundle ships empty client config and the SPA fails at load.
  *
@@ -28,7 +28,7 @@ export function collectComposeBuildArgs(cwd, opts = {}) {
   // .env.local seeds the args, but `.env` overrides it for any key it holds
   // non-empty: `.env` is the SAME baseline bundle.js ships as the server's
   // runtime env, and client-baked values must agree with the server's.
-  // (vibecarbon.com 2026-08-22: an .env.local migrated from another project
+  // (carbon8.dev 2026-08-22: an .env.local migrated from another project
   // baked a foreign client key while the server ran this project's .env.)
   // .env.local still fills keys .env lacks, preserving the 2026-05-19 fix.
   const localPath = join(cwd, '.env.local');

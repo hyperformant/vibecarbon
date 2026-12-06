@@ -12,7 +12,7 @@ import {
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
- * The ledger is the handoff between `vibecarbon destroy` (which can PROVE which
+ * The ledger is the handoff between `carbon8 destroy` (which can PROVE which
  * provider volumes a cluster owned, by reading its PersistentVolumes) and the
  * standing sweep (which otherwise has only the blunt "unattached pvc-* and only
  * when the project is completely quiet" heuristic, and so defers forever during
@@ -148,11 +148,11 @@ describe('pruneVolumeLedger', () => {
 
 describe('defaultLedgerPath', () => {
   it('lives beside the rest of the global config so it survives the project dir', () => {
-    // destroy deletes .vibecarbon/<env> state in the project; a ledger there
+    // destroy deletes .carbon8/<env> state in the project; a ledger there
     // would be erased by the very command that writes it.
-    vi.stubEnv('VIBECARBON_HOME', '/home/someone/.vibecarbon');
+    vi.stubEnv('CARBON8_HOME', '/home/someone/.carbon8');
     try {
-      expect(defaultLedgerPath()).toBe('/home/someone/.vibecarbon/leaked-volumes.json');
+      expect(defaultLedgerPath()).toBe('/home/someone/.carbon8/leaked-volumes.json');
     } finally {
       vi.unstubAllEnvs();
     }

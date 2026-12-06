@@ -97,7 +97,7 @@ const { sshKeyPathFor } = await import('../../../src/lib/ssh.js');
 
 const spinner = { start: () => {}, stop: () => {}, message: () => {} };
 const OURS = (environment: string) => ({
-  'managed-by': 'vibecarbon',
+  'managed-by': 'carbon8',
   project: 'proj',
   environment,
 });
@@ -248,7 +248,7 @@ describe('compose-ha destroy: the compose teardown over both stacks', () => {
       {
         id: 901,
         name: 'proj-e2-standby-new',
-        labels: { 'managed-by': 'vibecarbon', project: 'proj-e2', environment: 'standby-new' },
+        labels: { 'managed-by': 'carbon8', project: 'proj-e2', environment: 'standby-new' },
       },
       // Made by hand, with no labels.
       { id: 902, name: 'proj-e2-primary-new', labels: {} },

@@ -1,11 +1,11 @@
 # 2026-11-25: Status lets your address through before its remote reads (#590)
 
-`vibecarbon status`, run in a terminal outside CI, lets the operator's address
+`carbon8 status`, run in a terminal outside CI, lets the operator's address
 through every deployed environment's firewall before its first remote read.
 Each environment records the list its firewall was last pushed
 (`operatorCidrsPushed`), and status and every command that needs SSH push the
 saved list to one whose record lacks the operator's own CIDR.
-`vibecarbon access` pushes each environment with its own provider's token,
+`carbon8 access` pushes each environment with its own provider's token,
 where it used Hetzner's for all of them, and carries on past a failing
 environment.
 
@@ -23,7 +23,7 @@ differs from the saved list turns a routine command into a sync of the local
 list to every firewall: a stale checkout would re-open a CIDR someone removed
 with `access remove`, or drop a teammate's newer one. Refreshing `lastUsedAt`
 on every run, not at most once a day, rewrites the committed
-`.vibecarbon.json` on every status. A status from cron, a CI job or a pipe
+`.carbon8.json` on every status. A status from cron, a CI job or a pipe
 must stay a pure read.
 
 **Guard:** `tests/unit/status/operator-ip-access.test.ts`,

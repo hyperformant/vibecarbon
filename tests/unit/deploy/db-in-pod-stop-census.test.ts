@@ -524,7 +524,7 @@ describe('the reseed repair is gone', () => {
     ).toEqual(['src/planted.js:1']);
     expect(
       scaleToZeroArgv(
-        planted("run(['ssh', h, 'kubectl scale statefulset db --replicas=0 -n vibecarbon']);"),
+        planted("run(['ssh', h, 'kubectl scale statefulset db --replicas=0 -n carbon8']);"),
       ),
     ).toEqual(['src/planted.js:1']);
     expect(
@@ -551,7 +551,7 @@ describe('the reseed repair is gone', () => {
     expect(
       scaleToZeroArgv(
         // biome-ignore lint/suspicious/noTemplateCurlyInString: planted source text, not a template
-        planted("run(['ssh', h, `kubectl scale sts db --replicas ${n} -n vibecarbon`]);"),
+        planted("run(['ssh', h, `kubectl scale sts db --replicas ${n} -n carbon8`]);"),
       ),
     ).toEqual(['src/planted.js:1']);
     // A literal non-zero count stays legal, split or joined.

@@ -245,12 +245,12 @@ jobs:
   # baseUrl option.
   #
   # It runs them the way a customer's project does: in a project
-  # `vibecarbon create` makes from this commit, in $RUNNER_TEMP outside this
+  # `carbon8 create` makes from this commit, in $RUNNER_TEMP outside this
   # checkout, after that project's own `npm ci`, through the git hooks create
   # wrote. Run inside carbon/, a template test that climbed above its project
   # root found this repo there and passed, while in every generated project
   # it failed: carbon/tests/structural/traefik-accesslog.test.ts did for five
-  # weeks, and it refused the project's pre-push hook (so `vibecarbon
+  # weeks, and it refused the project's pre-push hook (so `carbon8
   # configure cicd`'s own push) and its build workflow's test job, so no app
   # image was built (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). The same rule is checked
   # from the source in the unit tier
@@ -266,7 +266,7 @@ jobs:
   #
   # The root repo uses pnpm; the template uses npm (decision 2026-07-30 —
   # npm ships with Node, so a generated project needs nothing installed
-  # beyond what running the `vibecarbon` CLI already required). Do not "unify" these.
+  # beyond what running the `carbon8` CLI already required). Do not "unify" these.
   template:
     # The name is a required status check in the "main: PR + green checks"
     # ruleset. Renaming it blocks every merge until the ruleset is updated.
@@ -344,7 +344,7 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run typecheck
 
-      # The hooks create wrote, run as git runs them. vibecarbon's own
+      # The hooks create wrote, run as git runs them. carbon8's own
       # commits and pushes go through these (configure cicd), so a red hook
       # here is a CLI command that stops in every new project. The pre-push
       # hook is lint + unit + component + integration (test:prepush).
@@ -424,16 +424,16 @@ jobs:
         timeout-minutes: 10
 
       - name: Build the app image FROM it
-        run: docker build --build-arg RUNTIME_IMAGE="$NODE_RUNTIME_TAG_REF" -t vibecarbon-app:ci carbon
+        run: docker build --build-arg RUNTIME_IMAGE="$NODE_RUNTIME_TAG_REF" -t carbon8-app:ci carbon
         timeout-minutes: 15
 
       - name: Run node inside the app image
-        run: docker run --rm vibecarbon-app:ci node -e 1
+        run: docker run --rm carbon8-app:ci node -e 1
 
       # The image carries its own pino (carbon/Dockerfile, deps stage), so a
       # test against the project's node_modules does not cover it.
       - name: The app's logger lets the process exit when stdout is closed
-        run: docker run --rm -i vibecarbon-app:ci node - < .github/scripts/app-image-logger-exit.cjs
+        run: docker run --rm -i carbon8-app:ci node - < .github/scripts/app-image-logger-exit.cjs
 
   # The template's RLS proof. The data layer runs user requests as role
   # app_user and lets row-level security decide what they see, so the

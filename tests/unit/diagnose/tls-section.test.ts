@@ -1,5 +1,5 @@
 /**
- * `vibecarbon diagnose <env> tls`: the cert-manager evidence an operator
+ * `carbon8 diagnose <env> tls`: the cert-manager evidence an operator
  * needs when a certificate is pending. When an Order fails, Let's Encrypt's
  * reason is on its Challenge and in the controller log, never on the Order
  * (src/lib/deploy/k8s/acme-challenges.js). Hetzner k8s-ha, CI run

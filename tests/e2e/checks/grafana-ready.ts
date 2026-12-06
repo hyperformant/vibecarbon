@@ -5,7 +5,7 @@
  * Grafana comes up after the deploy returns, and a FIRST boot (an empty data
  * volume) runs its database migrations before /api/health answers. Until the
  * pod is Ready its Service has no endpoints, Traefik drops the Grafana route
- * ("no servers found for vibecarbon-observability/grafana"), and
+ * ("no servers found for carbon8-observability/grafana"), and
  * `/admin/grafana` falls through to the app's page. Probing from outside
  * during that window says nothing about the route.
  *
@@ -23,7 +23,7 @@ import { loadAll } from 'js-yaml';
 import type { VerificationResult } from '../scenarios/types.js';
 import { sshExecOnce } from '../utils/ssh.js';
 
-export const GRAFANA_NAMESPACE = 'vibecarbon-observability';
+export const GRAFANA_NAMESPACE = 'carbon8-observability';
 
 const MANIFEST = fileURLToPath(
   new URL('../../../services/observability/k8s/grafana-deployment.yaml', import.meta.url),

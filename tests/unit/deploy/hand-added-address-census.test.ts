@@ -108,6 +108,6 @@ describe('the Hetzner Floating IP is an address systemd-networkd owns', () => {
     // The one unit a Hetzner master installs itself is the private-NIC guard.
     expect(
       Array.from(master.matchAll(/\/etc\/systemd\/system\/([\w.-]+\.service)/g), (m) => m[1]),
-    ).toEqual(['vibecarbon-private-net.service']);
+    ).toEqual(['carbon8-private-net.service']);
   });
 });

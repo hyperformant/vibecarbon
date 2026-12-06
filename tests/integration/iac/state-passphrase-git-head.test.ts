@@ -1,6 +1,6 @@
 /**
  * "Was this project's passphrase made in this clone?" across processes, on
- * real git: lib/git-head.js reads `.vibecarbon.json` as HEAD holds it, and
+ * real git: lib/git-head.js reads `.carbon8.json` as HEAD holds it, and
  * statePassphraseProvenance compares that copy's fingerprint with the one the
  * working copy records. destroy keeps a refused stack's record while the
  * fingerprint is only in this clone (a teammate's passphrase may read it).
@@ -23,7 +23,7 @@ import {
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const PASSPHRASE = 'Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5';
-const KEY = 'VIBECARBON_STATE_PASSPHRASE';
+const KEY = 'CARBON8_STATE_PASSPHRASE';
 
 let root: string;
 
@@ -31,13 +31,13 @@ let root: string;
 function git(cwd: string, ...args: string[]) {
   return execFileSync(
     'git',
-    ['-c', 'user.name=vibecarbon-test', '-c', 'user.email=test@example.invalid', ...args],
+    ['-c', 'user.name=carbon8-test', '-c', 'user.email=test@example.invalid', ...args],
     { cwd, env: gitSafeEnv(), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' },
   );
 }
 
 function writeManifest(dir: string, manifest: object) {
-  writeFileSync(join(dir, '.vibecarbon.json'), `${JSON.stringify(manifest)}\n`);
+  writeFileSync(join(dir, '.carbon8.json'), `${JSON.stringify(manifest)}\n`);
 }
 
 function repo(name: string) {
@@ -85,7 +85,7 @@ describe('readProjectConfigAtHead', () => {
   it("committed: HEAD's copy, not the working copy's", () => {
     const dir = repo('committed');
     writeManifest(dir, { stateEncryption: { fingerprint: 'scrypt:aaaaaaaaaaaaaaaa' } });
-    git(dir, 'add', '.vibecarbon.json');
+    git(dir, 'add', '.carbon8.json');
     git(dir, 'commit', '-q', '-m', 'project');
     writeManifest(dir, { stateEncryption: { fingerprint: 'scrypt:bbbbbbbbbbbbbbbb' } });
     const read = readProjectConfigAtHead(dir);
@@ -122,9 +122,9 @@ describe('readProjectConfigAtHead', () => {
   it("git fails some other way (HEAD's blob is missing): unknown, with git's line", () => {
     const dir = repo('broken');
     writeManifest(dir, { stateEncryption: { fingerprint: 'scrypt:4444444444444444' } });
-    git(dir, 'add', '.vibecarbon.json');
+    git(dir, 'add', '.carbon8.json');
     git(dir, 'commit', '-q', '-m', 'project');
-    const blob = git(dir, 'rev-parse', 'HEAD:.vibecarbon.json').trim();
+    const blob = git(dir, 'rev-parse', 'HEAD:.carbon8.json').trim();
     unlinkSync(join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
     const read = readProjectConfigAtHead(dir) as { state: string; detail: string };
     expect(read.state).toBe('unknown');
@@ -136,7 +136,7 @@ describe('statePassphraseProvenance on real git', () => {
   it('a fingerprint this clone recorded is made here until it is committed', async () => {
     const dir = repo('project');
     writeManifest(dir, { projectName: 'p' });
-    git(dir, 'add', '.vibecarbon.json');
+    git(dir, 'add', '.carbon8.json');
     git(dir, 'commit', '-q', '-m', 'before the passphrase');
     // An earlier run (upgrade, deploy) recorded the value's fingerprint.
     process.env[KEY] = PASSPHRASE;
@@ -161,16 +161,16 @@ describe('statePassphraseProvenance on real git', () => {
     writeManifest(dir, {
       stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) },
     });
-    git(dir, 'add', '.vibecarbon.json');
+    git(dir, 'add', '.carbon8.json');
     git(dir, 'commit', '-q', '-m', 'project');
     process.env[KEY] = PASSPHRASE;
     await ensureStatePassphrase(dir);
     expect(statePassphraseProvenance(dir)).toMatchObject({ madeHere: false, head: 'committed' });
   });
 
-  it('a gitignored .vibecarbon.json is in no commit: made here, and untracked', async () => {
+  it('a gitignored .carbon8.json is in no commit: made here, and untracked', async () => {
     const dir = repo('ignored');
-    writeFileSync(join(dir, '.gitignore'), '.vibecarbon.json\n');
+    writeFileSync(join(dir, '.gitignore'), '.carbon8.json\n');
     git(dir, 'add', '.gitignore');
     git(dir, 'commit', '-q', '-m', 'ignore the project file');
     writeManifest(dir, {

@@ -78,9 +78,9 @@ describe('census (a): no deploy-side db restart', () => {
     expect(restartsIn('x.js', 'const c = `cd \x24{d} && docker compose restart db`;')).toHaveLength(
       1,
     );
-    expect(
-      restartsIn('x.js', 'run(`kubectl delete pod \x24{DB_POD} -n vibecarbon`);'),
-    ).toHaveLength(1);
+    expect(restartsIn('x.js', 'run(`kubectl delete pod \x24{DB_POD} -n carbon8`);')).toHaveLength(
+      1,
+    );
     expect(restartsIn('x.js', "run('kubectl rollout restart statefulset/db');")).toHaveLength(1);
     expect(restartsIn('x.js', '// docker compose restart db\nconst a = 1;')).toEqual([]);
   });

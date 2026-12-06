@@ -68,7 +68,7 @@ function toArgv(cmd) {
  *
  * - NODE_OPTIONS / VITEST*: test-runner context (pre-existing).
  * - GIT_* repo-context vars: git exports these while running hooks. A
- *   `vibecarbon create` invoked from any git hook (our pre-push runs the
+ *   `carbon8 create` invoked from any git hook (our pre-push runs the
  *   integration suite; users have husky/lefthook) leaked GIT_DIR into the
  *   generated project's `git init`, so the new repo landed at $GIT_DIR —
  *   the HOST repo — instead of <project>/.git (2026-07-08 release push:
@@ -373,7 +373,7 @@ export function runCommandAsync(cmd, options = {}) {
  * @param {object} [options]
  */
 export function runShellScript(bashScript, options = {}) {
-  return withTempDirSync('vibecarbon-script-', (dir) => {
+  return withTempDirSync('carbon8-script-', (dir) => {
     const file = join(dir, 'script.sh');
     writeFileSync(file, bashScript, { mode: 0o700 });
     return runCommand(['bash', file], options);

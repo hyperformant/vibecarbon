@@ -1,7 +1,7 @@
 /**
- * Vibecarbon Update Command
+ * Carbon8 Update Command
  *
- * `vibecarbon update <env>` installs the security updates waiting on each
+ * `carbon8 update <env>` installs the security updates waiting on each
  * server of an environment (and Docker updates on compose servers), then
  * restarts the servers that need it, one at a time. It shows the plan and
  * the downtime to expect first, and asks before it changes anything.
@@ -56,7 +56,7 @@ const SPEC = {
   description: [
     'Installs the security updates waiting on each server of an environment, and Docker updates on compose servers, then restarts the servers that need it, one at a time.',
     'Before it changes anything it shows the plan and the downtime to expect. Nothing restarts on its own: servers install security updates daily and wait for you to run this.',
-    "Looking for vibecarbon upgrade? That one updates your project's infrastructure files from the template.",
+    "Looking for carbon8 upgrade? That one updates your project's infrastructure files from the template.",
   ].join('\n'),
   positional: [{ name: 'env', optional: true, description: 'Environment to update' }],
   flags: [
@@ -71,11 +71,11 @@ const SPEC = {
     { name: 'env', value: '<name>', description: 'Environment seed (alternative to positional)' },
   ],
   examples: [
-    { command: 'vibecarbon update', description: 'prompts for the environment' },
-    { command: 'vibecarbon update prod', description: 'show the plan for prod, then ask' },
-    { command: 'vibecarbon update prod -y', description: 'apply the plan without asking' },
+    { command: 'carbon8 update', description: 'prompts for the environment' },
+    { command: 'carbon8 update prod', description: 'show the plan for prod, then ask' },
+    { command: 'carbon8 update prod -y', description: 'apply the plan without asking' },
     {
-      command: 'vibecarbon update prod -json',
+      command: 'carbon8 update prod -json',
       description: 'print the plan as JSON, change nothing',
     },
   ],

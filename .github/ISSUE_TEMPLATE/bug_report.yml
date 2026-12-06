@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with the vibecarbon CLI or a deployed stack
+description: Report a problem with the carbon8 CLI or a deployed stack
 labels: ["bug"]
 body:
   - type: markdown
@@ -22,8 +22,8 @@ body:
       label: Steps to reproduce
       description: The exact commands you ran, in order.
       placeholder: |
-        1. vibecarbon create my-app
-        2. vibecarbon deploy -e prod
+        1. carbon8 create my-app
+        2. carbon8 deploy -e prod
         3. ...
     validations:
       required: true
@@ -52,8 +52,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: vibecarbon version
-      description: Output of `vibecarbon -v`.
+      label: carbon8 version
+      description: Output of `carbon8 -v`.
       placeholder: "0.39.15"
     validations:
       required: true
@@ -70,6 +70,6 @@ body:
       label: Logs / diagnostics
       description: >
         Relevant output. For deploy/scale/restore/failover issues, attach a
-        `vibecarbon diagnose <env>` bundle (k8s modes) or the `~/.vibecarbon/logs`
+        `carbon8 diagnose <env>` bundle (k8s modes) or the `~/.carbon8/logs`
         file for the run. Redact secrets first.
       render: shell

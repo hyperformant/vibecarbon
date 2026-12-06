@@ -8,10 +8,10 @@
 # Also covers the manual `backup-manual-<ts>` Job created by
 # `kubectl create job --from=cronjob/backup` (src/backup.js triggerBackupJob):
 # that command copies cronJob.spec.jobTemplate.spec verbatim, including the
-# pod template's `app: vibecarbon-backup` label, so the ad-hoc Job's pod
+# pod template's `app: carbon8-backup` label, so the ad-hoc Job's pod
 # matches this policy's podSelector too — no separate policy needed.
 #
-# LIVE RCA (e3 kept rig, 2026-07-07): `vibecarbon backup <env> -y -action
+# LIVE RCA (e3 kept rig, 2026-07-07): `carbon8 backup <env> -y -action
 # create` crash-looped with `dial tcp 10.43.0.1:443: connect: connection
 # refused` from inside the Job pod. The 10.43.0.1/32:443 rule below looks
 # right but is NOT sufficient by itself: kube-proxy DNATs the
@@ -25,11 +25,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: backup-policy
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-backup
+      app: carbon8-backup
   policyTypes:
     - Egress
   egress:

@@ -52,7 +52,7 @@ describe('digitalocean-guided-setup guides', () => {
       displayApiTokenGuide('my-project');
       const text = strip(clackMock.note.mock.calls[0][0]);
       // Project creation still leads, but since ensureProjectAssignment
-      // landed, deploy find-or-creates the project by the vibecarbon project
+      // landed, deploy find-or-creates the project by the carbon8 project
       // name and assigns droplets itself — the copy must promise exactly
       // that (name it to match, or let deploy create it), NOT the old
       // "set it as default" workaround.
@@ -78,7 +78,7 @@ describe('digitalocean-guided-setup guides', () => {
     it('falls back to a placeholder name when projectName is missing', () => {
       displayApiTokenGuide(undefined);
       const text = strip(clackMock.note.mock.calls[0][0]);
-      expect(text).toContain('"vibecarbon-deploy"');
+      expect(text).toContain('"carbon8-deploy"');
     });
   });
 

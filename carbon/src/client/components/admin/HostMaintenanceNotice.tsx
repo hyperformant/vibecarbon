@@ -30,7 +30,7 @@ export function HostMaintenanceNotice() {
   const silent = data.servers.filter((s) => !s.reporting);
   if (due.length === 0 && silent.length === 0) return null;
 
-  const command = `vibecarbon update ${data.envName ?? '<your environment>'}`;
+  const command = `carbon8 update ${data.envName ?? '<your environment>'}`;
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-0">

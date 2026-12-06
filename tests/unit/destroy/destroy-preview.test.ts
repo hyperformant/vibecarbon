@@ -1,6 +1,6 @@
 /**
  * The destroy preview must not claim resources exist when the only evidence is
- * a name in .vibecarbon.json.
+ * a name in .carbon8.json.
  *
  * RCA (excitingai, 2026-10-16): the deploy saved its skeleton env entry (bucket
  * names, deploy mode) BEFORE creating anything, on purpose, so destroy can
@@ -328,14 +328,14 @@ describe('readS3SetupCompleted', () => {
   it('reads the deploy-state record of the S3 step', () => {
     dir = createTempDir('vc-preview-');
     expect(readS3SetupCompleted(dir, 'prod')).toBe(false);
-    mkdirSync(join(dir, '.vibecarbon'));
+    mkdirSync(join(dir, '.carbon8'));
     writeFileSync(
-      join(dir, '.vibecarbon', 'deploy-state-prod.json'),
+      join(dir, '.carbon8', 'deploy-state-prod.json'),
       JSON.stringify({ version: 2, steps: { 's3-setup': { status: 'started' } } }),
     );
     expect(readS3SetupCompleted(dir, 'prod')).toBe(false);
     writeFileSync(
-      join(dir, '.vibecarbon', 'deploy-state-prod.json'),
+      join(dir, '.carbon8', 'deploy-state-prod.json'),
       JSON.stringify({ version: 2, steps: { 's3-setup': { status: 'completed' } } }),
     );
     expect(readS3SetupCompleted(dir, 'prod')).toBe(true);

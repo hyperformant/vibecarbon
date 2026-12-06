@@ -6,7 +6,7 @@
  * of this environment still standing: a failed delete is a LEAK, a listing not
  * read whole is UNVERIFIED (`listServersDetailed`, never the soft-failing
  * `listServers`). Ownership is the labels alone (isEnvironmentOwnedServer),
- * never the name. Every server vibecarbon creates carries them (stackIdentity,
+ * never the name. Every server carbon8 creates carries them (stackIdentity,
  * tests/unit/iac/server-create-timeouts-census.test.ts; buildReplacementServerArgs).
  * The k8s tiers have their own sweep (destroy.js sweepOrphanedServers).
  * Why: docs/decisions/2026-12-02-destroy-s-compose-sweep-takes-a-server-by-its-labels-never.md
@@ -35,7 +35,7 @@ function environmentLabelValues({ environment, deployMode }) {
 
 /**
  * Does this server belong to the environment being destroyed? Only by its
- * labels: `managed-by=vibecarbon`, this project, and one of this
+ * labels: `managed-by=carbon8`, this project, and one of this
  * environment's label values. A server without them is never this
  * environment's, whatever its name (see the header).
  *
@@ -51,7 +51,7 @@ function environmentLabelValues({ environment, deployMode }) {
 function isEnvironmentOwnedServer(labels, { projectName, environment, deployMode, labelValue }) {
   if (!projectName || !environment) return false;
   return (
-    labels['managed-by'] === 'vibecarbon' &&
+    labels['managed-by'] === 'carbon8' &&
     labels.project === labelValue('project', projectName) &&
     environmentLabelValues({ environment, deployMode })
       .map((value) => labelValue('environment', value))
@@ -95,8 +95,8 @@ export async function sweepEnvironmentServers({
   // destroy.js), so the re-run this offers can run, and it runs this sweep.
   const consoleHint =
     `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in ` +
-    `.vibecarbon/state.json, and the re-run looks for this environment's servers again. Or delete it ` +
-    `in the ${providerName} console: a server left by a killed \`vibecarbon scale\` is ` +
+    `.carbon8/state.json, and the re-run looks for this environment's servers again. Or delete it ` +
+    `in the ${providerName} console: a server left by a killed \`carbon8 scale\` is ` +
     'outside Pulumi state, and its name blocks the next deploy with "name is already used".';
 
   let listing;

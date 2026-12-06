@@ -34,7 +34,7 @@ vi.mock('../../../src/lib/deploy-logger.js', () => ({
 
 describe('deployRerunCommand', () => {
   it('a bare deploy is the environment alone', () => {
-    expect(deployRerunCommand('prod', {})).toBe('vibecarbon deploy prod');
+    expect(deployRerunCommand('prod', {})).toBe('carbon8 deploy prod');
   });
 
   it('the flags the operator gave, in the order help lists them', () => {
@@ -51,18 +51,18 @@ describe('deployRerunCommand', () => {
         provider: 'vultr',
       }),
     ).toBe(
-      'vibecarbon deploy prod -provider vultr -region ewr -standby-region ord -mode k8s-ha -server-type vc2-4c-8gb -restore latest -lineage 7412345678901234567 -allow-degraded -y',
+      'carbon8 deploy prod -provider vultr -region ewr -standby-region ord -mode k8s-ha -server-type vc2-4c-8gb -restore latest -lineage 7412345678901234567 -allow-degraded -y',
     );
   });
 
   it('a point-in-time restore keeps its timestamp', () => {
     expect(
       deployRerunCommand('prod', { mode: 'k8s', restore: '2026-11-30T21:00:00Z', y: true }),
-    ).toBe('vibecarbon deploy prod -mode k8s -restore 2026-11-30T21:00:00Z -y');
+    ).toBe('carbon8 deploy prod -mode k8s -restore 2026-11-30T21:00:00Z -y');
   });
 
   it('-full is left out: the rerun picks up where the stopped deploy left off', () => {
-    expect(deployRerunCommand('prod', { full: true, y: true })).toBe('vibecarbon deploy prod -y');
+    expect(deployRerunCommand('prod', { full: true, y: true })).toBe('carbon8 deploy prod -y');
   });
 
   it('every flag it can write is one deploy takes', () => {
@@ -107,14 +107,14 @@ describe('the deploy names itself to every up', () => {
   it('a deploy names itself as the operator gave it', async () => {
     expect((await argsFor(['prod', '-y'])).resizeStall).toEqual({
       command: 'deploy',
-      rerunCommand: 'vibecarbon deploy prod -y',
+      rerunCommand: 'carbon8 deploy prod -y',
     });
   });
 
   it('a restore says restore, and its rerun keeps -restore', async () => {
     expect((await argsFor(['prod', '-restore', 'latest', '-y'])).resizeStall).toEqual({
       command: 'restore',
-      rerunCommand: 'vibecarbon deploy prod -restore latest -y',
+      rerunCommand: 'carbon8 deploy prod -restore latest -y',
     });
   });
 });

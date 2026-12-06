@@ -2,7 +2,7 @@
 set -e
 
 # ============================================================================
-# Vibecarbon Compose Backup Script — single source of truth for compose backups
+# Carbon8 Compose Backup Script: single source of truth for compose backups
 #
 # Runs via cron on the VPS (and on-demand from the CLI). Triggers a wal-g base
 # backup from inside the db container (which already has WALG_S3_PREFIX_BASE +
@@ -44,10 +44,10 @@ set -e
 # CLI placed this marker when it next reached it. Its database is a timeline
 # the promoted node has left, and a base backup plus `delete before` from here
 # would land in, and prune, the promoted node's backups. Refuse loudly (exit 1,
-# never a skip) before anything touches the db container. `vibecarbon deploy`
+# never a skip) before anything touches the db container. `carbon8 deploy`
 # rebuilds this node as the standby and removes the marker once it streams.
-if [ -f .vibecarbon-retired ]; then
-  echo "retired node: backups refused (run vibecarbon deploy to rebuild it as the standby)" >&2
+if [ -f .carbon8-retired ]; then
+  echo "retired node: backups refused (run carbon8 deploy to rebuild it as the standby)" >&2
   exit 1
 fi
 
@@ -58,7 +58,7 @@ fi
 # run holding the lock is a fast standby-role skip or the very push it wants,
 # never a reason to call its own push done. VC_BACKUP_LOCKFILE exists for the
 # script tests only.
-LOCKFILE="${VC_BACKUP_LOCKFILE:-/tmp/vibecarbon-backup.lock}"
+LOCKFILE="${VC_BACKUP_LOCKFILE:-/tmp/carbon8-backup.lock}"
 LOCK_WAIT="${LOCK_WAIT:-0}"
 [[ "$LOCK_WAIT" =~ ^[0-9]+$ ]] || LOCK_WAIT=0
 # /tmp is writable by others: a symlink planted at the lock path would make this
@@ -86,7 +86,7 @@ RETAIN="${RETAIN:-7}"
   exit 1
 }
 
-echo "=== Vibecarbon Compose Backup (wal-g) ==="
+echo "=== Carbon8 Compose Backup (wal-g) ==="
 echo "Started at $(date)"
 echo "Retain: ${RETAIN} days of base backups"
 
@@ -136,7 +136,7 @@ sh vc-compose exec -T db bash -c '
       exit 0
       ;;
     *)
-      echo "backup refused: no wal-g role in ${VC_WALG_ROLE_FILE:-/var/lib/vibecarbon/role/walg-role} (vibecarbon deploy writes it)." >&2
+      echo "backup refused: no wal-g role in ${VC_WALG_ROLE_FILE:-/var/lib/carbon8/role/walg-role} (carbon8 deploy writes it)." >&2
       exit 1
       ;;
   esac
@@ -146,17 +146,17 @@ sh vc-compose exec -T db bash -c '
     exit 0
   fi
   # BACKUP-PREFIX FENCE (src/lib/deploy/backup-fence.js): a failover wrote
-  # vibecarbon-fence.json into this prefix, naming the promoted primary database
+  # carbon8-fence.json into this prefix, naming the promoted primary database
   # and the timeline it promoted onto. An old primary that rebooted unreached is
   # the same database on an OLDER timeline: its base backup would become LATEST
   # and its retention would prune the promoted node backups. Refuse loudly.
   # No fence object (an env that never failed over) is allowed; one that cannot
   # be read refuses, since nothing then proves this node is the primary.
-  fence="$(wal-g st cat vibecarbon-fence.json 2>&1)" || {
+  fence="$(wal-g st cat carbon8-fence.json 2>&1)" || {
     case "$fence" in
       *"not found in storage"*) fence="" ;;
       *)
-        echo "backup refused: could not read the backup-prefix fence (vibecarbon-fence.json): $fence" >&2
+        echo "backup refused: could not read the backup-prefix fence (carbon8-fence.json): $fence" >&2
         exit 1
         ;;
     esac
@@ -171,7 +171,7 @@ sh vc-compose exec -T db bash -c '
       exit 1
     fi
     if [ "$local_sysid" = "$fence_sysid" ] && [ "$((16#$local_tl))" -lt "$fence_tl" ]; then
-      echo "backup prefix fenced to another primary (timeline $fence_tl): this node is on timeline $((16#$local_tl)), a primary a failover retired; backups refused (run vibecarbon status, then vibecarbon deploy to rebuild it as the standby)" >&2
+      echo "backup prefix fenced to another primary (timeline $fence_tl): this node is on timeline $((16#$local_tl)), a primary a failover retired; backups refused (run carbon8 status, then carbon8 deploy to rebuild it as the standby)" >&2
       exit 1
     fi
   fi
@@ -206,7 +206,7 @@ sh vc-compose exec -T db bash -c '
   # back after, and a fence that changed or vanished fails retention loudly.
   RETAIN_DAYS='"${RETAIN}"'
   retain_rc=0
-  retain_out="$( { cutoff="$(date -u -d "@$(( $(date +%s) - RETAIN_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)" && [ -n "$cutoff" ] && wal-g delete garbage BACKUPS --confirm && list="$(wal-g backup-list --detail --json)" && target="$(printf "%s" "$list" | tr "}" "\n" | sed -n "s/.*\"backup_name\":\"\([^\"]*\)\".*\"finish_time\":\"\([^\"]*\)\".*/\2 \1/p" | awk -v c="$cutoff" "substr(\$1,1,19) <= substr(c,1,19)" | sort | tail -n 1 | cut -d " " -f 2)" && { if [ -n "$target" ]; then wal-g delete before FIND_FULL "$target" --confirm; else echo "no base backup is older than ${RETAIN_DAYS} days, nothing to delete"; fi; } && { [ -z "$fence" ] || [ "$(wal-g st cat vibecarbon-fence.json 2>&1)" = "$fence" ] || { echo "the backup-prefix fence (vibecarbon-fence.json) changed or vanished during retention"; false; }; }; } 2>&1)" || retain_rc=$?
+  retain_out="$( { cutoff="$(date -u -d "@$(( $(date +%s) - RETAIN_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)" && [ -n "$cutoff" ] && wal-g delete garbage BACKUPS --confirm && list="$(wal-g backup-list --detail --json)" && target="$(printf "%s" "$list" | tr "}" "\n" | sed -n "s/.*\"backup_name\":\"\([^\"]*\)\".*\"finish_time\":\"\([^\"]*\)\".*/\2 \1/p" | awk -v c="$cutoff" "substr(\$1,1,19) <= substr(c,1,19)" | sort | tail -n 1 | cut -d " " -f 2)" && { if [ -n "$target" ]; then wal-g delete before FIND_FULL "$target" --confirm; else echo "no base backup is older than ${RETAIN_DAYS} days, nothing to delete"; fi; } && { [ -z "$fence" ] || [ "$(wal-g st cat carbon8-fence.json 2>&1)" = "$fence" ] || { echo "the backup-prefix fence (carbon8-fence.json) changed or vanished during retention"; false; }; }; } 2>&1)" || retain_rc=$?
   printf "%s\n" "$retain_out" >&2
   # The push. wal-g logs to stderr only, and names the base twice: "Started
   # backup with name base_..." when it begins and "Wrote backup with name
@@ -235,7 +235,7 @@ sh vc-compose exec -T db bash -c '
   # user directory, so a root write there could follow a planted symlink. A
   # symlinked record is refused. A failure here only warns: the base is in
   # the bucket.
-  gap="$PGDATA/vibecarbon-wal-gap"
+  gap="$PGDATA/carbon8-wal-gap"
   if [ -e "$gap" ] || [ -e "$gap.clearing" ] || [ -L "$gap" ] || [ -L "$gap.clearing" ]; then
     gosu postgres sh -c "
       g=\"\$1\"; s=\"\$2\"

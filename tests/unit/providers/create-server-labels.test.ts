@@ -135,7 +135,7 @@ const scaleArgs = (Provider: Entry['Provider']) =>
     environment: 'e2',
   });
 
-const OWNED = { 'managed-by': 'vibecarbon', project: 'proj', environment: 'e2' };
+const OWNED = { 'managed-by': 'carbon8', project: 'proj', environment: 'e2' };
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -160,12 +160,12 @@ describe.each(PROVIDERS)('$id createServer with its name taken', ({ make, Provid
   it.each([
     [
       "another project's (project proj-e2, env primary-new)",
-      { 'managed-by': 'vibecarbon', project: 'proj-e2', environment: 'primary-new' },
+      { 'managed-by': 'carbon8', project: 'proj-e2', environment: 'primary-new' },
       'project=proj, environment=e2',
     ],
     ["another environment's", { ...OWNED, environment: 'e3' }, 'environment=e2'],
-    ['one made by hand with no labels', {}, 'managed-by=vibecarbon, project=proj, environment=e2'],
-    ['one without managed-by', { project: 'proj', environment: 'e2' }, 'managed-by=vibecarbon'],
+    ['one made by hand with no labels', {}, 'managed-by=carbon8, project=proj, environment=e2'],
+    ['one without managed-by', { project: 'proj', environment: 'e2' }, 'managed-by=carbon8'],
   ])('refuses %s by name, and never uses or deletes it', async (_, labels, lacks) => {
     const provider = make();
     const foreign = { id: 'foreign', ...row('proj-e2-primary-new', labels) };

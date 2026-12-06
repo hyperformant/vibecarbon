@@ -57,7 +57,7 @@ const WATCHDOG_EVERY_PROBES = 12;
  * message — that insecure attempt can never produce trusted:true.
  *
  * A trusted handshake also names the certificate it verified: its expiry
- * (`validTo`, ISO 8601) and `serialNumber` (hex), for `vibecarbon status`.
+ * (`validTo`, ISO 8601) and `serialNumber` (hex), for `carbon8 status`.
  * Never the key or the certificate body.
  *
  * @param {string} domain

@@ -1,5 +1,5 @@
 /**
- * pmScrubbedEnv: the one env builder for test-spawned `vibecarbon create`.
+ * pmScrubbedEnv: the one env builder for test-spawned `carbon8 create`.
  *
  * `create` picks its package manager from `npm_config_user_agent`, which every
  * package manager sets for the scripts it runs (`pnpm test:integration`,

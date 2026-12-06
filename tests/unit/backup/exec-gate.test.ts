@@ -62,7 +62,7 @@ describe('triggerBackupJob exec+pg condition gate', () => {
     expect(calls.at(-1)).toEqual([
       'logs',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-l',
       `job-name=${backup.job}`,
       '--tail=-1',

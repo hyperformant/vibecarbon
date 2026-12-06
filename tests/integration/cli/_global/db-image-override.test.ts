@@ -1,5 +1,5 @@
 /**
- * VIBECARBON_DB_IMAGE at the CLI boundary (cli.js checkDbImageOverride).
+ * CARBON8_DB_IMAGE at the CLI boundary (cli.js checkDbImageOverride).
  *
  * Help and version always print, even with a malformed override: the check
  * runs after top-level `-h`/`-v` and is skipped for a command's own `-h`/`-v`.
@@ -15,16 +15,16 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-const BAD = { VIBECARBON_DB_IMAGE: 'ghcr.io/hyperformant/postgres-dev' };
+const BAD = { CARBON8_DB_IMAGE: 'ghcr.io/hyperformant/postgres-dev' };
 const GOOD = {
-  VIBECARBON_DB_IMAGE: 'ghcr.io/hyperformant/postgres-dev:17.11-walg3.0.9-r1-0123456789ab',
+  CARBON8_DB_IMAGE: 'ghcr.io/hyperformant/postgres-dev:17.11-walg3.0.9-r1-0123456789ab',
 };
 
-describe('VIBECARBON_DB_IMAGE check ordering', () => {
+describe('CARBON8_DB_IMAGE check ordering', () => {
   it('top-level -v prints the version despite a malformed override', () => {
     const r = runCli('-v', [], { env: BAD });
     expect(r.exitCode).toBe(0);
-    expect(r.stdout).toMatch(/vibecarbon v\d/);
+    expect(r.stdout).toMatch(/carbon8 v\d/);
   });
 
   it('top-level -h prints help despite a malformed override', () => {
@@ -42,13 +42,13 @@ describe('VIBECARBON_DB_IMAGE check ordering', () => {
   it("a -v after -- is not the command's own: shell still refuses a malformed override", () => {
     const r = runCli('shell', ['--', 'psql', '-v', 'ON_ERROR_STOP=1'], { env: BAD });
     expect(r.exitCode).toBe(1);
-    expect(r.stderr).toMatch(/VIBECARBON_DB_IMAGE must be a full image ref/);
+    expect(r.stderr).toMatch(/CARBON8_DB_IMAGE must be a full image ref/);
   });
 
   it('a real command still refuses a malformed override, on stderr', () => {
     const r = runCli('down', [], { env: BAD });
     expect(r.exitCode).toBe(1);
-    expect(r.stderr).toMatch(/VIBECARBON_DB_IMAGE must be a full image ref/);
+    expect(r.stderr).toMatch(/CARBON8_DB_IMAGE must be a full image ref/);
     expect(r.stdout).not.toMatch(/must be a full image ref/);
   });
 });

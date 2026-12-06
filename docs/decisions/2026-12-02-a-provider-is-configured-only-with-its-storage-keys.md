@@ -1,6 +1,6 @@
 # 2026-12-02: A provider is configured only with its storage keys (#690)
 
-`vibecarbon configure` counted Hetzner, Linode and Vultr as configured with
+`carbon8 configure` counted Hetzner, Linode and Vultr as configured with
 the API token alone, and called their storage keys "needed for backups &
 uploads". Every deploy keeps its Pulumi state in the provider's object
 storage, and since #683 every command syncs the project's state there, so a

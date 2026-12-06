@@ -785,7 +785,7 @@ export class S3CompatibleProvider {
   async waitForBucketVisible(bucketName, { budgetMs = 120_000, intervalMs = 2000 } = {}) {
     const REQUIRED_STREAK = 3;
     const deadline = Date.now() + budgetMs;
-    const probeKey = `.vibecarbon-visibility-probe-${Date.now()}`;
+    const probeKey = `.carbon8-visibility-probe-${Date.now()}`;
     let streak = 0;
     // Why the last pass was not clean, for the warning below: without it a
     // timeout says only that two minutes went by.
@@ -1325,7 +1325,7 @@ export function assertBucketPin(value, what, entry, file) {
  * Pick the Pulumi state bucket for an environment, in precedence order.
  *
  *   1. `envStateBucket`, the environment's persisted name: nothing moves it.
- *   2. `projectPin`, a project `stateBucket` in `.vibecarbon.json`; stacks
+ *   2. `projectPin`, a project `stateBucket` in `.carbon8.json`; stacks
  *      coexist in one bucket. The e2e harness uses it to share one warm
  *      bucket instead of a fresh one per run.
  *   3. Derived from the stable project base, so a redeploy finds the bucket
@@ -1379,8 +1379,8 @@ export function deriveStateBucketName(projectBaseName, generation) {
  * Derive a project bucket name, embedding the project's bucket salt when it
  * has one: `<name>-<salt>-<suffix>`.
  *
- * The salt (6 hex chars, generated once by `vibecarbon create` and persisted
- * top-level in `.vibecarbon.json` as `bucketSalt`) exists because bucket
+ * The salt (6 hex chars, generated once by `carbon8 create` and persisted
+ * top-level in `.carbon8.json` as `bucketSalt`) exists because bucket
  * names are GLOBAL per provider namespace — two customers deploying projects
  * both named `myapp` would otherwise race for the same `myapp-storage`
  * bucket and the loser's deploy fails on a bucket it can't own.

@@ -211,7 +211,7 @@ function classicStoreViolations(text: string): string[] {
   const firstUse = runcmd.findIndex((s) =>
     /boot-pull\.sh|\bdocker\s+(pull|run|compose|load|image|create)\b/.test(s),
   );
-  const ready = runcmd.findIndex((s) => s.includes('/var/lib/vibecarbon/ready'));
+  const ready = runcmd.findIndex((s) => s.includes('/var/lib/carbon8/ready'));
   if (install === -1) out.push('runcmd installs no Docker');
   if (restart === -1) out.push('runcmd never restarts Docker');
   if (restarts.length !== 1) {

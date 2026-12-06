@@ -3,7 +3,7 @@
  *
  * `kubectl exec` is the one role step that has hung a deploy (30 s, 2 of 11
  * first warm deploys, cause unknown) while the site stayed healthy. So a
- * deploy skips it when vibecarbon-db-role proves the file already reads the
+ * deploy skips it when carbon8-db-role proves the file already reads the
  * role: the intent AND the live record both name it. The intent alone proves
  * nothing, because it is applied before the exec that can fail.
  *
@@ -26,7 +26,7 @@ vi.mock('node:child_process', async () => {
   return { ...actual, spawn: vi.fn() };
 });
 
-const { applyVibecarbonSecrets, writeDeployWalgRole } = await import(
+const { applyCarbon8Secrets, writeDeployWalgRole } = await import(
   '../../../src/lib/deploy/k8s/k3s.js'
 );
 const {
@@ -409,7 +409,7 @@ function secretsKubectl(cm: string) {
 }
 
 const applySecrets = (walgRole: 'primary' | 'standby') =>
-  applyVibecarbonSecrets({
+  applyCarbon8Secrets({
     kubeconfig: join(dir, 'kubeconfig'),
     // The keys a deploy asks of every .env (findMissingRequiredEnv).
     envLocal: {

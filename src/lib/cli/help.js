@@ -1,5 +1,5 @@
 /**
- * Shared help-text renderer for vibecarbon commands.
+ * Shared help-text renderer for carbon8 commands.
  *
  * Each command exports a `CommandSpec` (see `parse-flags.js` for the
  * type) and this renderer produces the human help body from it. One
@@ -13,7 +13,7 @@
  * Sections are skipped silently when their data is empty (no flags?
  * no FLAGS section).
  *
- * Vibecarbon is single-dash-only — flag names render as `-name`,
+ * Carbon8 is single-dash-only: flag names render as `-name`,
  * never `--name`. See memory:feedback_cli_single_dash_flags.
  */
 
@@ -33,9 +33,9 @@ import { c, link } from '../colors.js';
  */
 
 /**
- * Colour a help example so `vibecarbon <command>` matches the cyan command
+ * Colour a help example so `carbon8 <command>` matches the cyan command
  * names in the lists above it, while args and flags stay plain. Lines that
- * aren't a vibecarbon invocation (`cd my-app`) come back untouched.
+ * aren't a carbon8 invocation (`cd my-app`) come back untouched.
  *
  * @param {string} command
  * @returns {string}
@@ -44,12 +44,12 @@ export function formatExampleCommand(command) {
   const lead = command.match(/^\s*/)[0];
   const trail = command.match(/\s*$/)[0];
   const body = command.slice(lead.length, command.length - trail.length);
-  const match = body.match(/^vibecarbon(?:\s+(\S+))?(.*)$/);
+  const match = body.match(/^carbon8(?:\s+(\S+))?(.*)$/);
   if (!match) return command;
   const [, name, rest] = match;
   const coloured = name
-    ? `${c.info('vibecarbon')} ${c.info(name)}${rest}`
-    : `${c.info('vibecarbon')}${rest}`;
+    ? `${c.info('carbon8')} ${c.info(name)}${rest}`
+    : `${c.info('carbon8')}${rest}`;
   return `${lead}${coloured}${trail}`;
 }
 
@@ -61,7 +61,7 @@ export function formatExampleCommand(command) {
 
 /**
  * Colour a `p.note()` body that lists commands (Next steps, the cluster-ready
- * note) like help EXAMPLES: `vibecarbon <command>` cyan, `#` comments muted,
+ * note) like help EXAMPLES: `carbon8 <command>` cyan, `#` comments muted,
  * the user's own shell left plain. Also handles `&&` chains and a trailing
  * inline comment, which formatExampleCommand alone does not.
  *
@@ -116,8 +116,8 @@ export function formatExamples(groups) {
 export function renderHelp(spec) {
   const lines = [];
 
-  // Title line: "Vibecarbon Backup - Create or manage backups"
-  const title = `${c.bold('Vibecarbon')} ${c.bold(capitalize(spec.name))}`;
+  // Title line: "Carbon8 Backup - Create or manage backups"
+  const title = `${c.bold('Carbon8')} ${c.bold(capitalize(spec.name))}`;
   if (spec.summary) {
     lines.push(`${title} - ${spec.summary}`);
   } else {
@@ -184,7 +184,7 @@ export function renderHelp(spec) {
  * @param {HelpSpec} spec
  */
 function formatUsage(spec) {
-  const parts = ['vibecarbon', spec.name];
+  const parts = ['carbon8', spec.name];
   for (const p of spec.positional ?? []) {
     if (p.variadic) {
       parts.push(p.optional ? `[${p.name}...]` : `<${p.name}...>`);
@@ -229,7 +229,7 @@ function wrapWords(text, max) {
 }
 
 /**
- * Render the grouped command list shown by top-level `vibecarbon -h`.
+ * Render the grouped command list shown by top-level `carbon8 -h`.
  *
  * Name (plus aliases) and usage share one padded column; a summary too long
  * for `width` visible columns wraps under the summary column, never truncated.

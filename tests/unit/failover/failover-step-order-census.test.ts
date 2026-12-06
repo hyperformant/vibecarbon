@@ -250,7 +250,7 @@ async function runK8s(
     assertStandbyImage: async () => 'sha256:aa',
     preflight: async () => ({
       workerSpec: { count: 2, serverType: 'cx23' },
-      scaleUpList: [{ name: 'app', namespace: 'vibecarbon', replicas: 2 }],
+      scaleUpList: [{ name: 'app', namespace: 'carbon8', replicas: 2 }],
       creds: {},
     }),
     provision: async () => ({ provisioned: true as const }),
@@ -505,7 +505,7 @@ describe('k8s-ha: the wal-g role moves before the promote, with no db restart (D
       (l) => l.includes('apply -f -') && l.includes('VC_WALG_ROLE_INTENT: primary'),
     );
     const live = log.findIndex(
-      (l) => l.includes('exec') && l.includes('/var/lib/vibecarbon/role') && l.includes('primary'),
+      (l) => l.includes('exec') && l.includes('/var/lib/carbon8/role') && l.includes('primary'),
     );
     const promote = log.indexOf('PROMOTE');
     expect(intent).toBeGreaterThanOrEqual(0);
@@ -580,7 +580,7 @@ describe('k8s-ha: the wal-g role moves before the promote, with no db restart (D
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/may still land/);
     expect(err.message).not.toMatch(/Nothing was promoted/);
-    expect(err.message).toMatch(/vibecarbon failover prod/);
+    expect(err.message).toMatch(/carbon8 failover prod/);
     expect(promote).not.toHaveBeenCalled();
     // No disarm: `standby` on a node whose promote is landing would drop its
     // .history and .partial files.
@@ -596,7 +596,7 @@ describe('k8s-ha: the wal-g role moves before the promote, with no db restart (D
         return k8sReply(argv);
       },
       writeJournal: async () => {
-        throw new Error('could not save .vibecarbon.json: EACCES');
+        throw new Error('could not save .carbon8.json: EACCES');
       },
       promote,
     }).catch((e) => e);
@@ -619,7 +619,7 @@ describe('k8s-ha: the wal-g role moves before the promote, with no db restart (D
         },
         promote,
       }),
-    ).rejects.toThrow(/predates[\s\S]*vibecarbon deploy/);
+    ).rejects.toThrow(/predates[\s\S]*carbon8 deploy/);
     expect(promote).not.toHaveBeenCalled();
     expect(calls.some((c) => /scale |apply -f -|exec .*walg-role/.test(c))).toBe(false);
     expect(order).not.toContain('stopWriters');
@@ -637,7 +637,7 @@ describe('both tiers word the role-mount refusal alike', () => {
     const compose = await runCompose(true, {
       probeRoleBind: async ({ ip }) => ip !== STANDBY_IP,
     }).catch((e) => e);
-    const tail = `predates the live wal-g role (no /var/lib/vibecarbon/role `;
+    const tail = `predates the live wal-g role (no /var/lib/carbon8/role `;
     const fix = ` (one db restart), then retry. ${FAILOVER_NOT_STARTED}`;
     for (const err of [k8s, compose]) {
       expect(err).toBeInstanceOf(FailoverRefusedError);
@@ -662,7 +662,7 @@ describe('k8s-ha: D1, the in-place reseed guard at STEP 1', () => {
         },
         promote,
       }),
-    ).rejects.toThrow(/predates in-place reseeds[\s\S]*vibecarbon deploy prod/);
+    ).rejects.toThrow(/predates in-place reseeds[\s\S]*carbon8 deploy prod/);
     // The guard's own exec greps the mounted wrapper (and reads recovery in
     // the same exec); nothing else ran.
     const rest = log.filter((l) => !l.includes('db-guard.sh'));
@@ -706,7 +706,7 @@ describe('compose-ha: the wal-g role moves before the promote, with no db recrea
       },
     });
     const write = cmds.findIndex(
-      (c) => c.includes('.vibecarbon-role') && c.includes("'%s\\n' primary"),
+      (c) => c.includes('.carbon8-role') && c.includes("'%s\\n' primary"),
     );
     expect(write).toBeGreaterThanOrEqual(0);
     expect(write).toBeLessThan(cmds.indexOf('PROMOTE'));
@@ -761,7 +761,7 @@ describe('compose-ha: the wal-g role moves before the promote, with no db recrea
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/may still land/);
     expect(err.message).not.toMatch(/Nothing was promoted/);
-    expect(err.message).toMatch(/vibecarbon failover prod/);
+    expect(err.message).toMatch(/carbon8 failover prod/);
     expect(promote).not.toHaveBeenCalled();
     expect(roles).toEqual(['primary']);
   });
@@ -776,7 +776,7 @@ describe('compose-ha: the wal-g role moves before the promote, with no db recrea
         return composeReply(cmd);
       },
       writeJournal: async () => {
-        throw new Error('could not save .vibecarbon.json: EACCES');
+        throw new Error('could not save .carbon8.json: EACCES');
       },
       promote,
     }).catch((e) => e);
@@ -799,7 +799,7 @@ describe('compose-ha: the wal-g role moves before the promote, with no db recrea
         return composeReply(cmd);
       },
       writeJournal: async () => {
-        throw new Error('could not save .vibecarbon.json: EACCES');
+        throw new Error('could not save .carbon8.json: EACCES');
       },
       promote,
     }).catch((e) => e);
@@ -895,7 +895,7 @@ describe.each([
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toContain('FAILOVER COMPLETED, DNS DID NOT');
     expect(err.message).toContain('no base backup was pushed on the new timeline');
-    expect(err.message).toContain('run vibecarbon backup prod');
+    expect(err.message).toContain('run carbon8 backup prod');
     expect(order).toContain('swap');
     expect(order).not.toContain('basePush');
   });
@@ -906,13 +906,13 @@ describe.each([
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toContain('FAILOVER COMPLETED, BACKUPS DID NOT');
     expect(err.message).toContain('no base backup on the new timeline');
-    expect(err.message).toContain('vibecarbon backup prod');
+    expect(err.message).toContain('carbon8 backup prod');
     expect(order).not.toContain('basePush');
   });
 
   it('a failed push fails the command after the roles are saved', async () => {
     pushFails =
-      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now';
+      'promoted, but the first base backup on the new timeline failed: boom; run carbon8 backup prod now';
     const err = await run(true).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toBe(pushFails);

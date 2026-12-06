@@ -60,12 +60,12 @@ const API_TOKEN = {
  *
  * DO tokens are account-scoped, but deploy/scale run ensureProjectAssignment
  * (providers/digitalocean.js) afterwards: find-or-create the DO project by
- * the vibecarbon project name and file the droplets into it. Step 1 tells
+ * the carbon8 project name and file the droplets into it. Step 1 tells
  * the operator to name a pre-created project to match — or skip it and let
  * deploy create it.
  *
  * The trailing line answers the "second environment" question: one token
- * per vibecarbon project covers every environment (resources are
+ * per carbon8 project covers every environment (resources are
  * name-scoped `${projectName}-${environment}`), so this guide only ever
  * shows once per project — later deploys resolve the saved token env-first.
  */
@@ -73,16 +73,16 @@ export function displayApiTokenGuide(projectName) {
   p.note(
     [
       `${c.bold('1.')} Create a dedicated project for this app: ${c.boldCyanUnderline(link('https://cloud.digitalocean.com/projects/new'))}`,
-      `${c.dim('   └─')} Name it ${c.info(`"${projectName || 'vibecarbon'}"`)}. ${c.dim('Deploy files this app’s resources into it automatically (and creates it if missing, so this step is optional).')}`,
+      `${c.dim('   └─')} Name it ${c.info(`"${projectName || 'carbon8'}"`)}. ${c.dim('Deploy files this app’s resources into it automatically (and creates it if missing, so this step is optional).')}`,
       '',
       `${c.bold('2.')} Generate a token: ${c.boldCyanUnderline(link('https://cloud.digitalocean.com/account/api/tokens'))} → ${c.boldCyan('Generate New Token')}`,
-      `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'vibecarbon'}-deploy"`)}`,
+      `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'carbon8'}-deploy"`)}`,
       `${c.dim('   └─')} Scope: ${c.info('Full Access')} ${c.dim('(required)')}`,
       '',
       `${c.bold('3.')} ${c.boldYellow('⚠️  Copy the token immediately')} ${c.dim('; it will only be shown once!')} Paste it below.`,
       '',
       c.dim(
-        'One dedicated project + one token per vibecarbon project. Every environment (prod, staging, …) deploys with the same token.',
+        'One dedicated project + one token per carbon8 project. Every environment (prod, staging, …) deploys with the same token.',
       ),
     ].join('\n'),
     c.boldCyan('🔑 DigitalOcean API Token Setup'),
@@ -102,14 +102,14 @@ export function displayS3CredentialsGuide(projectName) {
       `${c.dim('   └─')} ${c.dim('Full Access keys, not under Applications & API; the console moved this page here.')}`,
       '',
       `${c.bold('2.')} Click ${c.boldCyan('Create Access Key')}`,
-      `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'vibecarbon'}-s3"`)}`,
+      `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'carbon8'}-s3"`)}`,
       `${c.dim('   └─')} ${c.boldYellow('Greyed out?')} ${c.dim('Create a Space (bucket) first to activate Spaces, then retry.')}`,
       '',
       `${c.bold('3.')} ${c.boldYellow('⚠️  Copy BOTH keys immediately')} ${c.dim('(the secret is only shown once)')} and paste them below.`,
       '',
       c.dim('Why Spaces? Required for database backups and file uploads.'),
       c.dim(
-        'Recommended: a dedicated DigitalOcean project + dedicated API keys per vibecarbon project.',
+        'Recommended: a dedicated DigitalOcean project + dedicated API keys per carbon8 project.',
       ),
     ].join('\n'),
     c.boldCyan('🗄️  DigitalOcean Spaces Setup'),

@@ -289,7 +289,7 @@ describe('INSPECT_SCRIPT', () => {
   it('compose checks for the reporter path unit; k8s does not', () => {
     expect(INSPECT_SCRIPT('compose')).toContain('@@reporter');
     expect(INSPECT_SCRIPT('compose')).toContain(
-      'if [ -f /etc/systemd/system/vibecarbon-host-reporter.path ]; then echo installed; else echo missing; fi',
+      'if [ -f /etc/systemd/system/carbon8-host-reporter.path ]; then echo installed; else echo missing; fi',
     );
     expect(INSPECT_SCRIPT('k8s')).not.toContain('@@reporter');
   });

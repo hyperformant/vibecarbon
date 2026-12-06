@@ -102,7 +102,7 @@ export function sweepTempDirs({ report = (line) => process.stderr.write(line) } 
       rmSync(dir, { recursive: true, force: true });
     } catch (err) {
       report(
-        `vibecarbon could not remove its temp dir ${dir} (${err?.code ?? err?.message ?? err}). ` +
+        `carbon8 could not remove its temp dir ${dir} (${err?.code ?? err?.message ?? err}). ` +
           'It may hold deploy secrets, so delete it yourself.\n',
       );
     }
@@ -122,7 +122,7 @@ export const STALE_SECRET_PREFIXES = Object.freeze([
   // The bundle's tarball (deploy/compose/index.js): the same .env.
   'vc-bundle-tar-',
   // A server's .env, pulled down for a merge (deploy/utils.js).
-  'vibecarbon-envmerge-',
+  'carbon8-envmerge-',
   // A script run over ssh (ssh.js), which can carry a token.
   'vb-sshscript-',
   // A Pulumi state import (iac/index.js importStackState): the whole
@@ -186,7 +186,7 @@ export function staleSweepLine({ dir, dirs }) {
     dirs === 1
       ? 'an earlier run left it, and it can hold deploy secrets'
       : 'earlier runs left them, and they can hold deploy secrets';
-  return `removed ${dirs} old vibecarbon temp ${dirs === 1 ? 'dir' : 'dirs'} from ${dir}: ${why}`;
+  return `removed ${dirs} old carbon8 temp ${dirs === 1 ? 'dir' : 'dirs'} from ${dir}: ${why}`;
 }
 
 /**

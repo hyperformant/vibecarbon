@@ -62,7 +62,7 @@ app.onError(handleAppError);
 // Plausible Cloud and self-hosted instances both work, and from the same
 // settings that render the tag, so an unconfigured project opens nothing.
 // Without this the tag renders and every pageview is silently blocked
-// (vibecarbon.com, 2026-08-23: 0 visitors under a perfectly rendered tag).
+// (carbon8.dev, 2026-08-23: 0 visitors under a perfectly rendered tag).
 const plausibleOrigin = clientSettingsFromEnv(process.env).plausible?.origin ?? null;
 
 // Security headers (X-Content-Type-Options, X-Frame-Options, etc.)

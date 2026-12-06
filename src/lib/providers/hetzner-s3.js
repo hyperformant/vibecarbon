@@ -6,7 +6,7 @@
  * resolver. Every actual S3 operation (client construction, retry, bucket
  * lifecycle, CORS) lives in the base class.
  * Note: S3 credentials must be created manually in Hetzner Console, the
- * optional per-environment app key included (vibecarbon configure storage).
+ * optional per-environment app key included (carbon8 configure storage).
  *
  * API Documentation: https://docs.hetzner.com/storage/object-storage/
  */

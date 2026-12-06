@@ -70,7 +70,7 @@ describe('assertBucketReady', () => {
     }
     expect(err?.message).toContain('Backup bucket proj-backups');
     expect(err?.message).toContain('Nothing was provisioned');
-    expect(err?.message).toContain('vibecarbon deploy');
+    expect(err?.message).toContain('carbon8 deploy');
   });
 });
 

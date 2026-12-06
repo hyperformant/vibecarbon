@@ -35,7 +35,7 @@ describe('noteBootPull', () => {
     const run = vi.fn(async () => 'failed: 1 image(s), denied: x\n');
     await noteBootPull('1.2.3.4', '/k', { run });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][2]).toContain('/var/lib/vibecarbon/boot-pull/status');
+    expect(run.mock.calls[0][2]).toContain('/var/lib/carbon8/boot-pull/status');
     expect(writeLogDetail).toHaveBeenCalledWith(
       '[boot-pull] 1.2.3.4: failed: 1 image(s), denied: x; the deploy pull does the work',
     );

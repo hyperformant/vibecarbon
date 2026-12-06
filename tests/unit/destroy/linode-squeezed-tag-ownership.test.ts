@@ -30,7 +30,7 @@ const linodeServer = (id: number, project: string, environment: string, region: 
   id,
   label: `${project.slice(0, 20)}-${id}`,
   region,
-  tags: encodeLabels({ 'managed-by': 'vibecarbon', project, environment }),
+  tags: encodeLabels({ 'managed-by': 'carbon8', project, environment }),
 });
 
 describe('the squeezed project tag', () => {

@@ -1,10 +1,10 @@
 {
-  "name": "vibecarbon",
+  "name": "carbon8",
   "version": "0.41.0",
   "description": "Launch full-stack apps in minutes on the VPS provider of your choice. Auth, billing, and AI-guardrails built-in. Automated backup, restore, scale, replication, and failover.",
   "type": "module",
   "bin": {
-    "vibecarbon": "src/cli.js"
+    "carbon8": "src/cli.js"
   },
   "packageManager": "pnpm@10.32.1",
   "engines": {
@@ -55,7 +55,7 @@
     "prepublishOnly": "if [ -n \"$CI\" ]; then echo \"CI — workflow jobs are the gate, skipping prepublish suite\"; else pnpm test:unit && pnpm lint; fi"
   },
   "keywords": [
-    "vibecarbon",
+    "carbon8",
     "react",
     "hono",
     "vite",
@@ -77,13 +77,13 @@
   ],
   "author": "Brandon Powers",
   "license": "MIT",
-  "homepage": "https://vibecarbon.com?utm_source=npm&utm_medium=listing&utm_campaign=launch2026",
+  "homepage": "https://carbon8.dev?utm_source=npm&utm_medium=listing&utm_campaign=launch2026",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hyperformant/vibecarbon.git"
   },
   "bugs": {
-    "url": "https://github.com/hyperformant/vibecarbon/issues"
+    "url": "https://github.com/hyperformant/carbon8/issues"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1120.0",

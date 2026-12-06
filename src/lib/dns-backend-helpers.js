@@ -98,7 +98,7 @@ export function matching(records, relativeName, fqdn, type) {
  * @returns {string}
  */
 function zoneTooLongMessage(limit) {
-  return `the zone has more than ${limit} records, more than vibecarbon reads`;
+  return `the zone has more than ${limit} records, more than carbon8 reads`;
 }
 
 /**
@@ -313,7 +313,7 @@ async function setupApexAndWildcard({ label, domain, ip, write, onProgress }) {
  * The HA setup: the apex and wildcard A records at the primary (`servers[0]`,
  * an explicit target list from the deploy effect that just provisioned the
  * pair, not a lookup). No health checks or load balancers: failover is
- * triggered by hand with `vibecarbon failover`. Same spinner and result
+ * triggered by hand with `carbon8 failover`. Same spinner and result
  * contract as setupApexAndWildcard.
  *
  * @param {object} args

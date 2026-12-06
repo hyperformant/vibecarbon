@@ -211,7 +211,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
     expect(err.causes[0].message).toMatch(
       /^HA restore: the primary was restored and is serving, but re-seeding the standby FAILED: pg_basebackup connection refused\n/,
     );
-    expect(err.causes[0].message).toContain('Run `vibecarbon deploy prod` to resync the standby.');
+    expect(err.causes[0].message).toContain('Run `carbon8 deploy prod` to resync the standby.');
     expect(restoreCompose).toHaveBeenCalledOnce();
     expect(configureStandbyReplication).toHaveBeenCalledOnce();
     expect(success).not.toHaveBeenCalledWith('Restore completed successfully');
@@ -220,7 +220,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
 
   it('a failed push AND a failed re-seed: one error carries both, the push first', async () => {
     const pushFail = new Error(
-      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now',
+      'promoted, but the first base backup on the new timeline failed: boom; run carbon8 backup prod now',
     );
     const err = await runComposeRestore({
       ...baseArgs,
@@ -283,9 +283,9 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
     expect(configureStandbyReplication).not.toHaveBeenCalled();
     const text = warn.mock.calls.map((c) => String(c[0])).join('\n');
     expect(text).toMatch(/failed over/);
-    expect(text).toContain('vibecarbon deploy prod');
+    expect(text).toContain('carbon8 deploy prod');
     expect(text).toMatch(/rebuilds the standby/);
-    expect(text).not.toContain('vibecarbon destroy');
+    expect(text).not.toContain('carbon8 destroy');
     warn.mockRestore();
   });
 
@@ -313,8 +313,8 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
     expect(configureStandbyReplication).not.toHaveBeenCalled();
     const text = warn.mock.calls.map((c) => String(c[0])).join('\n');
     expect(text).toMatch(/failed over/);
-    expect(text).toContain('vibecarbon deploy prod');
-    expect(text).not.toContain('vibecarbon destroy');
+    expect(text).toContain('carbon8 deploy prod');
+    expect(text).not.toContain('carbon8 destroy');
     warn.mockRestore();
   });
 
@@ -334,7 +334,7 @@ describe('runComposeRestore — compose-ha standby re-seed', () => {
         configureStandbyReplication,
       }),
     ).rejects.toThrow(
-      /Refusing to restore "prod": a failover is still in flight.*vibecarbon failover prod -abort/,
+      /Refusing to restore "prod": a failover is still in flight.*carbon8 failover prod -abort/,
     );
     // The fenced old primary is never rewound or restarted next to a standby
     // that may already be promoted.
@@ -554,7 +554,7 @@ describe('runComposeRestore: the first base on the restored timeline (H2b)', () 
 
   it('a failed push still re-seeds the standby, then fails the restore with its message', async () => {
     const fail = new Error(
-      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now',
+      'promoted, but the first base backup on the new timeline failed: boom; run carbon8 backup prod now',
     );
     const configureStandbyReplication = vi.fn().mockResolvedValue(true);
     const success = vi.spyOn(p.log, 'success');
@@ -614,7 +614,7 @@ describe('runComposeRestore: a db that predates the live wal-g role is refused b
         }),
       ).rejects.toThrow(
         new RegExp(
-          `on ${missing.replaceAll('.', '\\.')} predates the live wal-g role[\\s\\S]*vibecarbon deploy prod`,
+          `on ${missing.replaceAll('.', '\\.')} predates the live wal-g role[\\s\\S]*carbon8 deploy prod`,
         ),
       );
       expect(restoreCompose).not.toHaveBeenCalled();
@@ -661,7 +661,7 @@ describe('runComposeRestore: a verified HA restore clears the degraded flag', ()
   beforeEach(() => {
     dir = createTempDir('vc-proven-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: {

@@ -39,7 +39,7 @@ const VENDORED: string[] = [];
  * template's own workflow is a listed version too.
  */
 const SHIPPED_COPIES: Record<string, string> = {
-  'tests/fixtures/build-workflow-075a91df.yml': '.github/workflows/vibecarbon-build.yml',
+  'tests/fixtures/build-workflow-075a91df.yml': '.github/workflows/carbon8-build.yml',
 };
 
 const BINARY_EXT =
@@ -106,7 +106,7 @@ describe('terminology census: the retired stack vocabulary', () => {
     expect(
       found,
       'These name a service the stack no longer runs. Describe what runs now ' +
-        '(Postgres, the app with Better Auth and Drizzle, Traefik, `vibecarbon add` ' +
+        '(Postgres, the app with Better Auth and Drizzle, Traefik, `carbon8 add` ' +
         'extras), or put a genuine record of the past in docs/history.md.',
     ).toEqual([]);
   });

@@ -36,7 +36,7 @@ describe('awaitControlPlaneServing', () => {
           throw new Error('the server is currently unable to handle the request');
         return 'ok';
       }
-      return 'configmap/vibecarbon-readiness-probe created (server dry run)';
+      return 'configmap/carbon8-readiness-probe created (server dry run)';
     });
 
     await awaitControlPlaneServing({ env: {}, exec, sleep: noSleep, budgetMs: 60_000 });
@@ -87,7 +87,7 @@ describe('awaitCertManagerAdmission', () => {
     const inputs: string[] = [];
     const exec = vi.fn(async (_argv: string[], opts: { input?: string }) => {
       if (opts?.input) inputs.push(opts.input);
-      return 'issuer.cert-manager.io/vibecarbon-admission-probe created (server dry run)';
+      return 'issuer.cert-manager.io/carbon8-admission-probe created (server dry run)';
     });
 
     await awaitCertManagerAdmission({ env: {}, exec, sleep: noSleep });
@@ -140,7 +140,7 @@ describe('awaitCertManagerAdmission', () => {
     // would be worse than the ladders it replaces.
     expect(CERT_MANAGER_ADMISSION_PROBE_MANIFEST).toContain('kind: Issuer');
     expect(CERT_MANAGER_ADMISSION_PROBE_MANIFEST).toContain('namespace: cert-manager');
-    expect(CERT_MANAGER_ADMISSION_PROBE_MANIFEST).toContain('vibecarbon-admission-probe');
+    expect(CERT_MANAGER_ADMISSION_PROBE_MANIFEST).toContain('carbon8-admission-probe');
     expect(CERT_MANAGER_ADMISSION_PROBE_MANIFEST).not.toContain('ClusterIssuer');
   });
 });
@@ -149,7 +149,7 @@ describe('awaitCertManagerAdmission', () => {
  * Before the deploy applies the Certificate, the cert-manager controller has
  * finished rolling AND its leader lease (kube-system/cert-manager-controller)
  * is held by a pod of the CURRENT ReplicaSet. A controller handoff in the
- * window where the restored Secret/vibecarbon-tls lands can miss it in the
+ * window where the restored Secret/carbon8-tls lands can miss it in the
  * new leader's cache and issue a new certificate (DO k8s-ha e2e 2026-11,
  * "Issuing certificate as Secret does not exist"). One bounded wait, then a
  * clear error.

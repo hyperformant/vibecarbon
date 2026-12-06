@@ -91,14 +91,14 @@ describe('buildSetupProgress', () => {
 describe('commandForStep', () => {
   it('appends the selected provider to a feature command', () => {
     const email = buildSetupProgress(base).steps.find((s) => s.id === 'email')!;
-    expect(commandForStep(email)).toBe('vibecarbon configure email');
-    expect(commandForStep(email, 'resend')).toBe('vibecarbon configure email resend');
-    expect(commandForStep(email, 'smtp')).toBe('vibecarbon configure email smtp');
+    expect(commandForStep(email)).toBe('carbon8 configure email');
+    expect(commandForStep(email, 'resend')).toBe('carbon8 configure email resend');
+    expect(commandForStep(email, 'smtp')).toBe('carbon8 configure email smtp');
   });
 
   it('leaves non-configure commands untouched', () => {
     const deploy = buildSetupProgress(base).steps.find((s) => s.id === 'deploy')!;
-    expect(commandForStep(deploy)).toBe('vibecarbon deploy');
-    expect(commandForStep(deploy, 'whatever')).toBe('vibecarbon deploy');
+    expect(commandForStep(deploy)).toBe('carbon8 deploy');
+    expect(commandForStep(deploy, 'whatever')).toBe('carbon8 deploy');
   });
 });

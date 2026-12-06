@@ -147,8 +147,8 @@ const program = (size: string, workers: number) => async () => {
 };
 
 const opts = { projectName: PROJECT, projectDir, provider: 'fakecloud' };
-const FAILOVER = 'vibecarbon failover prod -server-type big -y';
-const DEPLOY = 'vibecarbon deploy prod -server-type big -y';
+const FAILOVER = 'carbon8 failover prod -server-type big -y';
+const DEPLOY = 'carbon8 deploy prod -server-type big -y';
 const SAFE = new Set(['same', 'update', 'read']);
 
 /** Every file under `dir`, relative to it. */
@@ -203,7 +203,7 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
     mkdirSync(backend);
     mkdirSync(projectDir);
     writeFileSync(
-      join(projectDir, '.vibecarbon.json'),
+      join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
     writeCloud({ next: 1, servers: {} });
@@ -216,7 +216,7 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
     process.env.FAKECLOUD_FILE = cloudFile;
     process.env.PATH = `${PLUGIN_DIR}:${process.env.PATH}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+    process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE_FILE;
     __resetStatePassphraseForTests();
@@ -403,7 +403,7 @@ describe.runIf(hasPulumi || process.env.CI)('the stall watch on every up (real e
       ...opts,
       resizeStall: {
         command: 'scale',
-        rerunCommand: 'vibecarbon scale prod -type big -y',
+        rerunCommand: 'carbon8 scale prod -type big -y',
         thresholdMs: 1500,
         pollMs: 200,
         terminateAfterMs: 300,

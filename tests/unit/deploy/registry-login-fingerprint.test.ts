@@ -25,7 +25,7 @@ const { EFFECTS } = await import('../../../src/lib/deploy/effects/index.js');
 //     ~/.docker/config.json and `docker compose pull` degraded to anonymous
 //     pulls, hitting exactly the per-IP rate limit the login exists to avoid.
 //   - The prefix is plaintext token material written into
-//     .vibecarbon/deploy-state-*.json — which the GHCR call site's own comment
+//     .carbon8/deploy-state-*.json — which the GHCR call site's own comment
 //     said it was trying to avoid ("hash the token's fingerprint, not the
 //     token itself").
 const effectsSrc = readRepoFile('src/lib/deploy/effects/index.js');

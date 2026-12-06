@@ -71,11 +71,11 @@ export function renderAgentsBlock(rows) {
   const items = [];
   for (const { entry, spec } of rows) {
     const head = entry.aliases?.length
-      ? `vibecarbon ${entry.aliases[0]}  /  vibecarbon ${entry.name}`
-      : `vibecarbon ${nameWithUsage(entry)}`;
+      ? `carbon8 ${entry.aliases[0]}  /  carbon8 ${entry.name}`
+      : `carbon8 ${nameWithUsage(entry)}`;
     items.push([head, spec.summary]);
     for (const f of ownFlags(spec).filter((x) => x.featured)) {
-      items.push([`vibecarbon ${entry.name} ${flagLabel(f)}`, f.description]);
+      items.push([`carbon8 ${entry.name} ${flagLabel(f)}`, f.description]);
     }
   }
   const width = Math.max(...items.map(([h]) => h.length)) + 2;

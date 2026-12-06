@@ -56,7 +56,7 @@ import { buildPsqlCommand, runRemote } from './replication.js';
 /** The cap both db argv lists carry (slot-wal-cap-census.test.ts). */
 export const SLOT_WAL_CAP = '4GB';
 
-const KUBECTL = 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vibecarbon';
+const KUBECTL = 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n carbon8';
 const APP_SERVICE = 'app';
 
 export type RemoteResult = { ok: boolean; output: string; error?: string };
@@ -106,7 +106,7 @@ const k8sDisarmProbe = () => {
     `${KUBECTL} get configmap ${name} -o jsonpath='{.data.${key}}' 2>/dev/null`;
   return [
     `echo "INTENT=$(${cm(DB_ROLE_CONFIGMAP, DB_ROLE_INTENT_KEY)})"`,
-    `if [ "$(${cm('vibecarbon-config', RETIRED_ROLE_KEY)})" = ${RETIRED_ROLE} ]; then echo RETIRED=1; else echo RETIRED=0; fi`,
+    `if [ "$(${cm('carbon8-config', RETIRED_ROLE_KEY)})" = ${RETIRED_ROLE} ]; then echo RETIRED=1; else echo RETIRED=0; fi`,
     // The live file, read in db-0 through the one parser. A pod that does
     // not answer prints no WALG_ROLE_FILE line: the role reads as unreadable.
     `${KUBECTL} exec ${DB_POD} -c ${DB_CONTAINER} -- sh -c ${shEscape(walgRoleReadShell(WALG_ROLE_DIR))} 2>/dev/null`,
@@ -119,9 +119,9 @@ const k8sDisarmProbe = () => {
  * (walgRoleReadShell), never an env var: the role is a file, so a running
  * container's environment says nothing about it.
  *
- * compose: the host marker and the host role file `/opt/<p>/.vibecarbon-role`
- * (bound read-only into the db). k8s: the retired marker in vibecarbon-config,
- * the durable intent in the vibecarbon-db-role ConfigMap (the db's next start
+ * compose: the host marker and the host role file `/opt/<p>/.carbon8-role`
+ * (bound read-only into the db). k8s: the retired marker in carbon8-config,
+ * the durable intent in the carbon8-db-role ConfigMap (the db's next start
  * applies it) and the live file read inside db-0.
  */
 export function buildDisarmProbeCommand(mode: DeployMode, projectName: string): string {
@@ -139,7 +139,7 @@ export function buildDisarmProbeCommand(mode: DeployMode, projectName: string): 
 export interface DisarmState {
   /** The live role file through the one parser; null when unreadable, empty or unknown. */
   walgRole: string | null;
-  /** k8s: the vibecarbon-db-role intent; null when unreadable (and always on compose). */
+  /** k8s: the carbon8-db-role intent; null when unreadable (and always on compose). */
   walgIntent: string | null;
   retiredMarker: boolean;
 }
@@ -203,7 +203,7 @@ export async function checkOldPrimaryDisarmed(
     problems.push(
       isComposeTier(mode)
         ? `the retired marker ${RETIRED_HOST_MARKER} is missing, so its nightly backup still runs`
-        : `the retired marker ${RETIRED_ROLE_KEY}=${RETIRED_ROLE} is missing from vibecarbon-config, so its backup CronJob still runs`,
+        : `the retired marker ${RETIRED_ROLE_KEY}=${RETIRED_ROLE} is missing from carbon8-config, so its backup CronJob still runs`,
     );
   }
   if (problems.length > 0) {
@@ -934,7 +934,7 @@ async function defaultListKeys(
   provider: string,
 ): Promise<ListKeys | string> {
   const target = resolveBackupS3Target(projectDir, envPrefix);
-  if (!target) return `no backupS3 for ${envPrefix} in .vibecarbon/state.json`;
+  if (!target) return `no backupS3 for ${envPrefix} in .carbon8/state.json`;
   const creds = resolveObjectStorageCreds(provider);
   if ('missing' in creds) return `${creds.missing.join(' and ')} not set for ${provider}`;
   const s3 = (await getObjectStorageProvider(
@@ -1210,7 +1210,7 @@ export async function providerApiAReader(
     };
   }
   if (!dns.zoneId) {
-    return { readA: null, error: `no dns.zoneId for ${env} in .vibecarbon/state.json` };
+    return { readA: null, error: `no dns.zoneId for ${env} in .carbon8/state.json` };
   }
   const token = resolveDnsToken(dns.provider, ctx);
   if (!token) {
@@ -1248,7 +1248,7 @@ export async function checkDnsFlipVerified(opts: {
   if (!expectedIp) {
     return fail(
       checkName,
-      'no promoted IP in .vibecarbon/state.json to compare the A records against',
+      'no promoted IP in .carbon8/state.json to compare the A records against',
     );
   }
   if (!readA) {
@@ -1338,10 +1338,10 @@ export function checkSecondFailoverRefused(opts: {
       details,
     );
   }
-  if (!/vibecarbon deploy/.test(output)) {
+  if (!/carbon8 deploy/.test(output)) {
     return fail(
       checkName,
-      `the second failover exited ${exitCode} without naming vibecarbon deploy as the fix: ${output.slice(-400)}`,
+      `the second failover exited ${exitCode} without naming carbon8 deploy as the fix: ${output.slice(-400)}`,
       details,
     );
   }

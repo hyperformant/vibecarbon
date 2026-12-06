@@ -12,8 +12,8 @@
  * Nothing throws.
  */
 
-const NAMESPACE = 'vibecarbon';
-const NAME = 'vibecarbon-tls';
+const NAMESPACE = 'carbon8';
+const NAME = 'carbon8-tls';
 
 /**
  * cert-manager's controller leader-election lease. `kube-system` is the
@@ -155,17 +155,17 @@ export function parseCertificate(text) {
   };
 }
 
-/** Whether a CertificateRequest belongs to Certificate/vibecarbon-tls. */
+/** Whether a CertificateRequest belongs to Certificate/carbon8-tls. */
 function isOurRequest(cr) {
   const owner = cr?.metadata?.annotations?.['cert-manager.io/certificate-name'];
   if (owner !== undefined) return owner === NAME;
   const refs = Array.isArray(cr?.metadata?.ownerReferences) ? cr.metadata.ownerReferences : [];
   if (refs.length > 0) return refs.some((r) => r?.kind === 'Certificate' && r?.name === NAME);
-  return /^vibecarbon-tls-\d+$/.test(String(cr?.metadata?.name ?? ''));
+  return /^carbon8-tls-\d+$/.test(String(cr?.metadata?.name ?? ''));
 }
 
 /**
- * The CertificateRequests of Certificate/vibecarbon-tls, oldest first: name,
+ * The CertificateRequests of Certificate/carbon8-tls, oldest first: name,
  * creation time, revision. Null when unreadable.
  *
  * @param {string} text - `get certificaterequests -o json`
@@ -293,7 +293,7 @@ export async function tlsApplyTimingLines(runKubectl) {
 
 /**
  * Did cert-manager issue after the restore? The latest CertificateRequest of
- * vibecarbon-tls created at or after the restore (API timestamps are whole
+ * carbon8-tls created at or after the restore (API timestamps are whole
  * seconds, so the restore time is floored to its second), with cert-manager's
  * reason: the Issuing condition's message, else the latest issuing event,
  * else "cert-manager recorded no reason". Null for no restore, no such
@@ -338,7 +338,7 @@ function reissueWarning({ domain, environment, restoredAt, finding }) {
     `(CertificateRequest ${finding.request}, created ${finding.createdAt}${revision}). ` +
     `cert-manager's reason: ${oneLine(finding.reason)}. ` +
     'The deploy still succeeded. The restored certificate will be replaced, and each new one counts against the CA rate limit. ' +
-    `Run \`vibecarbon diagnose ${environment}\` to see the Certificate's events.`
+    `Run \`carbon8 diagnose ${environment}\` to see the Certificate's events.`
   );
 }
 

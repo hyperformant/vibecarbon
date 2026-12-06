@@ -308,7 +308,7 @@ describe('readChannel', () => {
     expect(problem).toBeUndefined();
     expect(taken).toEqual(bundled);
     expect(CHANNEL_URL).toBe(
-      'https://raw.githubusercontent.com/hyperformant/vibecarbon/channel/lines.json',
+      'https://raw.githubusercontent.com/hyperformant/carbon8/channel/lines.json',
     );
     expect(fetchFn).toHaveBeenCalledWith(
       CHANNEL_URL,

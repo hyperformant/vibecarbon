@@ -1,9 +1,9 @@
 /**
  * The Hetzner app-key deny-fence (security plan R2, Task 4). Every Hetzner key
  * reaches every bucket in the project, but a Deny on a key's own principal is
- * enforced. So every bucket vibecarbon manages for the project denies every
+ * enforced. So every bucket carbon8 manages for the project denies every
  * other environment's pasted app key, and every retired one (`retiredAppKeys`),
- * until the operator runs `vibecarbon configure storage -forget <id>`.
+ * until the operator runs `carbon8 configure storage -forget <id>`.
  *
  * Each bucket is fenced at its own region, and a NoSuchBucket is looked for in
  * every region before it is believed. A policy reaches Hetzner's gateways over
@@ -240,8 +240,8 @@ export function fenceTargets({ projectConfig, environment, leaving = false }) {
 }
 
 /**
- * The key ids a policy vibecarbon wrote denies, or null when the policy is
- * not one vibecarbon wrote (anything but our single Deny statement).
+ * The key ids a policy carbon8 wrote denies, or null when the policy is
+ * not one carbon8 wrote (anything but our single Deny statement).
  * @param {object|null} policy
  * @param {string} bucket
  * @param {string} ownerId
@@ -424,7 +424,7 @@ export function fenceInfoLines(out) {
  * Write the fences that changed and verify every fence that denies anything.
  *
  * A policy already denying exactly the wanted keys is not rewritten; one
- * vibecarbon did not write is never overwritten (the deploy stops); an empty
+ * carbon8 did not write is never overwritten (the deploy stops); an empty
  * deny list removes ours. Every non-empty fence is verified every run, in
  * parallel after all writes, with each `probes` client: FENCE_PROBE_STREAK
  * denials in a row for a new fence, one for an unchanged one. No probe for
@@ -528,7 +528,7 @@ export async function applyHetznerFences({
     const currentIds = current ? fencedIdsOf(current, bucket, ownerId) : [];
     if (currentIds === null) {
       throw new Error(
-        `bucket ${bucket} has a bucket policy vibecarbon did not write, so the app key fence cannot be set on it. Remove that policy in the Hetzner console and deploy again.`,
+        `bucket ${bucket} has a bucket policy carbon8 did not write, so the app key fence cannot be set on it. Remove that policy in the Hetzner console and deploy again.`,
       );
     }
     const wanted = [...new Set(deniedAccessKeyIds)].sort();

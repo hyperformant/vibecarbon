@@ -99,7 +99,7 @@ describe('removeStackBackup', () => {
   });
 
   it.each(['azblob://container', 'https://api.pulumi.com'])(
-    'says nothing for a backend vibecarbon does not manage (%s)',
+    'says nothing for a backend carbon8 does not manage (%s)',
     async (backendUrl) => {
       const log = vi.spyOn(progress, 'progressLog').mockImplementation(() => {});
       try {

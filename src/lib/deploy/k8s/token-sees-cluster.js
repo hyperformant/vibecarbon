@@ -129,9 +129,9 @@ export async function assertTokenSeesCluster({
     // record (deploy-state-<env>.json), not a k8s-ha cluster's.
     const rerun =
       stack === operatorEnv
-        ? `Run \`vibecarbon deploy ${operatorEnv} -full\`: it redoes every step, provisioning ` +
+        ? `Run \`carbon8 deploy ${operatorEnv} -full\`: it redoes every step, provisioning ` +
           'included, and provisioning records the id.'
-        : `Delete \`.vibecarbon/deploy-state-${stack}.json\` in your project (\`-full\` clears ` +
+        : `Delete \`.carbon8/deploy-state-${stack}.json\` in your project (\`-full\` clears ` +
           `only ${operatorEnv}'s own record), then deploy ${operatorEnv} again: it redoes every ` +
           `step for ${stack}, provisioning included, and provisioning records the id.`;
     throw new Error(

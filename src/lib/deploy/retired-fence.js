@@ -4,9 +4,9 @@
  * An old primary that returns after a failover still thinks it is primary:
  * it serves stale data, writes, and its WAL pushes and base backups can prune
  * the new primary's backups. So the side the roles call retired is fenced by
- * markers it enforces itself: k8s `VIBECARBON_ROLE=retired` in the ConfigMap
- * (backup CronJob), compose `<remoteDir>/.vibecarbon-retired`
- * (compose-backup.sh), and on both `vibecarbon-retired` in PGDATA for
+ * markers it enforces itself: k8s `CARBON8_ROLE=retired` in the ConfigMap
+ * (backup CronJob), compose `<remoteDir>/.carbon8-retired`
+ * (compose-backup.sh), and on both `carbon8-retired` in PGDATA for
  * wal-archive.sh, which sees neither. Each exits 1 with `retired node: backups
  * refused` before any wal-g call. The db gets `default_transaction_read_only`
  * via ALTER SYSTEM; writers scale to zero (k8s: a `spec.replicas`-only patch
@@ -51,29 +51,29 @@ import {
   walgRoleReadShell,
 } from './walg-role.js';
 
-/** The vibecarbon-config key the k8s backup CronJob reads. */
-export const RETIRED_ROLE_KEY = 'VIBECARBON_ROLE';
+/** The carbon8-config key the k8s backup CronJob reads. */
+export const RETIRED_ROLE_KEY = 'CARBON8_ROLE';
 export const RETIRED_ROLE = 'retired';
-/** compose: `<remoteDir>/.vibecarbon-retired`, checked by compose-backup.sh. */
-export const RETIRED_HOST_MARKER = '.vibecarbon-retired';
-/** both tiers: `$PGDATA/vibecarbon-retired`, checked by wal-archive.sh. */
-export const RETIRED_DB_MARKER = 'vibecarbon-retired';
+/** compose: `<remoteDir>/.carbon8-retired`, checked by compose-backup.sh. */
+export const RETIRED_HOST_MARKER = '.carbon8-retired';
+/** both tiers: `$PGDATA/carbon8-retired`, checked by wal-archive.sh. */
+export const RETIRED_DB_MARKER = 'carbon8-retired';
 /** The one line every backup script prints when it refuses. */
 export const RETIRED_REFUSAL = 'retired node: backups refused';
 /** The annotation on a Flux Kustomization the fence suspended (so the clear resumes only those). */
-export const FLUX_SUSPENDED_BY = 'vibecarbon.dev/suspended-by';
+export const FLUX_SUSPENDED_BY = 'carbon8.dev/suspended-by';
 const FLUX_SUSPENDED_BY_VALUE = 'retired-fence';
 
 /** The app Deployment the k8s fence zeroes (k8s/base/app/deployment.yaml). */
 const K8S_APP_DEPLOYMENT = 'app';
-const NS = 'vibecarbon';
+const NS = 'carbon8';
 /**
- * The Flux Kustomizations the fence suspends: every vibecarbon-* one, which
- * is vibecarbon-base (k8s/flux/clusters/*) and any an operator added.
+ * The Flux Kustomizations the fence suspends: every carbon8-* one, which
+ * is carbon8-base (k8s/flux/clusters/*) and any an operator added.
  */
 const FLUX_NS = 'flux-system';
 const FLUX_KUSTOMIZATION = 'kustomizations.kustomize.toolkit.fluxcd.io';
-const FLUX_PREFIX = 'vibecarbon-';
+const FLUX_PREFIX = 'carbon8-';
 /** PGDATA as the db container resolves it (the image sets PGDATA). */
 const DB_MARKER_PATH = `"\${PGDATA:-/var/lib/postgresql/data}/${RETIRED_DB_MARKER}"`;
 /** Reads are bounded: status calls this, and an unreachable side must not stall it. */
@@ -195,7 +195,7 @@ const fluxPatch = (suspend) =>
     spec: { suspend },
   });
 
-/** The vibecarbon Flux Kustomizations, or null when Flux is not installed. Throws on any other failure. */
+/** The carbon8 Flux Kustomizations, or null when Flux is not installed. Throws on any other failure. */
 async function listFluxKustomizations(ip, kubectl, opts) {
   let out;
   try {
@@ -281,7 +281,7 @@ const NOT_FOUND = /NotFound|not found/i;
  * One read of everything the k8s fence covers; null when the cluster does not
  * answer. Exported for its tests.
  *
- * `walgStandby` needs the vibecarbon-db-role intent to say `standby` (the role
+ * `walgStandby` needs the carbon8-db-role intent to say `standby` (the role
  * every later db start applies), and then the live role file to read
  * `standby` through the one parser. A db pod that does not answer the read
  * is `'unknown'`: the second pass reads it again after the db settle.
@@ -300,7 +300,7 @@ export async function probeK8s(ip, { kubectl, psqlFor, workloads }) {
           '-n',
           NS,
           'get',
-          'configmap/vibecarbon-config',
+          'configmap/carbon8-config',
           `configmap/${DB_ROLE_CONFIGMAP}`,
           ...workloads
             .filter((w) => w.namespace === NS)
@@ -369,7 +369,7 @@ export async function probeK8s(ip, { kubectl, psqlFor, workloads }) {
   }
   const dbState = await probeDb(psqlFor(ip));
   return {
-    marker: configMap('vibecarbon-config')?.data?.[RETIRED_ROLE_KEY] === RETIRED_ROLE,
+    marker: configMap('carbon8-config')?.data?.[RETIRED_ROLE_KEY] === RETIRED_ROLE,
     dbMarker,
     dbReadOnly: dbState.readOnly,
     walBytes: dbState.walBytes,
@@ -427,8 +427,8 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
     steps: [
       {
         key: 'marker',
-        what: 'the retired marker in vibecarbon-config',
-        // Flux applies vibecarbon-config, and this runs before its
+        what: 'the retired marker in carbon8-config',
+        // Flux applies carbon8-config, and this runs before its
         // Kustomizations are suspended: under the field manager Flux leaves
         // alone, so a reconcile in between (or a resumed Flux) keeps the
         // marker.
@@ -439,7 +439,7 @@ function k8sBackend({ kubectl, psqlFor, zeroWorkloads, workloads, warn, attachRe
               NS,
               'patch',
               'configmap',
-              'vibecarbon-config',
+              'carbon8-config',
               '--type=merge',
               `--field-manager=${FLUX_KEPT_FIELD_MANAGER}`,
               '-p',
@@ -798,7 +798,7 @@ export async function reconcileRetiredFence({
       if (verdict.wrote.length > 0) {
         log(
           `fenced the retired node ${ip} (${verdict.wrote.join(', ')}): it refuses backups and ` +
-            'writes until vibecarbon deploy rebuilds it as the standby' +
+            'writes until carbon8 deploy rebuilds it as the standby' +
             (domain
               ? `. if ${domain} still points at it, the site is down until its A records move to the primary`
               : ''),
@@ -850,7 +850,7 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
   }
   if (!replica) {
     warn(
-      `retired side not yet a replica; fence kept (${ip}): the next vibecarbon deploy retries ` +
+      `retired side not yet a replica; fence kept (${ip}): the next carbon8 deploy retries ` +
         'once it streams from the primary',
     );
     return { cleared: false };
@@ -858,7 +858,7 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
   const fail = (why) =>
     new Error(
       `could not clear the retired marker on the rebuilt standby ${ip} (${why}); ` +
-        'rerun vibecarbon deploy to finish',
+        'rerun carbon8 deploy to finish',
     );
   const firstLine = (err) => String(err?.message ?? err).split('\n')[0];
   if (!isHATier(tier)) throw new Error(`retired fence: unknown tier ${JSON.stringify(tier)}`);
@@ -871,7 +871,7 @@ export async function clearRetiredFence({ tier, ip, projectName, environment, de
         NS,
         'patch',
         'configmap',
-        'vibecarbon-config',
+        'carbon8-config',
         '--type=merge',
         '-p',
         JSON.stringify({ data: { [RETIRED_ROLE_KEY]: null } }),

@@ -80,7 +80,7 @@ describe('post-failover role resolution (compose-HA)', () => {
 
   const write = (env: unknown) =>
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ environments: { d2: env } }),
       'utf-8',
     );

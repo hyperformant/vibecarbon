@@ -1,10 +1,10 @@
 /**
  * test.yml's `template` job runs the template's tests the way a customer's
- * project runs them: in a project `vibecarbon create` makes from the commit,
+ * project runs them: in a project `carbon8 create` makes from the commit,
  * outside this checkout, after its own `npm ci`, through the hooks create
  * wrote. Inside carbon/ a test that climbed above its project root found this
  * repo and passed, and in every generated project it failed: the traefik
- * access-log test refused each project's pre-push hook, so `vibecarbon
+ * access-log test refused each project's pre-push hook, so `carbon8
  * configure cicd`'s own push, and its build workflow, for five weeks
  * (docs/decisions/2026-11-30-a-project-made-the-default-way-commits-and-pushes-through.md). This pins the job to that shape, so it cannot
  * drift back into carbon/.
@@ -80,7 +80,7 @@ describe('test.yml template job', () => {
     };
     // `npm test` is all of them; if that changes, so does what must run here.
     expect(pkg.scripts.test).toBe('vitest run');
-    const build = readRepoFile('carbon', '.github', 'workflows', 'vibecarbon-build.yml');
+    const build = readRepoFile('carbon', '.github', 'workflows', 'carbon8-build.yml');
     expect(build).toMatch(/^\s*- run: npm test$/m);
 
     const defined = [

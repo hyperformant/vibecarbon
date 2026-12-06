@@ -62,7 +62,7 @@ const KNOWN_MANGLED_LABEL_KEYS = { 'cluster-autoscaler-node': 'cluster-autoscale
  * KNOWN_MANGLED_LABEL_KEYS's doc for the one collision this does NOT attempt
  * to resolve generically). Splits each tag on its FIRST `:` — safe because
  * every value this codebase encodes (cluster/environment/project names,
- * `vibecarbon`, `static`, `worker-pool`, ...) is itself colon-free. Tags
+ * `carbon8`, `static`, `worker-pool`, ...) is itself colon-free. Tags
  * that don't contain `:` (e.g. a plain tag added in a provider's console)
  * are skipped rather than guessed at.
  * @param {string[]|null} [tags]

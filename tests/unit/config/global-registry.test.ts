@@ -14,12 +14,9 @@ describe('Global Project Registry', () => {
   let tempBase: string;
 
   beforeEach(() => {
-    tempBase = join(
-      tmpdir(),
-      `vibecarbon-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
+    tempBase = join(tmpdir(), `carbon8-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempBase, { recursive: true });
-    configDir = join(tempBase, '.vibecarbon');
+    configDir = join(tempBase, '.carbon8');
   });
 
   afterEach(() => {

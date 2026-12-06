@@ -239,8 +239,8 @@ const OPTIONAL_SERVICES: Record<string, ServiceConfig[]> = {
   ],
   observability: [
     // H-9: on k8s the observability stack lives in its OWN namespace
-    // (vibecarbon-observability), so in-cluster health URLs are namespace-qualified
-    // (<svc>.vibecarbon-observability). In compose they're plain service names on
+    // (carbon8-observability), so in-cluster health URLs are namespace-qualified
+    // (<svc>.carbon8-observability). In compose they're plain service names on
     // the shared network; on the host they're checked via `docker inspect`
     // container-health (all three are in DOCKER_HEALTH_CHECK_CONTAINERS), so the
     // non-k8s URL is only actually fetched in-compose.
@@ -248,7 +248,7 @@ const OPTIONAL_SERVICES: Record<string, ServiceConfig[]> = {
       name: 'Prometheus',
       container: 'prometheus',
       healthUrl: isKubernetes
-        ? 'http://prometheus.vibecarbon-observability:9090/-/healthy'
+        ? 'http://prometheus.carbon8-observability:9090/-/healthy'
         : 'http://prometheus:9090/-/healthy',
       timeout: 2000,
     },
@@ -256,7 +256,7 @@ const OPTIONAL_SERVICES: Record<string, ServiceConfig[]> = {
       name: 'Grafana',
       container: 'grafana',
       healthUrl: isKubernetes
-        ? 'http://grafana.vibecarbon-observability:3000/api/health'
+        ? 'http://grafana.carbon8-observability:3000/api/health'
         : 'http://grafana:3000/api/health',
       timeout: 3000,
     },
@@ -264,7 +264,7 @@ const OPTIONAL_SERVICES: Record<string, ServiceConfig[]> = {
       name: 'Loki',
       container: 'loki',
       healthUrl: isKubernetes
-        ? 'http://loki.vibecarbon-observability:3100/ready'
+        ? 'http://loki.carbon8-observability:3100/ready'
         : 'http://loki:3100/ready',
       timeout: 2000,
     },
@@ -344,7 +344,7 @@ async function getEnabledServices(): Promise<{
 }
 
 /**
- * The add-ons this environment has switched on, by the name `vibecarbon add`
+ * The add-ons this environment has switched on, by the name `carbon8 add`
  * knows each by (the keys of OPTIONAL_SERVICES). `add` writes <NAME>_ENABLED
  * and every deploy delivers it in the app's runtime env. The admin pages show
  * an add-on's link from this answer, healthy or not: one app image serves
@@ -544,7 +544,7 @@ servicesStatusRoutes.get('/', async (c) => {
     adminRouting: isKubernetes ? 'path' : 'subdomain',
     // The operator's name for this environment, set by every deploy.
     environment:
-      process.env.VIBECARBON_ENV || (isKubernetes || isDocker ? 'production' : 'development'),
+      process.env.CARBON8_ENV || (isKubernetes || isDocker ? 'production' : 'development'),
     timestamp: new Date().toISOString(),
   });
 });
@@ -686,11 +686,11 @@ servicesStatusRoutes.post('/restart/:container', async (c) => {
 
 /** Human-readable names for k8s app labels */
 const K8S_LABEL_NAMES: Record<string, string> = {
-  'vibecarbon-app': 'App',
+  'carbon8-app': 'App',
   // The db StatefulSet that replaces the Helm chart labels its pod
-  // `app: vibecarbon-db` (PR B); until then the chart's pod has no `app` label.
-  'vibecarbon-db': 'PostgreSQL',
-  'vibecarbon-traefik': 'Traefik',
+  // `app: carbon8-db` (PR B); until then the chart's pod has no `app` label.
+  'carbon8-db': 'PostgreSQL',
+  'carbon8-traefik': 'Traefik',
   n8n: 'n8n',
   metabase: 'Metabase',
   prometheus: 'Prometheus',
@@ -804,7 +804,7 @@ servicesStatusRoutes.get('/logs', async (c) => {
       const allLogs = await Promise.all(
         runningPods.map(async (pod) => {
           const appLabel = pod.metadata.labels?.app ?? pod.metadata.name;
-          const displayName = appLabel.replace(/^vibecarbon-/, '');
+          const displayName = appLabel.replace(/^carbon8-/, '');
           try {
             const lines = await getK8sPodLogs(pod.metadata.name, tail, sinceSeconds);
             return lines.map((line) => `${displayName} | ${line}`);

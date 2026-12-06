@@ -5,7 +5,7 @@
  * A kept entry is a live environment, and another environment's fenced
  * deploy looks for every live record's buckets and stops when one is gone,
  * so nothing is deleted and no appBucketPurged or backupsPurged is written.
- * The clean rerun (`vibecarbon destroy <env> -purge`, which the kept line
+ * The clean rerun (`carbon8 destroy <env> -purge`, which the kept line
  * names) deletes them and records both, as any clean -purge does.
  *
  * The steps run here in their plan order (destroy-plan.js composeTail).
@@ -163,15 +163,15 @@ describe('a -purge destroy that keeps the entry keeps its buckets for the rerun'
     expect(stops).toContain(
       `S3 bucket kept with its uploads: ${APP}. This destroy keeps staging's entry because ` +
         `${because}, and a kept environment keeps its uploads; a clean ` +
-        '`vibecarbon destroy staging -purge` deletes it then.',
+        '`carbon8 destroy staging -purge` deletes it then.',
     );
     expect(stops).toContain(
       `Backups kept: ${PREFIX} in ${BACKUPS}. This destroy keeps staging's entry because ` +
         `${because}, and a kept environment keeps its backups; a clean ` +
-        '`vibecarbon destroy staging -purge` deletes them then.',
+        '`carbon8 destroy staging -purge` deletes them then.',
     );
     expect(stops).toContain(
-      `Configuration kept: ${because}, so the next \`vibecarbon destroy staging -purge\` can retry`,
+      `Configuration kept: ${because}, so the next \`carbon8 destroy staging -purge\` can retry`,
     );
   });
 
@@ -200,7 +200,7 @@ describe('a -purge destroy that keeps the entry keeps its buckets for the rerun'
     expect(s3.emptyAndDeleteBucket).not.toHaveBeenCalled();
     expect(s3.deletePrefix).not.toHaveBeenCalled();
     const config = ctx.results.leaks.entries.find((e) => e.resourceClass === 'project-config');
-    expect(config?.hint).toContain('re-run `vibecarbon destroy staging -purge`;');
+    expect(config?.hint).toContain('re-run `carbon8 destroy staging -purge`;');
   });
 
   it('with no keys, the stack state step keeps the entry, so -purge keeps both buckets and asks no more', async () => {
@@ -219,9 +219,7 @@ describe('a -purge destroy that keeps the entry keeps its buckets for the rerun'
       ['unverified', 'pulumi-stack'],
     ]);
     // Its rerun is the -purge one, the one that deletes the buckets kept for it.
-    expect(ctx.results.leaks.entries[0].hint).toContain(
-      '`vibecarbon destroy staging -purge` again',
-    );
+    expect(ctx.results.leaks.entries[0].hint).toContain('`carbon8 destroy staging -purge` again');
     expect(onDisk().environments.staging).toBeDefined();
   });
 
@@ -229,7 +227,7 @@ describe('a -purge destroy that keeps the entry keeps its buckets for the rerun'
     const { ctx, stops } = destroyCtx({ kept: true, purge: false });
     await bucketTail(ctx);
 
-    expect(stops.join('\n')).toContain('so the next `vibecarbon destroy staging` can retry');
+    expect(stops.join('\n')).toContain('so the next `carbon8 destroy staging` can retry');
     expect(stops.join('\n')).not.toContain('-purge` can retry');
   });
 });

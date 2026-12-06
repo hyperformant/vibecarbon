@@ -24,7 +24,7 @@
       "setup": []
     },
     "k8s": [
-      { "kind": "Deployment", "name": "redis", "namespace": "vibecarbon" }
+      { "kind": "Deployment", "name": "redis", "namespace": "carbon8" }
     ]
   },
 

@@ -69,7 +69,7 @@ describeDocker('docker compose runs the db image up resolves, not the .env one',
     const dev = `${DEV_DB_IMAGE}:${DB_IMAGE_TAG}-0123456789ab`;
     expect(
       resolvedImage(`DB_IMAGE=${DB_IMAGE}\nDB_IMAGE_TAG=${DB_IMAGE_TAG}\n`, {
-        VIBECARBON_DB_IMAGE: dev,
+        CARBON8_DB_IMAGE: dev,
       }),
     ).toBe(dev);
   });

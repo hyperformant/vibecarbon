@@ -119,17 +119,17 @@ describe('writeGitHubRefs', () => {
       mkdirSync(join(dir, rel, '..'), { recursive: true });
       writeFileSync(join(dir, rel), created(rel));
     }
-    writeFileSync(join(dir, '.vibecarbon.json'), `${JSON.stringify({ projectName: PROJECT })}\n`);
+    writeFileSync(join(dir, '.carbon8.json'), `${JSON.stringify({ projectName: PROJECT })}\n`);
     return dir;
   }
-  const config = (dir: string) => JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf-8'));
+  const config = (dir: string) => JSON.parse(readFileSync(join(dir, '.carbon8.json'), 'utf-8'));
 
   it('rewrites the files and records the pair upgrade re-applies', () => {
     const dir = project();
     const changed = writeGitHubRefs(dir, REFS);
     expect(changed.sort()).toEqual([...GITHUB_REF_FILES].sort());
     expect(config(dir).github).toEqual({ owner: 'acme', repo: 'shop' });
-    expect(readFileSync(join(dir, 'k8s/flux/clusters/primary/vibecarbon.yaml'), 'utf-8')).toContain(
+    expect(readFileSync(join(dir, 'k8s/flux/clusters/primary/carbon8.yaml'), 'utf-8')).toContain(
       'url: ssh://git@github.com/acme/shop\n',
     );
     expect(writeGitHubRefs(dir, REFS)).toEqual([]);
@@ -156,9 +156,9 @@ describe('writeGitHubRefs', () => {
     );
   });
 
-  it('writes no .vibecarbon.json into a directory that has none', () => {
+  it('writes no .carbon8.json into a directory that has none', () => {
     const dir = project();
-    const cfg = join(dir, '.vibecarbon.json');
+    const cfg = join(dir, '.carbon8.json');
     rmSync(cfg);
     writeGitHubRefs(dir, REFS);
     expect(existsSync(cfg)).toBe(false);
@@ -188,7 +188,7 @@ describe('templateEdits', () => {
   });
 
   it('applies and restores the GitHub refs on the ref files only', () => {
-    const rel = 'k8s/flux/clusters/primary/vibecarbon.yaml';
+    const rel = 'k8s/flux/clusters/primary/carbon8.yaml';
     const applied = edits.apply(rel, created(rel));
     expect(applied).toBe(rewriteGitHubRefs(created(rel), REFS));
     expect(edits.restore(rel, applied)).toBe(created(rel));
@@ -199,7 +199,7 @@ describe('templateEdits', () => {
   it('restore is null for a file the edits are missing from: the user took them out', () => {
     // Without the edit the file reads as create made it, which matches the
     // stored checksum; the user changed it all the same.
-    const rel = 'k8s/flux/clusters/primary/vibecarbon.yaml';
+    const rel = 'k8s/flux/clusters/primary/carbon8.yaml';
     expect(edits.restore(rel, created(rel))).toBeNull();
     expect(edits.restore(BASE_KUSTOMIZATION, created(BASE_KUSTOMIZATION))).toBeNull();
     // Add-on entries in the order they were added still restore: upgrade

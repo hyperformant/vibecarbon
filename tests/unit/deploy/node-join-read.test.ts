@@ -649,8 +649,8 @@ describe('nodeReadFacts: one named fact a line, never a raw dump', () => {
 });
 
 describe('nodeReadArgv: one ssh to the private address, through the k3s server', () => {
-  const keyPath = '/home/op/my project/.vibecarbon/deploy_key_prod';
-  const khPath = '/home/op/my project/.vibecarbon/known_hosts_prod';
+  const keyPath = '/home/op/my project/.carbon8/deploy_key_prod';
+  const khPath = '/home/op/my project/.carbon8/known_hosts_prod';
   const argvFor = (knownHostsFile = '/tmp/vc-node-read-x/known_hosts') =>
     nodeReadArgv({
       sshKeyPath: keyPath,

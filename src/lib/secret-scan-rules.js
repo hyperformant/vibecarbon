@@ -9,7 +9,7 @@
  * src/lib/secret-scan-rules.js, then copy it over. No imports: built-ins and
  * the `Buffer` global only. Rules favor low false positives: a context regex
  * over the surrounding 256 chars, JWTs flagged only for a privileged decoded
- * `role`, and `.vibecarbonignore` (literals or `regex:<pattern>`) suppresses.
+ * `role`, and `.carbon8ignore` (literals or `regex:<pattern>`) suppresses.
  */
 
 /**
@@ -167,7 +167,7 @@ export const SECRET_RULES = [
       // 40-char strings with hyphen separators are the signature of
       // hyphenated identifiers — kubernetes resource names, project
       // identifiers, and the `${projectName}-${env}-${role}` server names
-      // vibecarbon writes to .vibecarbon.json (which collided with the
+      // carbon8 writes to .carbon8.json (which collided with the
       // `dnsProvider: 'cloudflare'` context match and false-flagged
       // compose-ha warm-deploy in 2026-05-19 matrix run bq5c4h9l5).
       return /[A-Z]/.test(m);
@@ -357,7 +357,7 @@ function locateOffset(content, offset) {
 }
 
 /**
- * Parse the text of a `.vibecarbonignore` file into allowlist entries:
+ * Parse the text of a `.carbon8ignore` file into allowlist entries:
  * one per line, blank lines and `#` comments dropped.
  *
  * @param {string} text

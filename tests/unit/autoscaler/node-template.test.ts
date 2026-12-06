@@ -22,7 +22,7 @@ const baseGroup = {
   image: 'ubuntu-26.04',
   cloudInit: 'cloud-init-body',
   serverLabels: { 'cluster-autoscaler/node': 'worker-pool' },
-  nodeLabels: { 'vibecarbon.io/pool': 'worker-pool' },
+  nodeLabels: { 'carbon8.dev/pool': 'worker-pool' },
   taints: [{ key: 'dedicated', value: 'worker', effect: 'NoSchedule' }],
   podsPerNode: 110,
 };
@@ -108,7 +108,7 @@ describe('buildTemplateNode', () => {
       'node.kubernetes.io/instance-type': 'cx23',
       'topology.kubernetes.io/region': 'nbg1',
       'topology.kubernetes.io/zone': 'nbg1',
-      'vibecarbon.io/pool': 'worker-pool',
+      'carbon8.dev/pool': 'worker-pool',
     });
   });
 

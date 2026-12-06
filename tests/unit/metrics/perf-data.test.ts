@@ -490,7 +490,7 @@ function makeReadmeFile(contents: string): string {
   return file;
 }
 
-const UNIFIED_SCAFFOLD = `# Vibecarbon
+const UNIFIED_SCAFFOLD = `# Carbon8
 
 ## Performance
 
@@ -529,7 +529,7 @@ describe('patchReadmeUnifiedPerfTable', () => {
   });
 
   it('throws when the README has no unified perf-table markers', () => {
-    const file = makeReadmeFile('# Vibecarbon\n\n## Performance\n');
+    const file = makeReadmeFile('# Carbon8\n\n## Performance\n');
     expect(() => patchReadmeUnifiedPerfTable(file, fixtureData())).toThrow(/marker/i);
   });
 });

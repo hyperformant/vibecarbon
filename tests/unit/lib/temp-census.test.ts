@@ -38,13 +38,13 @@ describe('the temp-dir census', () => {
       ['automation-a1b2', 'dir'],
       ['automation-123456', 'file'],
       ['automation-654321', 'dir'],
-      ['vibecarbon-pulumi-c3d4', 'dir'],
+      ['carbon8-pulumi-c3d4', 'dir'],
       ['node-compile-cache', 'dir'],
       ['tsx-1000', 'dir'],
       ['vc-deploy-bundle-x1', 'dir'],
-      ['vibecarbon-1000/delta-1', 'dir'],
-      ['vibecarbon-1001', 'dir'],
-      ['vibecarbon-1002', 'file'],
+      ['carbon8-1000/delta-1', 'dir'],
+      ['carbon8-1001', 'dir'],
+      ['carbon8-1002', 'file'],
       ['vc-k8s-ha-dns-Ab12Cd', 'dir'],
       ['stray.pem', 'file'],
     ]);
@@ -56,13 +56,13 @@ describe('the temp-dir census', () => {
       'automation-123456',
       'automation-654321',
       'automation-a1b2',
+      'carbon8-1000/delta-1',
+      'carbon8-1002',
+      'carbon8-pulumi-c3d4',
       'stray.pem',
       // A deploy bundle holds the app's .env: never allowed to stay.
       'vc-deploy-bundle-x1',
       'vc-k8s-ha-dns-Ab12Cd',
-      'vibecarbon-1000/delta-1',
-      'vibecarbon-1002',
-      'vibecarbon-pulumi-c3d4',
     ]);
   });
 

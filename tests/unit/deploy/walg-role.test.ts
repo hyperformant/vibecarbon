@@ -60,12 +60,12 @@ describe('walgRoleDegradedMessage', () => {
     // The role file on the host, through the bind: no db restart reads it.
     expect(msg).toContain(`cat /opt/<project>/${COMPOSE_WALG_ROLE_HOST_DIR}/walg-role`);
     expect(msg).not.toContain('printenv');
-    expect(msg).toContain('vibecarbon deploy prod');
+    expect(msg).toContain('carbon8 deploy prod');
   });
 
   it('names the base backup the failover could not push on the new timeline (one error, not two)', () => {
     expect(msg).toContain('no base backup on the new timeline');
-    expect(msg).toContain('`vibecarbon backup prod`');
+    expect(msg).toContain('`carbon8 backup prod`');
   });
 
   it('names the add-ons the next reconcile holds at zero only when it is given them', () => {
@@ -92,7 +92,7 @@ describe('walgRoleDegradedMessage', () => {
       detail: 'x',
     });
     expect(k8s).toContain(
-      `kubectl -n vibecarbon exec ${DB_POD} -c db -- cat /var/lib/vibecarbon/role/walg-role`,
+      `kubectl -n carbon8 exec ${DB_POD} -c db -- cat /var/lib/carbon8/role/walg-role`,
     );
     expect(k8s).not.toContain('printenv');
   });
@@ -108,7 +108,7 @@ const podJson = (mounted: boolean) =>
           volumeMounts: [
             { name: 'data', mountPath: '/var/lib/postgresql/data', subPath: 'postgres-data' },
             ...(mounted
-              ? [{ name: 'data', mountPath: WALG_ROLE_DIR, subPath: 'vibecarbon-role' }]
+              ? [{ name: 'data', mountPath: WALG_ROLE_DIR, subPath: 'carbon8-role' }]
               : []),
           ],
         },
@@ -153,7 +153,7 @@ describe('walg role primitives', () => {
     };
     expect(doc).toMatchObject({
       kind: 'ConfigMap',
-      metadata: { name: DB_ROLE_CONFIGMAP, namespace: 'vibecarbon' },
+      metadata: { name: DB_ROLE_CONFIGMAP, namespace: 'carbon8' },
       data: { [DB_ROLE_INTENT_KEY]: 'standby', VC_WALG_ROLE_LIVE: '' },
     });
   });
@@ -185,7 +185,7 @@ describe('walg role primitives', () => {
     expect(kubectl.mock.calls.some(([, a]) => a.includes('exec'))).toBe(false);
     await expect(
       setK8sWalgRole({ ip: '1.1.1.1', kubectl, role: 'primary', requireLive: true }),
-    ).rejects.toThrow(/predates[\s\S]*vibecarbon deploy/);
+    ).rejects.toThrow(/predates[\s\S]*carbon8 deploy/);
   });
   it('the requireLive deploy hint names the env when given, and <env> otherwise', async () => {
     const kubectl = vi.fn(async (_ip: string, argv: string[]) =>
@@ -199,10 +199,10 @@ describe('walg role primitives', () => {
         requireLive: true,
         envName: 'prod',
       }),
-    ).rejects.toThrow('`vibecarbon deploy prod`');
+    ).rejects.toThrow('`carbon8 deploy prod`');
     await expect(
       setK8sWalgRole({ ip: '1.1.1.1', kubectl, role: 'primary', requireLive: true }),
-    ).rejects.toThrow('`vibecarbon deploy <env>`');
+    ).rejects.toThrow('`carbon8 deploy <env>`');
   });
   it('a write that runs but exits non-zero is write-failed, not pod-unreachable', async () => {
     // The thrown message carries the whole command (the script, marker text
@@ -274,18 +274,18 @@ describe('walg role primitives', () => {
   });
   it('compose writes on the host, in the project dir', () => {
     expect(composeWalgRoleWriteShell('acme', 'standby')).toMatch(/^cd \/opt\/acme && /);
-    expect(composeWalgRoleWriteShell('acme', 'standby')).toContain('.vibecarbon-role');
+    expect(composeWalgRoleWriteShell('acme', 'standby')).toContain('.carbon8-role');
   });
 
   // Beyond the brief's cases: the pieces the later tasks lean on.
-  it('the intent apply argv is a plain apply from stdin in the vibecarbon namespace', () => {
-    expect(k8sWalgRoleIntentApplyArgv()).toEqual(['-n', 'vibecarbon', 'apply', '-f', '-']);
+  it('the intent apply argv is a plain apply from stdin in the carbon8 namespace', () => {
+    expect(k8sWalgRoleIntentApplyArgv()).toEqual(['-n', 'carbon8', 'apply', '-f', '-']);
   });
   it('the exec argv survives the ssh argv join and runs the write script unchanged', () => {
     const argv = k8sWalgRoleExecArgv('primary');
     expect(argv.slice(0, 8)).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'exec',
       DB_POD,
       '-c',
@@ -374,12 +374,12 @@ describe('writeComposeWalgRole: one SSH write, proven by its read-back', () => {
   it('a failed write names the role directory, never the script', async () => {
     const run = vi.fn(async () => {
       throw Object.assign(new Error(`Command failed: ssh ... ${'x'.repeat(200)}`), {
-        stderr: '[walg-role] could not write the wal-g role in /opt/acme/.vibecarbon-role\n',
+        stderr: '[walg-role] could not write the wal-g role in /opt/acme/.carbon8-role\n',
       });
     });
     const err = await writeComposeWalgRole({ ...args, role: 'primary', run }).catch((e) => e);
     expect(err.message).toBe(
-      'could not write the wal-g role primary on 203.0.113.5: the write failed in /opt/acme/.vibecarbon-role',
+      'could not write the wal-g role primary on 203.0.113.5: the write failed in /opt/acme/.carbon8-role',
     );
   });
 

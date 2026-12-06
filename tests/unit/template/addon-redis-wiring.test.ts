@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAppSecretData, buildInfraSecretData } from '../../../src/lib/deploy/k8s/k3s.js';
 
 /**
- * Redis addon wiring contract (2026-07-23): `vibecarbon add redis` must wire
+ * Redis addon wiring contract (2026-07-23): `carbon8 add redis` must wire
  * the APP to the Redis container, not just provision it. The app's only Redis
  * consumer (the distributed rate-limit store) reads REDIS_URL and silently
  * falls back to in-memory when it is absent — which shipped for months as an
@@ -39,7 +39,7 @@ describe('redis addon: k8s wiring', () => {
     expect(app.REDIS_URL).toBe('redis://:SENTINEL_REDIS_PASSWORD@redis:6379');
     expect(app).not.toHaveProperty('REDIS_PASSWORD');
     const redis = readFileSync(join(process.cwd(), 'services/redis/k8s/deployment.yaml'), 'utf-8');
-    expect(redis).toMatch(/secretKeyRef:\s+name: vibecarbon-infra-secrets\s+key: REDIS_PASSWORD/);
+    expect(redis).toMatch(/secretKeyRef:\s+name: carbon8-infra-secrets\s+key: REDIS_PASSWORD/);
   });
 
   // `remove redis` flips REDIS_ENABLED and leaves the password in .env, as it

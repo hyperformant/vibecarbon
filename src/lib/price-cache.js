@@ -5,7 +5,7 @@
  * Every price the CLI shows comes from the provider's API, read with the
  * user's own token (fetchPrices), except the few no API states (DOC_PRICES).
  * A run whose read fails, or that has no network, still shows prices: the
- * last live read, saved here as `<vibecarbonHome>/prices/<provider>.json`
+ * last live read, saved here as `<carbon8Home>/prices/<provider>.json`
  * (0600, in a 0700 directory), which src/lib/sizing.js priceOf uses after
  * this run's live prices and marks as estimates. A cache that cannot be
  * read or written never fails a deploy: it is ignored, with a line on
@@ -14,12 +14,12 @@
 
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { carbon8Home } from './carbon8-home.js';
 import { PROVIDERS } from './providers/index.js';
 import { accountCurrency, currencySymbol, recordMonthly } from './sizing.js';
-import { vibecarbonHome } from './vibecarbon-home.js';
 
 /** Where `id`'s cached prices live. */
-export function priceCachePath(id, home = vibecarbonHome()) {
+export function priceCachePath(id, home = carbon8Home()) {
   return join(home, 'prices', `${id}.json`);
 }
 
@@ -35,7 +35,7 @@ function debug(message) {
  * @param {{records: object[], currency: string|null, fetchedAt: string}} cache
  * @param {string} [home]
  */
-export function writePriceCache(id, { records, currency, fetchedAt }, home = vibecarbonHome()) {
+export function writePriceCache(id, { records, currency, fetchedAt }, home = carbon8Home()) {
   const path = priceCachePath(id, home);
   mkdirSync(join(home, 'prices'), { recursive: true, mode: 0o700 });
   writeFileSync(path, `${JSON.stringify({ fetchedAt, currency, records }, null, 2)}\n`, {
@@ -52,7 +52,7 @@ export function writePriceCache(id, { records, currency, fetchedAt }, home = vib
  * @param {string} [home]
  * @returns {{records: object[], currency: string|null, fetchedAt: string|null}|null}
  */
-export function readPriceCache(id, home = vibecarbonHome()) {
+export function readPriceCache(id, home = carbon8Home()) {
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(priceCachePath(id, home), 'utf8'));

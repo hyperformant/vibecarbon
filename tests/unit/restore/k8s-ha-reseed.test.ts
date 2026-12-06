@@ -117,7 +117,7 @@ describe('runK8sRestore: a failover in flight (C2)', () => {
         reseedStandbyFromPrimary,
       }),
     ).rejects.toThrow(
-      /Refusing to restore "prod": a failover is still in flight.*vibecarbon failover prod -abort/,
+      /Refusing to restore "prod": a failover is still in flight.*carbon8 failover prod -abort/,
     );
     // The standby may be the promoted primary: nothing touches either side.
     expect(ssh.sshKubectl).not.toHaveBeenCalled();
@@ -412,7 +412,7 @@ describe('markStandbyUnproven', () => {
     const { markStandbyUnproven } = await import('../../../src/lib/deploy/failover-guard.js');
     const dir = createTempDir('vc-unproven-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: {
@@ -482,7 +482,7 @@ describe('runK8sRestore: the first base on the restored timeline (H2b)', () => {
 
   it('a failed push still re-seeds the standby, then fails the restore with its message', async () => {
     const fail = new Error(
-      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now',
+      'promoted, but the first base backup on the new timeline failed: boom; run carbon8 backup prod now',
     );
     const reseedStandbyFromPrimary = vi.fn().mockResolvedValue('reseeded');
     const markStandbyUnproven = vi.fn();
@@ -506,7 +506,7 @@ describe('runK8sRestore: the first base on the restored timeline (H2b)', () => {
 
   it('a failed push AND a failed re-seed: one error carries both (the restore itself succeeded)', async () => {
     const pushFail = new Error(
-      'promoted, but the first base backup on the new timeline failed: boom; run vibecarbon backup prod now',
+      'promoted, but the first base backup on the new timeline failed: boom; run carbon8 backup prod now',
     );
     const markStandbyUnproven = vi.fn();
     const err = await runK8sRestore({
@@ -597,11 +597,11 @@ describe('runK8sRestore: the live db checks run before the primary is touched (D
       runK8sRestore({
         ...haRestoreArgs(),
         assertStandbyReseedCapable: async () => {
-          throw new DbGuardMissingError('run `vibecarbon deploy prod` once');
+          throw new DbGuardMissingError('run `carbon8 deploy prod` once');
         },
         setRestoreMarker: setMarker,
       }),
-    ).rejects.toThrow(/vibecarbon deploy prod/);
+    ).rejects.toThrow(/carbon8 deploy prod/);
     expect(setMarker).not.toHaveBeenCalled();
     // Reads only: no scale, no bounce, no patch.
     const argvs = (ssh.sshKubectl as ReturnType<typeof vi.fn>).mock.calls.map(([, , a]) =>
@@ -658,7 +658,7 @@ describe('runK8sRestore: the live db checks run before the primary is touched (D
         assertStandbyReseedCapable: async () => {},
         setRestoreMarker: setMarker,
       }),
-    ).rejects.toThrow(/predates the live wal-g role[\s\S]*vibecarbon deploy prod/);
+    ).rejects.toThrow(/predates the live wal-g role[\s\S]*carbon8 deploy prod/);
     expect(setMarker).not.toHaveBeenCalled();
     (ssh.sshKubectl as ReturnType<typeof vi.fn>).mockImplementation(promotedKubectl);
   });
@@ -692,7 +692,7 @@ describe('runK8sRestore: the live db checks run before the primary is touched (D
 });
 
 describe('runK8sRestore: a busy reseed stage names the reseed command, never a re-restore', () => {
-  it('says an earlier stage still runs, nothing on the standby moved, and to run `vibecarbon deploy <env>` once it finishes', async () => {
+  it('says an earlier stage still runs, nothing on the standby moved, and to run `carbon8 deploy <env>` once it finishes', async () => {
     const markUnproven = vi.fn();
     const err = await runK8sRestore({
       ...baseArgs,
@@ -713,7 +713,7 @@ describe('runK8sRestore: a busy reseed stage names the reseed command, never a r
     }).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/earlier reseed stage is still running/);
-    expect(err.message).toContain('`vibecarbon deploy prod`');
+    expect(err.message).toContain('`carbon8 deploy prod`');
     expect(err.message).toMatch(/do not rerun the restore/i);
     expect(err.message).not.toMatch(/DIVERGED/);
     expect(markUnproven).toHaveBeenCalled();
@@ -729,7 +729,7 @@ describe('runK8sRestore: a verified HA restore clears the degraded flag', () => 
   beforeEach(() => {
     dir = createTempDir('vc-proven-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: {

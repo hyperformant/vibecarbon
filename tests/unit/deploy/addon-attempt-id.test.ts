@@ -53,7 +53,7 @@ describe('a failover passes its own id to the job and saves the same id', () => 
     const dir = createTempDir('vc-attempt-swap-');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'demo',
         environments: {

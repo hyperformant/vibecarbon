@@ -6,7 +6,7 @@
  * next to `"`, aborted scale AFTER the new server existed. The old env is now
  * filtered first: each unportable key is dropped with one warning naming the
  * key and the reason (never the value) and the operator is told to set it
- * again with `vibecarbon configure`. Fixture values only.
+ * again with `carbon8 configure`. Fixture values only.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -47,7 +47,7 @@ describe('dropUnportableEnv', () => {
     expect(log.warn).toHaveBeenCalledTimes(1);
     const line = log.warn.mock.calls[0][0] as string;
     expect(line).toMatch(
-      /^BROKEN on the old server cannot be carried over: it mixes a single quote with .*; set it again with `vibecarbon configure`$/,
+      /^BROKEN on the old server cannot be carried over: it mixes a single quote with .*; set it again with `carbon8 configure`$/,
     );
     expect(line).not.toContain('mix ');
     // Everything kept is something renderBundle can encode.

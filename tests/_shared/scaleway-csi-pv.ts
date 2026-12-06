@@ -29,7 +29,7 @@ export const scalewayPv = (name: string, handle: string, zone = 'fr-par-1') => (
       },
     },
     persistentVolumeReclaimPolicy: 'Delete',
-    storageClassName: 'scaleway-block-vibecarbon',
+    storageClassName: 'scaleway-block-carbon8',
     volumeMode: 'Filesystem',
   },
   status: { phase: 'Bound' },

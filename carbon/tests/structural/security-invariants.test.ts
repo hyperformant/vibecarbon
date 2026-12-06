@@ -149,7 +149,7 @@ describe('Routing: the app is the only public data path', () => {
         expect(
           new RegExp(`^ {2}${name}:\\s*$`, 'm').test(text),
           `${f} defines a "${name}" service. The stack is app, db, traefik and ` +
-            'app-docker-proxy; reach the database through `vibecarbon shell`.'
+            'app-docker-proxy; reach the database through `carbon8 shell`.'
         ).toBe(false);
       }
     }
@@ -200,14 +200,14 @@ describe('Routing: the app is the only public data path', () => {
     'Deployment/local-registry': ['hostPort 5000 on MASTER_PRIVATE_IP'],
   };
 
-  // An add-on (`vibecarbon add`) brings workloads of its own, and they get in
+  // An add-on (`carbon8 add`) brings workloads of its own, and they get in
   // only through what the add-on declares: k8s/base/<add-on>/addon-workloads.json,
   // shipped with its k8s files, names each one and says why when one is
-  // public. Only the add-ons .vibecarbon.json records as installed count, so
+  // public. Only the add-ons .carbon8.json records as installed count, so
   // a declaration on its own lets nothing in.
-  const installedAddons = exists('.vibecarbon.json')
+  const installedAddons = exists('.carbon8.json')
     ? Object.keys(
-        (JSON.parse(read('.vibecarbon.json')) as { services?: Record<string, unknown> }).services ??
+        (JSON.parse(read('.carbon8.json')) as { services?: Record<string, unknown> }).services ??
           {}
       )
         .filter((name) => /^[a-z0-9-]+$/.test(name))
@@ -232,7 +232,7 @@ describe('Routing: the app is the only public data path', () => {
       k8sWorkloads().sort(),
       'A workload under k8s/ that is not part of the stack must be declared by the ' +
         'installed add-on that ships it (k8s/base/<add-on>/addon-workloads.json). An add-on ' +
-        'installed before it shipped that file gets it from `vibecarbon upgrade`.'
+        'installed before it shipped that file gets it from `carbon8 upgrade`.'
     ).toEqual([...BASE_WORKLOADS, ...declared].sort());
   });
 

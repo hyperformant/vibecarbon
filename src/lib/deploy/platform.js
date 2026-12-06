@@ -1,5 +1,5 @@
 /**
- * Target CPU architecture for every image vibecarbon builds and every server it
+ * Target CPU architecture for every image carbon8 builds and every server it
  * provisions: amd64 only. Every `docker build` in the deploy path passes
  * {@link PLATFORM_BUILD_FLAG}: an operator's host architecture would otherwise
  * leak into the image, and server-side builds keep producing amd64 if a server
@@ -7,11 +7,11 @@
  * `BaseProvider.assertAmd64ServerType`.
  *
  * The one arm64 image is the db image (docker/postgres-walg), built so local
- * `vibecarbon up` on Apple Silicon runs Postgres natively. No server pulls it.
+ * `carbon8 up` on Apple Silicon runs Postgres natively. No server pulls it.
  * Why: docs/decisions/2026-07-30-amd64-is-the-one-server-and-image-architecture.md
  */
 
-/** Docker platform string every vibecarbon image is built for. */
+/** Docker platform string every carbon8 image is built for. */
 export const TARGET_PLATFORM = 'linux/amd64';
 
 /** `docker build` flag form of {@link TARGET_PLATFORM}. */
@@ -36,7 +36,7 @@ export const BINFMT_IMAGE =
  * no way to connect that to a flag they never passed. This hint does.
  */
 export const AMD64_BUILD_HINT =
-  `Builds are pinned to ${TARGET_PLATFORM}, vibecarbon is x86-64 only. ` +
+  `Builds are pinned to ${TARGET_PLATFORM}, carbon8 is x86-64 only. ` +
   `If you are building on an arm64 machine (e.g. Apple Silicon) and the failure ` +
   `looks like "exec format error" or "no match for platform", Docker needs amd64 ` +
   `emulation: Docker Desktop ships it, and on Linux you can register it with ` +

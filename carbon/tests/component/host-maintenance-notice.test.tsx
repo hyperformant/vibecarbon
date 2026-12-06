@@ -63,7 +63,7 @@ describe('HostMaintenanceNotice', () => {
     ).toBeTruthy();
     const body = screen.getByText(/Security updates are installed on/);
     expect(body.textContent).toBe(
-      'Security updates are installed on web-1 and take effect after a restart. Nothing restarts on its own. To restart safely, run vibecarbon update production from your project.'
+      'Security updates are installed on web-1 and take effect after a restart. Nothing restarts on its own. To restart safely, run carbon8 update production from your project.'
     );
     expect(screen.getByRole('link', { name: 'How updates work' }).getAttribute('href')).toBe(
       '/docs/cli#update'
@@ -77,7 +77,7 @@ describe('HostMaintenanceNotice', () => {
     );
     renderNotice();
     expect(
-      await screen.findByText(/run vibecarbon update <your environment> from your project/)
+      await screen.findByText(/run carbon8 update <your environment> from your project/)
     ).toBeTruthy();
   });
 
@@ -88,7 +88,7 @@ describe('HostMaintenanceNotice', () => {
     renderNotice();
     expect(
       await screen.findByText(
-        'Not reporting yet: web-2. Run vibecarbon update production once to set it up.'
+        'Not reporting yet: web-2. Run carbon8 update production once to set it up.'
       )
     ).toBeTruthy();
     expect(screen.queryByText('A restart is needed to finish security updates')).toBeNull();

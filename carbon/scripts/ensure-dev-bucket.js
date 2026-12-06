@@ -86,7 +86,7 @@ export function isAuthFailure(error) {
 
 export const AUTH_FAILURE_HELP =
   "the S3 key in .env.local doesn't match the local Garage. Run `node scripts/dev-init.js --force` " +
-  '(this repo), or copy S3_ACCESS_KEY and S3_SECRET_KEY from a fresh `vibecarbon create`';
+  '(this repo), or copy S3_ACCESS_KEY and S3_SECRET_KEY from a fresh `carbon8 create`';
 
 /**
  * Apply CORS once the local S3 is up. Waits (attempts x delayMs) only while

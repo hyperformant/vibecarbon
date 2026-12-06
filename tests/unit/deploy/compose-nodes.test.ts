@@ -160,7 +160,7 @@ describe('reachServer', () => {
   it('fails at the deadline, naming the server and the rerun, and pins nothing', async () => {
     h.sshUp = false;
     await expect(nodes.reachServer(ctx, { ip: '192.0.2.9', fresh: true })).rejects.toThrow(
-      /^Timed out waiting for SSH on 192\.0\.2\.9: .*vibecarbon deploy prod$/,
+      /^Timed out waiting for SSH on 192\.0\.2\.9: .*carbon8 deploy prod$/,
     );
     expect(h.seeded).toEqual([]);
   });

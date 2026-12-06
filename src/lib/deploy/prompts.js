@@ -88,7 +88,7 @@ const MODE_OPTION_TIER = {
 /**
  * The backup schedule and retention this deploy runs with: what the
  * environment recorded (envConfig.backup survives between deploys), else the
- * default. A plain `vibecarbon deploy <env>` therefore keeps the recorded
+ * default. A plain `carbon8 deploy <env>` therefore keeps the recorded
  * values and never resets them.
  *
  * @param {{backup?: {schedule?: string, retentionDays?: number|string}}} envConfig
@@ -256,8 +256,8 @@ export async function resolveDeployMode(args, envConfig, { seeded = false, envir
             `mode on record, so -mode ${asked} would deploy ${was} again. it has no data to ` +
             `keep yet, so to start it over as ${asked}, destroy what that deploy made, then ` +
             'deploy it with the new mode:',
-          `vibecarbon destroy ${name}`,
-          `vibecarbon deploy ${name} -mode ${asked}`,
+          `carbon8 destroy ${name}`,
+          `carbon8 deploy ${name} -mode ${asked}`,
         ].join('\n'),
       );
       process.exit(1);
@@ -268,20 +268,20 @@ export async function resolveDeployMode(args, envConfig, { seeded = false, envir
     // and asks which (resolveRestoreLineage), so the line says which to pick.
     const rebuild = isComposeTier(asked)
       ? [
-          `vibecarbon deploy ${name} -mode ${asked}`,
-          `vibecarbon restore ${name} -source latest`,
+          `carbon8 deploy ${name} -mode ${asked}`,
+          `carbon8 restore ${name} -source latest`,
           'since the new database keeps backups too, restore asks which lineage to restore and ' +
             "prints a command for each: run the one for the old database's lineage, not the " +
             'one recorded for this environment.',
         ]
-      : [`vibecarbon deploy ${name} -mode ${asked} -restore latest`];
+      : [`carbon8 deploy ${name} -mode ${asked} -restore latest`];
     p.log.error(
       [
         `${name} runs ${was}, and a deploy keeps a running environment's mode, so -mode ` +
           `${asked} would deploy ${was} again. to rebuild it as ${asked}, back it up, destroy ` +
           'it, then deploy it with the new mode and its data from that backup:',
-        `vibecarbon backup ${name} -action create`,
-        `vibecarbon destroy ${name}`,
+        `carbon8 backup ${name} -action create`,
+        `carbon8 destroy ${name}`,
         ...rebuild,
       ].join('\n'),
     );
@@ -481,7 +481,7 @@ const ENV_NAME_FORMAT = /^[a-z][a-z0-9-]{0,19}$/;
 
 /**
  * Ask which environment to deploy when none was named. A bare
- * `vibecarbon deploy` used to go straight to "prod" without a pause, so a
+ * `carbon8 deploy` used to go straight to "prod" without a pause, so a
  * first deploy never offered the choice. `prod` stays the default: Enter
  * accepts it. Skipped for `-y` and non-interactive runs, which keep the
  * silent `prod` default.
@@ -550,7 +550,7 @@ export class StorageBucketMismatchError extends Error {
   constructor(envName, persisted, expected) {
     super(
       `Environment "${envName}" is configured for bucket "${persisted}", but its app bucket is now "${expected}" (one bucket per environment). ` +
-        `To keep using the old bucket, set environments.${envName}.s3.bucketPin to "${persisted}" in .vibecarbon/state.json. ` +
+        `To keep using the old bucket, set environments.${envName}.s3.bucketPin to "${persisted}" in .carbon8/state.json. ` +
         `Or copy the objects across and redeploy: for a bucket that kept this environment's files under "${envName}/" run ` +
         `aws s3 sync s3://${persisted}/${envName}/ s3://${expected}/, ` +
         `for one that kept them at the root run aws s3 sync s3://${persisted} s3://${expected}; ` +
@@ -601,7 +601,7 @@ export function resolveEnvStorage(envName, envConfig, projectConfig) {
  * Hetzner; security plan R2). Skipping is a fine answer: the env stays on the
  * `shared` tier, where the app holds the deploy's own key. Pasting moves it to
  * `fenced` on the next deploy: the app gets this key, and every other
- * vibecarbon bucket in the project denies it.
+ * carbon8 bucket in the project denies it.
  *
  * @param {{ environment: string, projectName?: string }} args
  * @returns {Promise<{ accessKey: string, secretKey: string } | null>} null when skipped
@@ -613,14 +613,14 @@ export async function promptAppStorageKey({ environment, projectName }) {
       `${c.dim('   └─')} Pick ${c.info(projectName || 'your-project')} → ${c.info('Security')} → ${c.info('S3 credentials')}`,
       '',
       `${c.bold('2.')} Click ${c.boldCyan('Generate credentials')}`,
-      `${c.dim('   └─')} Description: ${c.info(`"${projectName || 'vibecarbon'}-${environment}-app"`)}`,
+      `${c.dim('   └─')} Description: ${c.info(`"${projectName || 'carbon8'}-${environment}-app"`)}`,
       '',
       `${c.bold('3.')} Copy both values ${c.dim('(the secret is only shown once)')} and paste them below.`,
       '',
       c.dim(`This must be a NEW key, not the one deploys use. ${environment}'s app gets it,`),
-      c.dim('and every other vibecarbon bucket in the project denies it: the Pulumi state,'),
+      c.dim('and every other carbon8 bucket in the project denies it: the Pulumi state,'),
       c.dim("the backups, and the other environments' uploads."),
-      c.dim('It can still list bucket names and use buckets vibecarbon does not manage.'),
+      c.dim('It can still list bucket names and use buckets carbon8 does not manage.'),
     ].join('\n'),
     `App storage key for ${environment}`,
   );
@@ -700,11 +700,11 @@ function unorderableDefaultRefusal(
           line: `${cause}, and no other standby location on this continent has one either`,
           hint:
             '-server-type sizes the primary and its standby together; name one that is in ' +
-            `stock in both locations, and deploy again:\n  vibecarbon deploy ${environment} -server-type <type>`,
+            `stock in both locations, and deploy again:\n  carbon8 deploy ${environment} -server-type <type>`,
         }
       : {
           line: `${cause}, and none is orderable in the other regions on this continent either`,
-          hint: `name a server type that is in stock, and deploy again:\n  vibecarbon deploy ${environment} -server-type <type>`,
+          hint: `name a server type that is in stock, and deploy again:\n  carbon8 deploy ${environment} -server-type <type>`,
         };
   }
   const options = nearby.map(({ location, monthly, est, types }) => {
@@ -713,7 +713,7 @@ function unorderableDefaultRefusal(
   });
   return {
     line: `${cause}; orderable nearby: ${options.join(', ')}`,
-    hint: `deploy in ${nearby[0].location}, the cheapest of those, with:\n  vibecarbon deploy ${environment} ${standby ? '-standby-region' : '-region'} ${nearby[0].location}`,
+    hint: `deploy in ${nearby[0].location}, the cheapest of those, with:\n  carbon8 deploy ${environment} ${standby ? '-standby-region' : '-region'} ${nearby[0].location}`,
   };
 }
 
@@ -808,11 +808,11 @@ export async function gatherDeploymentConfig(args) {
   console.clear();
   printBanner();
   printUpdateNotice();
-  p.intro(`${c.bold('vibecarbon deploy')} ${c.dim(`v${VERSION}`)}`);
+  p.intro(`${c.bold('carbon8 deploy')} ${c.dim(`v${VERSION}`)}`);
 
   const projectConfig = loadProjectConfig();
   if (!projectConfig) {
-    p.log.error('No Vibecarbon project found. Run this command from your project directory.');
+    p.log.error('No Carbon8 project found. Run this command from your project directory.');
     process.exit(1);
   }
 
@@ -898,7 +898,7 @@ export async function gatherDeploymentConfig(args) {
             'type: it would resize the primary and the standby in place at the same time, with ' +
             `nothing to fail over to while both are down. To move it to ${args.serverType}, use ` +
             'scale, which never resizes both sides at once:',
-          `vibecarbon scale ${environment} -type ${args.serverType}`,
+          `carbon8 scale ${environment} -type ${args.serverType}`,
         ].join('\n'),
       );
       process.exit(1);
@@ -992,7 +992,7 @@ export async function gatherDeploymentConfig(args) {
   // The live catalog loads straight after the API token, which it needs. The
   // region, server types (and the ARM guard) and the HA standby all resolve
   // from it, BEFORE the object-storage keys: the guard needs nothing from S3,
-  // and a persisted ARM type in .vibecarbon.json is a dead end, so refuse it
+  // and a persisted ARM type in .carbon8.json is a dead end, so refuse it
   // before asking the operator for (and live-verifying) secrets the run can
   // never use. The only questions here are the region and the HA standby,
   // both priced from this catalog.
@@ -1052,7 +1052,7 @@ export async function gatherDeploymentConfig(args) {
     // when a role-specific value isn't set. Matches the compose case's simpler
     // mental model and lets e2e pin the whole cluster to a single known-good
     // SKU. (`args.serverType` comes from `deploy -server-type <id>` or a
-    // programmatic caller; the per-role values from `.vibecarbon.json` / the
+    // programmatic caller; the per-role values from `.carbon8.json` / the
     // interactive prompt. `scale` is the command that takes `-type`.)
     const blanket = args.serverType || envConfig.serverType;
     const chosen = {
@@ -1100,15 +1100,15 @@ export async function gatherDeploymentConfig(args) {
   if (minRamGb.compose && typeof composeRam === 'number' && composeRam < minRamGb.compose) {
     p.log.warn(
       `${serverType} has ${composeRam} GB of RAM, and the observability add-on needs ` +
-        `${minRamGb.compose} GB. To move to a bigger server:\n  vibecarbon scale ${environment}`,
+        `${minRamGb.compose} GB. To move to a bigger server:\n  carbon8 scale ${environment}`,
     );
   }
 
   // Guard every resolved type. The region defaults and any option list are
   // amd64 by construction (the provider catalogs drop ARM and
   // lib/server-types.js filters the builders), so what this actually catches is
-  // an operator-authored `.vibecarbon.json` — the one path that reaches Pulumi
-  // without passing a prompt. vibecarbon is x86-64 only; see
+  // an operator-authored `.carbon8.json`: the one path that reaches Pulumi
+  // without passing a prompt. carbon8 is x86-64 only; see
   // src/lib/deploy/platform.js. Failing here is deliberate: a deploy is
   // attended and the config is one edit away, so it's better than silently
   // provisioning ARM hardware the app image cannot exec on.
@@ -1119,7 +1119,7 @@ export async function gatherDeploymentConfig(args) {
     ['workerServerType', workerServerType],
   ]) {
     try {
-      Provider.assertAmd64ServerType(value, `.vibecarbon/state.json ${label}`);
+      Provider.assertAmd64ServerType(value, `.carbon8/state.json ${label}`);
     } catch (err) {
       p.log.error(err.message);
       process.exit(1);
@@ -1134,7 +1134,7 @@ export async function gatherDeploymentConfig(args) {
     );
     p.log.info(
       `${Provider.NAME} lists its server types at ${link(Provider.PRICING_URL)}; name one of them, ` +
-        `or leave -server-type out for the default size:\n  vibecarbon deploy ${environment}`,
+        `or leave -server-type out for the default size:\n  carbon8 deploy ${environment}`,
     );
     process.exit(1);
   }
@@ -1313,7 +1313,7 @@ export async function gatherDeploymentConfig(args) {
   // DIGITALOCEAN_STORAGE_REGION) wins over project
   // config so operators can route the Pulumi-state + backup buckets to a
   // different object-storage region during a regional incident without
-  // editing .vibecarbon.json. Mirrors TOKEN_ENV's role for the cloud API.
+  // editing .carbon8.json. Mirrors TOKEN_ENV's role for the cloud API.
   // Surfaced after 2026-04-29 nbg1 OS degradation killed both HA scenarios
   // on Pulumi backend ops (lock delete 503, history save 504, checkpoint
   // read conn-reset) — polymorphic over Provider since B6 so it applies to

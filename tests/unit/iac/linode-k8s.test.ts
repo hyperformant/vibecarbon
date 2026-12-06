@@ -68,7 +68,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -88,7 +88,7 @@ const baseConfig = {
   apiToken: 'linode_test_token_1234',
   allowedSshIps: ['203.0.113.5/32', '2001:db8::1/128'],
   allowedK8sApiIps: ['203.0.113.6/32'],
-  labels: { 'managed-by': 'vibecarbon' },
+  labels: { 'managed-by': 'carbon8' },
   // The CLI always passes one (lib/iac/k3s-token.js). Sentinel only.
   k3sToken: 'SENTINEL-k3s-token',
 };
@@ -572,6 +572,6 @@ describe('LinodeProvider k8s constants', () => {
   it('pins the image, CIDR and storage class', () => {
     expect(LinodeProvider.OS_IMAGE).toBe('linode/ubuntu26.04');
     expect(LinodeProvider.DEFAULT_VPC_CIDR).toBe('10.0.1.0/24');
-    expect(LinodeProvider.K8S_STORAGE_CLASS).toBe('linode-block-storage-vibecarbon');
+    expect(LinodeProvider.K8S_STORAGE_CLASS).toBe('linode-block-storage-carbon8');
   });
 });

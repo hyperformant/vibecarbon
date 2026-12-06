@@ -37,7 +37,7 @@ function fakeProvider(statics: Record<string, unknown>) {
               {
                 id: 7,
                 name: 'proj-prod-worker-x',
-                labels: { project: 'proj', environment: 'prod', 'managed-by': 'vibecarbon' },
+                labels: { project: 'proj', environment: 'prod', 'managed-by': 'carbon8' },
               },
             ],
             complete: true,
@@ -108,7 +108,7 @@ function makeCtx(tier: string, stackEnvs: string[], purge: boolean) {
     },
     spinner,
     tracker: { spinner: () => spinner },
-    cwd: '/tmp/vibecarbon-retry-hints-nowhere',
+    cwd: '/tmp/carbon8-retry-hints-nowhere',
   };
 }
 
@@ -126,11 +126,11 @@ async function run(effect: string, ctx: ReturnType<typeof makeCtx>): Promise<Lin
 /** Every rerun a line names, and the lines of `cls` that name one. */
 function reruns(lines: Line[]) {
   return lines.flatMap((l) =>
-    [...(l.hint ?? '').matchAll(/`(vibecarbon destroy[^`]*)`/g)].map((m) => m[1]),
+    [...(l.hint ?? '').matchAll(/`(carbon8 destroy[^`]*)`/g)].map((m) => m[1]),
   );
 }
 const naming = (lines: Line[], cls: string) =>
-  lines.filter((l) => l.resourceClass === cls && /`vibecarbon destroy /.test(l.hint ?? ''));
+  lines.filter((l) => l.resourceClass === cls && /`carbon8 destroy /.test(l.hint ?? ''));
 
 beforeEach(() => {
   world.pulumi = 'clean';
@@ -138,8 +138,8 @@ beforeEach(() => {
 });
 
 describe.each([
-  ['a -purge destroy', true, 'vibecarbon destroy prod -purge'],
-  ['a plain destroy', false, 'vibecarbon destroy prod'],
+  ['a -purge destroy', true, 'carbon8 destroy prod -purge'],
+  ['a plain destroy', false, 'carbon8 destroy prod'],
 ])('%s names its own rerun', (_, purge, command) => {
   it('compose: the reserved IP label check and the server sweep', async () => {
     world.Provider = fakeProvider({ COMPOSE_FLOATING_IP: true });

@@ -239,7 +239,7 @@ describe('parseFlagsOrExit', () => {
     vi.restoreAllMocks();
   });
 
-  // Regression (2026-07-16): `vibecarbon console -h` exited(1) with
+  // Regression (2026-07-16): `carbon8 console -h` exited(1) with
   // "missing required argument: node" — and hinted at `console -h` — because
   // the error branch ran before the -h branch. Asking for help must never
   // require valid arguments.

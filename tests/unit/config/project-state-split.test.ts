@@ -1,6 +1,6 @@
 /**
- * The project file is two files: `.vibecarbon.json` (config, committed) and
- * `.vibecarbon/state.json` (state, git-ignored). lib/config.js merges them on
+ * The project file is two files: `.carbon8.json` (config, committed) and
+ * `.carbon8/state.json` (state, git-ignored). lib/config.js merges them on
  * read and splits them on write by PROJECT_KEY_OWNER, so every caller keeps
  * seeing one object.
  */
@@ -19,14 +19,14 @@ import {
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 let dir: string;
-const configPath = () => join(dir, '.vibecarbon.json');
-const statePath = () => join(dir, '.vibecarbon', 'state.json');
+const configPath = () => join(dir, '.carbon8.json');
+const statePath = () => join(dir, '.carbon8', 'state.json');
 const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf-8'));
 const text = (path: string) => readFileSync(path, 'utf-8');
 const seedConfig = (config: unknown) =>
   writeFileSync(configPath(), `${JSON.stringify(config, null, 2)}\n`);
 const seedState = (state: unknown) => {
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
   writeFileSync(statePath(), `${JSON.stringify(state, null, 2)}\n`);
 };
 
@@ -35,11 +35,11 @@ beforeEach(() => {
 });
 
 describe('the write splits by owner', () => {
-  it('names the state file under the git-ignored .vibecarbon directory', () => {
-    expect(STATE_FILE).toBe(join('.vibecarbon', 'state.json'));
+  it('names the state file under the git-ignored .carbon8 directory', () => {
+    expect(STATE_FILE).toBe(join('.carbon8', 'state.json'));
   });
 
-  it('an environment goes to the state file, with rev 1, and never to .vibecarbon.json', () => {
+  it('an environment goes to the state file, with rev 1, and never to .carbon8.json', () => {
     seedConfig({ projectName: 'myapp' });
     updateProjectConfig((config) => {
       config.environments = { prod: { region: 'fsn1' } };
@@ -72,7 +72,7 @@ describe('the write splits by owner', () => {
       dir,
     );
     expect(readJson(configPath())).toEqual({ projectName: 'myapp', services: {} });
-    expect(existsSync(join(dir, '.vibecarbon'))).toBe(false);
+    expect(existsSync(join(dir, '.carbon8'))).toBe(false);
   });
 
   it('a no-op mutator writes neither file', () => {
@@ -95,7 +95,7 @@ describe('the write splits by owner', () => {
   it('writes the config file first, so a failed state write leaves the config change in place', () => {
     seedConfig({ projectName: 'myapp', services: {} });
     // A regular file where the directory belongs: the state write cannot happen.
-    writeFileSync(join(dir, '.vibecarbon'), 'in the way');
+    writeFileSync(join(dir, '.carbon8'), 'in the way');
     expect(() =>
       updateProjectConfig((config) => {
         config.services = { redis: true };
@@ -103,7 +103,7 @@ describe('the write splits by owner', () => {
       }, dir),
     ).toThrow();
     expect(readJson(configPath())).toEqual({ projectName: 'myapp', services: { redis: true } });
-    expect(existsSync(join(dir, '.vibecarbon.json.lock'))).toBe(false);
+    expect(existsSync(join(dir, '.carbon8.json.lock'))).toBe(false);
   });
 
   it('refuses a key the table does not know, and changes neither file', () => {
@@ -116,8 +116,8 @@ describe('the write splits by owner', () => {
         config.surprise = 1;
       }, dir),
     ).toThrow(
-      '"surprise" is not a key vibecarbon keeps, so the project config was not saved. ' +
-        'Remove it from .vibecarbon.json, then run this again.',
+      '"surprise" is not a key carbon8 keeps, so the project config was not saved. ' +
+        'Remove it from .carbon8.json, then run this again.',
     );
     expect([text(configPath()), text(statePath())]).toEqual(before);
   });
@@ -131,8 +131,8 @@ describe('the write splits by owner', () => {
         config.environments.prod.region = 'fsn1';
       }, dir),
     ).toThrow(
-      '"surprise" is not a key vibecarbon keeps, so the project config was not saved. ' +
-        'Remove it from .vibecarbon/state.json, then run this again.',
+      '"surprise" is not a key carbon8 keeps, so the project config was not saved. ' +
+        'Remove it from .carbon8/state.json, then run this again.',
     );
     expect([text(configPath()), text(statePath())]).toEqual(before);
   });
@@ -143,7 +143,7 @@ describe('the write splits by owner', () => {
       updateProjectConfig((config) => {
         config.rev = 9;
       }, dir),
-    ).toThrow(/"rev" is not a key vibecarbon keeps/);
+    ).toThrow(/"rev" is not a key carbon8 keeps/);
   });
 });
 
@@ -160,7 +160,7 @@ describe('the read merges both files', () => {
     expect(loadProjectConfig(dir)).toEqual(merged);
   });
 
-  it('a state key typed into .vibecarbon.json is read, and the next write puts it in the state file', () => {
+  it('a state key typed into .carbon8.json is read, and the next write puts it in the state file', () => {
     seedConfig({ projectName: 'myapp', environments: { prod: { region: 'fsn1' } } });
     expect(readProjectConfigFile(dir).environments.prod.region).toBe('fsn1');
     expect(loadProjectConfig(dir).environments.prod.region).toBe('fsn1');
@@ -175,8 +175,8 @@ describe('the read merges both files', () => {
     seedConfig({ projectName: 'myapp', environments: { prod: {} } });
     seedState({ rev: 1, environments: { prod: {} } });
     const message =
-      '"environments" is in both .vibecarbon.json and .vibecarbon/state.json. vibecarbon keeps it ' +
-      'in .vibecarbon/state.json, so remove it from .vibecarbon.json, then run this again.';
+      '"environments" is in both .carbon8.json and .carbon8/state.json. carbon8 keeps it ' +
+      'in .carbon8/state.json, so remove it from .carbon8.json, then run this again.';
     expect(() => readProjectConfigFile(dir)).toThrow(message);
     expect(() => updateProjectConfig(() => {}, dir)).toThrow(message);
   });
@@ -185,8 +185,8 @@ describe('the read merges both files', () => {
     seedConfig({ projectName: 'myapp', surprise: 1 });
     seedState({ rev: 1, surprise: 2 });
     const message =
-      '"surprise" is in both .vibecarbon.json and .vibecarbon/state.json, and it is not a key ' +
-      'vibecarbon keeps. Remove it from both, then run this again.';
+      '"surprise" is in both .carbon8.json and .carbon8/state.json, and it is not a key ' +
+      'carbon8 keeps. Remove it from both, then run this again.';
     expect(() => readProjectConfigFile(dir)).toThrow(message);
     expect(() => updateProjectConfig(() => {}, dir)).toThrow(message);
   });
@@ -200,7 +200,7 @@ describe('the read merges both files', () => {
     ['null', 'null'],
   ])('a state file that holds %s is refused, never replaced', (_what, body) => {
     seedConfig({ projectName: 'myapp' });
-    mkdirSync(join(dir, '.vibecarbon'));
+    mkdirSync(join(dir, '.carbon8'));
     writeFileSync(statePath(), body);
     const message = `${statePath()} is not a JSON object; fix it and rerun`;
     const write = () =>
@@ -233,7 +233,7 @@ describe('the read merges both files', () => {
     expect(text(statePath())).toBe(before);
   });
 
-  it('a .vibecarbon.json that is not an object is refused the same way', () => {
+  it('a .carbon8.json that is not an object is refused the same way', () => {
     writeFileSync(configPath(), '[]');
     const message = `${configPath()} is not a JSON object; fix it and rerun`;
     expect(() => readProjectConfigFile(dir)).toThrow(new Error(message));
@@ -245,7 +245,7 @@ describe('the read merges both files', () => {
 
   it('a state file that is not JSON names the file, on read and on write', () => {
     seedConfig({ projectName: 'myapp' });
-    mkdirSync(join(dir, '.vibecarbon'));
+    mkdirSync(join(dir, '.carbon8'));
     writeFileSync(statePath(), '{ not json');
     const message = new RegExp(
       `^${statePath().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not valid JSON \\(.+\\); fix it and rerun$`,
@@ -254,7 +254,7 @@ describe('the read merges both files', () => {
     expect(() => updateProjectConfig(() => {}, dir)).toThrow(message);
   });
 
-  it('no .vibecarbon.json is no project, even with a state file', () => {
+  it('no .carbon8.json is no project, even with a state file', () => {
     seedState({ rev: 1, environments: { prod: {} } });
     expect(readProjectConfigFile(dir)).toBeNull();
   });
@@ -271,7 +271,7 @@ describe('the state file as bytes', () => {
     expect(readStateFileBytes(dir)?.equals(readFileSync(statePath()))).toBe(true);
   });
 
-  it('adoptStateFile writes the given bytes when there was no file, and makes .vibecarbon/', () => {
+  it('adoptStateFile writes the given bytes when there was no file, and makes .carbon8/', () => {
     seedConfig({ projectName: 'myapp' });
     const copy = Buffer.from('{"rev":7,"environments":{"prod":{"region":"fsn1"}}}');
     expect(adoptStateFile(copy, null, dir)).toBe(true);

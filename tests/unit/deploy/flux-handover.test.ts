@@ -77,7 +77,7 @@ const { assertReadyForFlux, handOverCluster } = await import(
   '../../../src/lib/deploy/k8s/flux-handover.js'
 );
 
-const kubeconfigPath = '/project/.vibecarbon/kubeconfig-prod-standby';
+const kubeconfigPath = '/project/.carbon8/kubeconfig-prod-standby';
 const ghcrPull = { mode: 'public' as const };
 /** The cluster the handover reads first (readFluxHandoverBlockers), and its reads. */
 let live: FakeHandoverCluster = readyHandoverCluster();
@@ -130,7 +130,7 @@ describe('assertReadyForFlux on a cluster whose app secret a deploy with this ve
     'address, not https://shop.example.com. the app flux runs reads its address from that ' +
     'secret, and a deploy with this version is what writes it there, so handed over now the ' +
     'app would start on the wrong address. deploy once with this version, then run configure ' +
-    'cicd again: vibecarbon deploy prod';
+    'cicd again: carbon8 deploy prod';
 
   it('refuses with a read alone, naming the deploy to run', async () => {
     live = oldHandoverCluster();

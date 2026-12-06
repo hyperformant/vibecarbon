@@ -17,7 +17,7 @@ export interface AdminService {
   /** Where k8s routes the panel: this path under the app's own origin. */
   adminPath: string;
   /**
-   * The add-on this panel belongs to, by the name `vibecarbon add` knows it by.
+   * The add-on this panel belongs to, by the name `carbon8 add` knows it by.
    * It shows when the server says the add-on is on (useEnabledServices).
    */
   addon?: string;
@@ -91,10 +91,10 @@ export function getServiceUrl(
 
   if (hostname.includes('localhost')) {
     // Dev: subdomain routing via docker-compose (e.g., grafana.localhost).
-    // Port-shifted stacks (DEV_PORT_OFFSET, set by `vibecarbon up` when
+    // Port-shifted stacks (DEV_PORT_OFFSET, set by `carbon8 up` when
     // another project holds the defaults) serve traefik at 80+offset. A
     // port-less link would land on whichever OTHER project owns :80.
-    // VITE_DEV_PORT_OFFSET is the client-visible twin `vibecarbon up`
+    // VITE_DEV_PORT_OFFSET is the client-visible twin `carbon8 up`
     // writes alongside DEV_PORT_OFFSET.
     const offset = Number(import.meta.env.VITE_DEV_PORT_OFFSET || 0);
     const traefikPort = 80 + offset;

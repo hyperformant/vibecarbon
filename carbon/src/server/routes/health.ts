@@ -19,7 +19,7 @@ const healthRoutes = new Hono<{ Variables: HonoVariables }>();
 // (pending, or terminal: skipped / refused / failed, see auth/admin-status.ts).
 // `migrationStatus` (pending | applied | failed, plus `migrationError`, a
 // SQLSTATE, when failed) says whether the database migrations are applied
-// (db/migration-status.ts). `vibecarbon deploy` waits for both, and stops
+// (db/migration-status.ts). `carbon8 deploy` waits for both, and stops
 // early on a terminal status.
 healthRoutes.get('/', (c) => {
   const migrationError = getMigrationError();

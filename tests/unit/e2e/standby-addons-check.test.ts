@@ -205,7 +205,7 @@ describe('promoted_addons_ready', () => {
     run.calls = calls;
     return run;
   };
-  it('passes when every vibecarbon add-on deployment is ready', async () => {
+  it('passes when every carbon8 add-on deployment is ready', async () => {
     const run = runner(deployments(['n8n', 1], ['metabase', 2], ['redis', 1], ['app', 2]));
     const c = clock();
     expect((await checkPromotedAddonsReady({ ...k8s, primaryIp: IP, run, ...c })).status).toBe(
@@ -285,7 +285,7 @@ describe('n8n_key_shared', () => {
       expect(cmd).toContain('N8N_ENCRYPTION_KEY');
       expect(cmd).not.toMatch(/echo "?\$v/);
     }
-    expect(buildN8nKeyFingerprintCommand('k8s-ha', P)).toContain('vibecarbon-infra-secrets');
+    expect(buildN8nKeyFingerprintCommand('k8s-ha', P)).toContain('carbon8-infra-secrets');
     expect(buildN8nKeyFingerprintCommand('compose-ha', P)).toContain('/opt/quorum/.env');
   });
   it('passes on equal fingerprints', async () => {

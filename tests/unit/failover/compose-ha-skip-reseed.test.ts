@@ -4,7 +4,7 @@
  *
  * Live RCA (compose-ha 2026-07-07): with WireGuard replication finally healthy,
  * the standby was STREAMING at failover time. The pre-promotion re-seed then
- * staged a `pg_basebackup -S vibecarbon_standby_slot` while the standby's own
+ * staged a `pg_basebackup -S carbon8_standby_slot` while the standby's own
  * walreceiver still held that persistent slot — pg_basebackup aborted with
  * "replication slot is active for PID …". The fix: read the standby's
  * pg_stat_wal_receiver; if it is streaming, skip the basebackup entirely (parity
@@ -48,7 +48,7 @@ async function roleSurface(ip: string, command: string): Promise<string | undefi
     roleFiles.set(ip, wrote);
     return `WALG_ROLE_FILE=${wrote}\n`;
   }
-  if (command.includes('.vibecarbon-role') && command.includes('WALG_ROLE_FILE')) {
+  if (command.includes('.carbon8-role') && command.includes('WALG_ROLE_FILE')) {
     return `WALG_ROLE_FILE=${roleFiles.get(ip) ?? ''}\n`;
   }
   return undefined;
@@ -132,7 +132,7 @@ vi.mock('../../../src/lib/deploy/utils.js', async (orig) => {
   };
 });
 
-// The journal and the role swap write .vibecarbon.json: patch a fresh copy of
+// The journal and the role swap write .carbon8.json: patch a fresh copy of
 // the fixture and record the writes instead.
 vi.mock('../../../src/lib/config.js', async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
@@ -375,8 +375,8 @@ describe('failoverComposeHA — standby already streaming', () => {
     const promote = sshCalls.findIndex((c) => c.command.includes('pg_promote'));
     expect(arm).toBeGreaterThanOrEqual(0);
     expect(arm).toBeLessThan(promote);
-    // On the host, through the one writer: /opt/<project>/.vibecarbon-role.
-    expect(sshCalls[arm].command).toContain('/opt/myapp/.vibecarbon-role');
+    // On the host, through the one writer: /opt/<project>/.carbon8-role.
+    expect(sshCalls[arm].command).toContain('/opt/myapp/.carbon8-role');
     // No db recreate, whatever spelling: the old one ran through compose's `up`.
     expect(sshCalls.some((c) => c.command.includes('up -d --no-deps db'))).toBe(false);
   });

@@ -216,8 +216,8 @@ describe('loadCloudInit roles', () => {
       expect(db).toContain('echo "k3s database node installation complete!"');
       // The host reporter reaches the db node over SSH (prePullImages), so
       // its user data leaves the snippet out, and only that.
-      expect(worker).toContain('vibecarbon-host-reporter.path');
-      expect(db).not.toContain('vibecarbon-host-reporter.path');
+      expect(worker).toContain('carbon8-host-reporter.path');
+      expect(db).not.toContain('carbon8-host-reporter.path');
     },
   );
 

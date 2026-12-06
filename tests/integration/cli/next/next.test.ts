@@ -1,5 +1,5 @@
 /**
- * vibecarbon ? / vibecarbon next, the "what's next" guide.
+ * carbon8 ? / carbon8 next, the "what's next" guide.
  *
  * The harness spawns the CLI with piped stdin, so `process.stdin.isTTY` is
  * always false in these runs: every case here exercises the off-TTY,
@@ -43,7 +43,7 @@ function dockerRunningStub() {
   ]);
 }
 
-describe('vibecarbon ? / vibecarbon next', () => {
+describe('carbon8 ? / carbon8 next', () => {
   let project: string | null = null;
   let stubs: ReturnType<typeof installExecStubs> | null = null;
 
@@ -54,10 +54,10 @@ describe('vibecarbon ? / vibecarbon next', () => {
     stubs = null;
   });
 
-  it('next -h prints help mentioning vibecarbon ?', () => {
+  it('next -h prints help mentioning carbon8 ?', () => {
     const r = runCli('next', ['-h'], { cwd: process.cwd() });
     assertSuccess(r);
-    assertExitWith(r, 0, 'vibecarbon ?');
+    assertExitWith(r, 0, 'carbon8 ?');
   });
 
   it('? -h exits 0', () => {
@@ -70,15 +70,15 @@ describe('vibecarbon ? / vibecarbon next', () => {
     assertExitWith(r, 1, /unknown flag/i);
   });
 
-  it('in an empty directory, points at vibecarbon create and never the generic project-guard message', () => {
+  it('in an empty directory, points at carbon8 create and never the generic project-guard message', () => {
     const dir = createTempDir('vc-next-empty-');
     const r = runCli('?', [], { cwd: dir, timeoutMs: 30_000 });
     assertSuccess(r);
-    expect(r.stdout).toContain('vibecarbon create');
-    expect(r.stdout).not.toContain('Not in a Vibecarbon project directory.');
+    expect(r.stdout).toContain('carbon8 create');
+    expect(r.stdout).not.toContain('Not in a Carbon8 project directory.');
   });
 
-  it('a project with docker unreachable points at vibecarbon up', () => {
+  it('a project with docker unreachable points at carbon8 up', () => {
     project = realProject();
     stubs = installExecStubs([{ command: 'docker', respond: { exitCode: 1 } }]);
     const r = runCli('next', [], {
@@ -87,10 +87,10 @@ describe('vibecarbon ? / vibecarbon next', () => {
       execStubs: { binPath: stubs.binPath },
     });
     assertSuccess(r);
-    expect(r.stdout).toContain('vibecarbon up');
+    expect(r.stdout).toContain('carbon8 up');
   });
 
-  it('a project with a running local stack points at vibecarbon configure', () => {
+  it('a project with a running local stack points at carbon8 configure', () => {
     project = realProject();
     stubs = dockerRunningStub();
     const r = runCli('next', [], {
@@ -99,10 +99,10 @@ describe('vibecarbon ? / vibecarbon next', () => {
       execStubs: { binPath: stubs.binPath },
     });
     assertSuccess(r);
-    expect(r.stdout).toContain('vibecarbon configure');
+    expect(r.stdout).toContain('carbon8 configure');
   });
 
-  it('a running stack plus a configured feature (SMTP) points at vibecarbon deploy', () => {
+  it('a running stack plus a configured feature (SMTP) points at carbon8 deploy', () => {
     project = realProject();
     stubs = dockerRunningStub();
     appendFileSync(join(project, '.env.local'), '\nSMTP_HOST=smtp.example.com\nSMTP_PASS=x\n');
@@ -112,13 +112,13 @@ describe('vibecarbon ? / vibecarbon next', () => {
       execStubs: { binPath: stubs.binPath },
     });
     assertSuccess(r);
-    expect(r.stdout).toContain('vibecarbon deploy');
+    expect(r.stdout).toContain('carbon8 deploy');
   });
 
   it('a deployed environment shows the operations menu (status, destroy prod)', () => {
     project = realProject();
     stubs = dockerNotRunningStub();
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     // realProject() records no environment; the guide reads `environments`,
     // so it has to be set explicitly here.
@@ -133,8 +133,8 @@ describe('vibecarbon ? / vibecarbon next', () => {
       execStubs: { binPath: stubs.binPath },
     });
     assertSuccess(r);
-    expect(r.stdout).toContain('vibecarbon status');
-    expect(r.stdout).toContain('vibecarbon destroy prod');
+    expect(r.stdout).toContain('carbon8 status');
+    expect(r.stdout).toContain('carbon8 destroy prod');
   });
 
   it('? and next print identical output for the same project state', () => {

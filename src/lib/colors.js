@@ -52,7 +52,7 @@ function versionNumber(v) {
  * - FORCE_HYPERLINK decides outright ('0' or 'false' off, anything else on).
  * - NO_COLOR (non-empty) or FORCE_COLOR=0/false: off, the same switches
  *   clack's own styling (node:util styleText) honors.
- * - Not a TTY (piped, redirected, captured), VIBECARBON_PLAIN, a CI signal
+ * - Not a TTY (piped, redirected, captured), CARBON8_PLAIN, a CI signal
  *   or TERM=dumb: off, as shouldAnimateSpinner (src/lib/cli/progress.js)
  *   decides for the spinner.
  * - On only for a terminal known to render OSC 8: Windows Terminal, VTE
@@ -72,7 +72,7 @@ export function supportsHyperlinks({
   if (env.NO_COLOR) return false;
   if (env.FORCE_COLOR === '0' || env.FORCE_COLOR === 'false') return false;
   if (!stream?.isTTY) return false;
-  if (env.VIBECARBON_PLAIN || env.TERM === 'dumb') return false;
+  if (env.CARBON8_PLAIN || env.TERM === 'dumb') return false;
   if (env.CI || env.CONTINUOUS_INTEGRATION || env.GITHUB_ACTIONS) return false;
   if (env.WT_SESSION) return true;
   if (platform === 'win32') return false;

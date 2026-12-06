@@ -7,7 +7,7 @@ const yippy = {
   configFiles: ['/home/u/repos/yippy/docker-compose.yml'],
   containers: [{ name: 'yippy-db', state: 'exited' }],
 };
-const carbon = { ...yippy, project: 'carbon', workingDir: '/home/u/repos/vibecarbon/carbon' };
+const carbon = { ...yippy, project: 'carbon', workingDir: '/home/u/repos/carbon8/carbon' };
 const live = { ...yippy, project: 'live', workingDir: '/home/u/repos/live' };
 
 function setup(
@@ -86,7 +86,7 @@ describe('removeOrphanStacks', () => {
       initialValue: false,
     });
     expect(t.logs).toContain(
-      "if you moved this project, keep them, then set COMPOSE_PROJECT_NAME=yippy in the new folder's .env before `vibecarbon up` there to reuse them",
+      "if you moved this project, keep them, then set COMPOSE_PROJECT_NAME=yippy in the new folder's .env before `carbon8 up` there to reuse them",
     );
   });
 
@@ -124,7 +124,7 @@ describe('removeOrphanStacks', () => {
     await t.promise;
     expect(t.logs.join('\n')).toContain('yippy (~/repos/yippy), folder is gone');
     expect(t.logs.join('\n')).toContain(
-      'carbon (~/repos/vibecarbon/carbon), started from files that are no longer there',
+      'carbon (~/repos/carbon8/carbon), started from files that are no longer there',
     );
   });
 

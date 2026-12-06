@@ -68,10 +68,10 @@ describe('generateLogoSvgs', () => {
     ]);
   });
 
-  it('every file is an svg on the 1012 canvas', () => {
+  it('every file is an svg on the 1660 canvas of the icon', () => {
     for (const svg of Object.values(build())) {
       expect(svg.trimStart()).toMatch(/^<svg/);
-      expect(viewBoxHeight(svg)).toBe(1012);
+      expect(viewBoxHeight(svg)).toBe(1660);
     }
   });
 
@@ -109,7 +109,7 @@ describe('writeLogoSvgs', () => {
     }
   });
 
-  it('does not overwrite the hex icon', () => {
+  it('does not overwrite the icon', () => {
     writeLogoSvgs('CarbonApp', dir);
     expect(readFileSync(join(dir, 'logo-icon.svg'), 'utf8')).toBe(ICON_SVG);
   });

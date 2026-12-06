@@ -91,7 +91,7 @@ function execTransport(container: string) {
 }
 
 const deltaRootEmpty = (container: string) =>
-  sh(container, 'ls -A /var/lib/vibecarbon/delta 2>/dev/null || true').trim() === '';
+  sh(container, 'ls -A /var/lib/carbon8/delta 2>/dev/null || true').trim() === '';
 
 describeDocker('layer delta delivery (deliverImage) on every target store', () => {
   let work: string;
@@ -104,7 +104,7 @@ describeDocker('layer delta delivery (deliverImage) on every target store', () =
 
   /** Builds app:<version> from the shared context, changing only dist. */
   function buildApp(version: string) {
-    writeFileSync(join(context, 'dist', 'marker'), `vibecarbon layer-delta ${version}\n`);
+    writeFileSync(join(context, 'dist', 'marker'), `carbon8 layer-delta ${version}\n`);
     const tag = `${APP}:${version}`;
     docker('buildx', 'build', '--builder', 'default', '--load', '-q', '-t', tag, context);
     hostTags.add(tag);
@@ -259,7 +259,7 @@ describeDocker('layer delta delivery (deliverImage) on every target store', () =
             JSON.parse(d('image', 'inspect', `${APP}:v1`, '--format', '{{json .RootFS.Layers}}')),
           ).toEqual(hostLayers.v1);
           expect(d('run', '--rm', `${APP}:v1`, 'cat', '/app/dist/marker').trim()).toBe(
-            'vibecarbon layer-delta v1',
+            'carbon8 layer-delta v1',
           );
           expect(d('run', '--rm', `${APP}:v1`, 'node', '-e', 'console.log(1+1)').trim()).toBe('2');
           expect(deltaRootEmpty(variant.name)).toBe(true);
@@ -277,7 +277,7 @@ describeDocker('layer delta delivery (deliverImage) on every target store', () =
           expect(warm.layersSent).toBe(1);
           expect(warm.layersReused).toBe(baseLayers.length + 1);
           expect(d('run', '--rm', `${APP}:v2`, 'cat', '/app/dist/marker').trim()).toBe(
-            'vibecarbon layer-delta v2',
+            'carbon8 layer-delta v2',
           );
           expect(deltaRootEmpty(variant.name)).toBe(true);
         } finally {
@@ -395,7 +395,7 @@ describeDocker('layer delta delivery (deliverImage) on every target store', () =
             'cat',
             '/app/dist/marker',
           ).trim(),
-        ).toBe('vibecarbon layer-delta v2');
+        ).toBe('carbon8 layer-delta v2');
       } finally {
         rmContainers(K3S);
       }

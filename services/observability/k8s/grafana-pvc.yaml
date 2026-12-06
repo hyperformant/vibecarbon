@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: grafana-pvc
   labels:
-    app: vibecarbon-grafana
+    app: carbon8-grafana
     component: observability
 spec:
   accessModes:

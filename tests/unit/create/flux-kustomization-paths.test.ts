@@ -13,7 +13,7 @@ import { createTempDir } from '../../_shared/temp-dir.js';
  * ./k8s/overlays/production-hel1 (standby), overlays no project ever got.
  * On every cluster `configure cicd` set up, that Kustomization failed its
  * build on every reconcile, and the workflow never noticed: it waits on
- * vibecarbon-base only.
+ * carbon8-base only.
  *
  * A Flux path is relative to the root of the repository its GitRepository
  * clones, which is the project itself, so each path is resolved in the k8s/
@@ -55,8 +55,8 @@ function createdK8sTree(): string {
 
 describe('Flux Kustomization paths', () => {
   it('the walk is real: the cluster file, with with at least one Kustomization', () => {
-    expect(clusterFiles).toEqual(expect.arrayContaining(['primary/vibecarbon.yaml']));
-    expect(clusterFiles).toEqual(['primary/vibecarbon.yaml']);
+    expect(clusterFiles).toEqual(expect.arrayContaining(['primary/carbon8.yaml']));
+    expect(clusterFiles).toEqual(['primary/carbon8.yaml']);
     for (const file of clusterFiles) {
       expect(docsOf(file).filter(isFluxKustomization).length, file).toBeGreaterThan(0);
     }

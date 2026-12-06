@@ -56,7 +56,7 @@ export interface RtoRpoFigures {
   gitBranch: string | null;
   mode: string;
   dnsProvider: string | null;
-  /** Whole `vibecarbon failover` invocation, wall-clock. */
+  /** Whole `carbon8 failover` invocation, wall-clock. */
   failoverTotalMs: number;
   /** failover.provisionWorkers substep, when recorded (k8s-ha pilot-light). */
   provisionMs: number | null;

@@ -278,7 +278,7 @@ describe('awaitAppAdminReady (k8s, k8s-ha)', () => {
     expect(argv.slice(0, 8)).toEqual([
       'kubectl',
       '-n',
-      'vibecarbon',
+      'carbon8',
       'exec',
       'deploy/app',
       '-c',
@@ -314,7 +314,7 @@ describe('awaitAppAdminReady (k8s, k8s-ha)', () => {
     await expect(
       awaitAppAdminReady({ env: {}, exec, sleep: async () => {}, budgetMs: 60_000 }),
     ).rejects.toThrow(
-      /super admin is not ready: the app refused[\s\S]*kubectl -n vibecarbon logs deploy\/app -c app/,
+      /super admin is not ready: the app refused[\s\S]*kubectl -n carbon8 logs deploy\/app -c app/,
     );
     expect(exec).toHaveBeenCalledTimes(1);
   });
@@ -334,7 +334,7 @@ describe('awaitAppAdminReady (k8s, k8s-ha)', () => {
         },
       }),
     ).rejects.toThrow(
-      /has not reported its super admin ready[\s\S]*kubectl -n vibecarbon logs deploy\/app -c app/,
+      /has not reported its super admin ready[\s\S]*kubectl -n carbon8 logs deploy\/app -c app/,
     );
   });
 });

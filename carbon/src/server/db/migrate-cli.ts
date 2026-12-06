@@ -33,7 +33,7 @@ export async function runMigrateStep(
   if (!appPassword) {
     throw new Error(
       'APP_DB_PASSWORD is not set, so the app database role cannot be set up. ' +
-        'Run `vibecarbon upgrade` to generate it'
+        'Run `carbon8 upgrade` to generate it'
     );
   }
   return onOwnConnection(connection, async (client) => {

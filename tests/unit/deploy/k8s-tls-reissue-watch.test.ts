@@ -2,10 +2,10 @@
  * Observability for a re-issue of a restored k8s TLS certificate
  * (src/lib/deploy/k8s/tls-reissue-watch.js).
  *
- * On DO k8s-ha runs the deploy restored Secret/vibecarbon-tls before
+ * On DO k8s-ha runs the deploy restored Secret/carbon8-tls before
  * `apply -k` created the Certificate, the restored serial was served trusted,
  * and cert-manager still issued a new certificate (CertificateRequest
- * vibecarbon-tls-1, created with the Certificate). These tests pin the
+ * carbon8-tls-1, created with the Certificate). These tests pin the
  * read-only kubectl argv, the parsers, the one-line timing records and the
  * one-shot warning: a request created after the restore warns with
  * cert-manager's reason, no such request stays silent, and anything
@@ -19,7 +19,7 @@ const RESTORED_AT = '2026-11-01T10:00:05.400Z';
 
 const certificateJson = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
-    metadata: { name: 'vibecarbon-tls', creationTimestamp: '2026-11-01T10:00:07Z' },
+    metadata: { name: 'carbon8-tls', creationTimestamp: '2026-11-01T10:00:07Z' },
     status: {
       revision: 1,
       conditions: [
@@ -34,7 +34,7 @@ const requestItem = (name: string, created: string, revision = '1') => ({
     name,
     creationTimestamp: created,
     annotations: {
-      'cert-manager.io/certificate-name': 'vibecarbon-tls',
+      'cert-manager.io/certificate-name': 'carbon8-tls',
       'cert-manager.io/certificate-revision': revision,
     },
   },
@@ -49,7 +49,7 @@ const ev = (reason: string, message: string, at: string) => ({
   reason,
   message,
   lastTimestamp: at,
-  involvedObject: { kind: 'Certificate', name: 'vibecarbon-tls' },
+  involvedObject: { kind: 'Certificate', name: 'carbon8-tls' },
 });
 
 /** A fake quiet runner answering by the argv it is given. */
@@ -116,11 +116,11 @@ describe('argv builders (read-only)', () => {
   it('selects the Certificate events by kind and name, so no window can drop them', () => {
     expect(W.tlsCertificateEventsArgv()).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'get',
       'events',
       '--field-selector',
-      'involvedObject.kind=Certificate,involvedObject.name=vibecarbon-tls',
+      'involvedObject.kind=Certificate,involvedObject.name=carbon8-tls',
       '-o',
       'json',
     ]);
@@ -128,7 +128,7 @@ describe('argv builders (read-only)', () => {
 
   it('reads the Secret through a jsonpath of metadata only, never its data', () => {
     const argv = W.tlsSecretMetaArgv();
-    expect(argv.slice(0, 5)).toEqual(['-n', 'vibecarbon', 'get', 'secret', 'vibecarbon-tls']);
+    expect(argv.slice(0, 5)).toEqual(['-n', 'carbon8', 'get', 'secret', 'carbon8-tls']);
     const out = argv.join(' ');
     expect(out).toContain('jsonpath=');
     expect(out).toContain('.metadata.creationTimestamp');
@@ -209,10 +209,10 @@ describe('parsers', () => {
     expect(W.parseCertificate('nope')).toBeNull();
   });
 
-  it("parseCertificateRequests: only vibecarbon-tls's requests, oldest first, no request body", () => {
+  it("parseCertificateRequests: only carbon8-tls's requests, oldest first, no request body", () => {
     const text = requestsJson([
-      requestItem('vibecarbon-tls-2', '2026-11-01T10:04:00Z', '2'),
-      requestItem('vibecarbon-tls-1', '2026-11-01T10:00:07Z', '1'),
+      requestItem('carbon8-tls-2', '2026-11-01T10:04:00Z', '2'),
+      requestItem('carbon8-tls-1', '2026-11-01T10:00:07Z', '1'),
       {
         metadata: {
           name: 'other-1',
@@ -223,8 +223,8 @@ describe('parsers', () => {
     ]);
     const parsed = W.parseCertificateRequests(text);
     expect(parsed).toEqual([
-      { name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' },
-      { name: 'vibecarbon-tls-2', createdAt: '2026-11-01T10:04:00Z', revision: '2' },
+      { name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' },
+      { name: 'carbon8-tls-2', createdAt: '2026-11-01T10:04:00Z', revision: '2' },
     ]);
     expect(W.parseCertificateRequests('x')).toBeNull();
     expect(W.parseCertificateRequests(requestsJson([]))).toEqual([]);
@@ -236,7 +236,7 @@ describe('parsers', () => {
       ev('Issuing', 'The certificate has been successfully issued', '2026-11-01T10:04:30Z'),
       ev(
         'Requested',
-        'Created new CertificateRequest resource "vibecarbon-tls-1"',
+        'Created new CertificateRequest resource "carbon8-tls-1"',
         '2026-11-01T10:00:08Z',
       ),
     ]);
@@ -256,16 +256,16 @@ describe('parsers', () => {
 
 describe('timing records (one line each)', () => {
   it('the restore line names when it wrote the Secret and the Secret it wrote', async () => {
-    const run = runner({ 'secret vibecarbon-tls': '2026-11-01T10:00:05Z 4321' });
+    const run = runner({ 'secret carbon8-tls': '2026-11-01T10:00:05Z 4321' });
     const line = await W.tlsRestoreTimingLine(run, RESTORED_AT);
     expect(line).toBe(
-      `tls-timing: restore wrote Secret/vibecarbon-tls at ${RESTORED_AT} (created 2026-11-01T10:00:05Z, resourceVersion 4321).`,
+      `tls-timing: restore wrote Secret/carbon8-tls at ${RESTORED_AT} (created 2026-11-01T10:00:05Z, resourceVersion 4321).`,
     );
   });
 
   it('after the apply: when the Certificate was created, and the controller and its lease', async () => {
     const run = runner({
-      'certificate vibecarbon-tls': certificateJson(),
+      'certificate carbon8-tls': certificateJson(),
       'get pods': JSON.stringify({
         items: [
           {
@@ -280,7 +280,7 @@ describe('timing records (one line each)', () => {
     });
     const lines = await W.tlsApplyTimingLines(run);
     expect(lines).toEqual([
-      'tls-timing: Certificate/vibecarbon-tls created 2026-11-01T10:00:07Z.',
+      'tls-timing: Certificate/carbon8-tls created 2026-11-01T10:00:07Z.',
       'tls-timing: cert-manager controller pod cert-manager-b started 2026-11-01T09:58:01Z; leader lease held by cert-manager-b_1, renewed 2026-11-01T10:00:09Z.',
     ]);
   });
@@ -288,10 +288,10 @@ describe('timing records (one line each)', () => {
   it('unreadable state reads as unreadable, never throws', async () => {
     const run = runner({});
     expect(await W.tlsRestoreTimingLine(run, RESTORED_AT)).toBe(
-      `tls-timing: restore wrote Secret/vibecarbon-tls at ${RESTORED_AT} (metadata unreadable).`,
+      `tls-timing: restore wrote Secret/carbon8-tls at ${RESTORED_AT} (metadata unreadable).`,
     );
     expect(await W.tlsApplyTimingLines(run)).toEqual([
-      'tls-timing: Certificate/vibecarbon-tls creation time unreadable.',
+      'tls-timing: Certificate/carbon8-tls creation time unreadable.',
       'tls-timing: cert-manager controller pods unreadable; leader lease unreadable.',
     ]);
   });
@@ -318,11 +318,11 @@ describe('reissueAfterRestore (pure)', () => {
     const finding = W.reissueAfterRestore({
       restoredAt: RESTORED_AT,
       certificate: cert,
-      requests: [{ name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }],
+      requests: [{ name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }],
       eventMessage: 'Issuing certificate as Secret does not exist',
     });
     expect(finding).toEqual({
-      request: 'vibecarbon-tls-1',
+      request: 'carbon8-tls-1',
       createdAt: '2026-11-01T10:00:07Z',
       revision: 1,
       reason: 'Issuing certificate as Secret does not exist',
@@ -333,17 +333,17 @@ describe('reissueAfterRestore (pure)', () => {
     const finding = W.reissueAfterRestore({
       restoredAt: RESTORED_AT,
       certificate: cert,
-      requests: [{ name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:05Z', revision: '1' }],
+      requests: [{ name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:05Z', revision: '1' }],
       eventMessage: null,
     });
-    expect(finding?.request).toBe('vibecarbon-tls-1');
+    expect(finding?.request).toBe('carbon8-tls-1');
   });
 
   it("the Issuing condition's message wins over the event", () => {
     const finding = W.reissueAfterRestore({
       restoredAt: RESTORED_AT,
       certificate: { ...cert, issuingMessage: 'Renewing certificate as renewal was scheduled' },
-      requests: [{ name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }],
+      requests: [{ name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }],
       eventMessage: 'Issuing certificate as Secret does not exist',
     });
     expect(finding?.reason).toBe('Renewing certificate as renewal was scheduled');
@@ -353,7 +353,7 @@ describe('reissueAfterRestore (pure)', () => {
     const finding = W.reissueAfterRestore({
       restoredAt: RESTORED_AT,
       certificate: cert,
-      requests: [{ name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }],
+      requests: [{ name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }],
       eventMessage: null,
     });
     expect(finding?.reason).toBe('cert-manager recorded no reason');
@@ -364,12 +364,12 @@ describe('reissueAfterRestore (pure)', () => {
       restoredAt: RESTORED_AT,
       certificate: cert,
       requests: [
-        { name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' },
-        { name: 'vibecarbon-tls-2', createdAt: '2026-11-01T10:03:00Z', revision: '2' },
+        { name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' },
+        { name: 'carbon8-tls-2', createdAt: '2026-11-01T10:03:00Z', revision: '2' },
       ],
       eventMessage: null,
     });
-    expect(finding?.request).toBe('vibecarbon-tls-2');
+    expect(finding?.request).toBe('carbon8-tls-2');
   });
 
   it('no request after the restore is no finding', () => {
@@ -377,7 +377,7 @@ describe('reissueAfterRestore (pure)', () => {
       W.reissueAfterRestore({
         restoredAt: RESTORED_AT,
         certificate: cert,
-        requests: [{ name: 'vibecarbon-tls-1', createdAt: '2026-10-01T10:00:00Z', revision: '1' }],
+        requests: [{ name: 'carbon8-tls-1', createdAt: '2026-10-01T10:00:00Z', revision: '1' }],
         eventMessage: 'Issuing certificate as Secret does not exist',
       }),
     ).toBeNull();
@@ -392,9 +392,7 @@ describe('reissueAfterRestore (pure)', () => {
   });
 
   it('unreadable state, or no restore, is no finding', () => {
-    const requests = [
-      { name: 'vibecarbon-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' },
-    ];
+    const requests = [{ name: 'carbon8-tls-1', createdAt: '2026-11-01T10:00:07Z', revision: '1' }];
     expect(
       W.reissueAfterRestore({
         restoredAt: RESTORED_AT,
@@ -427,15 +425,15 @@ describe('reissueAfterRestore (pure)', () => {
 
 describe('checkReissueAfterRestore (the one-shot watch)', () => {
   const answers = (over: { [key: string]: string | Error } = {}) => ({
-    'certificate vibecarbon-tls': certificateJson(),
-    certificaterequests: requestsJson([requestItem('vibecarbon-tls-1', '2026-11-01T10:00:07Z')]),
+    'certificate carbon8-tls': certificateJson(),
+    certificaterequests: requestsJson([requestItem('carbon8-tls-1', '2026-11-01T10:00:07Z')]),
     'get events': eventsJson([
       ev('Issuing', 'Issuing certificate as Secret does not exist', '2026-11-01T10:00:07Z'),
     ]),
     ...over,
   });
 
-  it('a request after the restore warns once, naming the reason and vibecarbon diagnose', async () => {
+  it('a request after the restore warns once, naming the reason and carbon8 diagnose', async () => {
     const warn = vi.fn();
     await W.checkReissueAfterRestore({
       restoredAt: RESTORED_AT,
@@ -447,11 +445,11 @@ describe('checkReissueAfterRestore (the one-shot watch)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const line = String(warn.mock.calls[0][0]);
     expect(line).toContain(`restored at ${RESTORED_AT}`);
-    expect(line).toContain('CertificateRequest vibecarbon-tls-1');
+    expect(line).toContain('CertificateRequest carbon8-tls-1');
     expect(line).toContain('created 2026-11-01T10:00:07Z');
     expect(line).toContain('revision 1');
     expect(line).toContain('Issuing certificate as Secret does not exist');
-    expect(line).toContain('`vibecarbon diagnose prod`');
+    expect(line).toContain('`carbon8 diagnose prod`');
     expect(line).not.toContain('\u2014');
   });
 
@@ -468,7 +466,7 @@ describe('checkReissueAfterRestore (the one-shot watch)', () => {
   });
 
   it('unreadable Certificate or requests stays silent', async () => {
-    for (const broken of ['certificate vibecarbon-tls', 'certificaterequests']) {
+    for (const broken of ['certificate carbon8-tls', 'certificaterequests']) {
       const warn = vi.fn();
       await W.checkReissueAfterRestore({
         restoredAt: RESTORED_AT,

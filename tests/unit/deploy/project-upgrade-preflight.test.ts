@@ -1,7 +1,7 @@
 /**
  * Deploy refuses a project that lacks a file it cannot run without
  * (docker-compose.yml; on k8s also k8s/base/db/statefulset.yaml), and names
- * `vibecarbon upgrade`, which restores the project files.
+ * `carbon8 upgrade`, which restores the project files.
  */
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -27,7 +27,7 @@ describe('projectUpgradeProblem', () => {
 
   it('refuses a project with no docker-compose.yml, and names the next step', () => {
     expect(projectUpgradeProblem('/p', { read: () => null })).toContain(
-      'Run `vibecarbon upgrade` first',
+      'Run `carbon8 upgrade` first',
     );
   });
 
@@ -36,8 +36,8 @@ describe('projectUpgradeProblem', () => {
     (tier) => {
       const read = readerFor({ 'docker-compose.yml': TEMPLATE_COMPOSE });
       expect(projectUpgradeProblem('/p', { read, tier })).toBe(
-        'This project has no k8s/base/db/statefulset.yaml, which every vibecarbon project ships. ' +
-          'Run `vibecarbon upgrade` first to restore the project files, then deploy again.',
+        'This project has no k8s/base/db/statefulset.yaml, which every carbon8 project ships. ' +
+          'Run `carbon8 upgrade` first to restore the project files, then deploy again.',
       );
       expect(
         projectUpgradeProblem('/p', {

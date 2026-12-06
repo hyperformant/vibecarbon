@@ -94,7 +94,7 @@ export function describeAppStorageAccess({ provider, scoping, sharedCause, envCo
     return record?.scoping === 'paste-fence'
       ? {
           tier: 'fenced',
-          reason: `${provider}: pasted key denied on every other vibecarbon bucket`,
+          reason: `${provider}: pasted key denied on every other carbon8 bucket`,
         }
       : { tier: 'shared', reason: `${provider}: no app key pasted` };
   }
@@ -174,14 +174,14 @@ export async function resolveAppStorageCredential({
       // deploy stops, rather than hand its app the account-wide key.
       if (prior) {
         throw new Error(
-          `${environment} is fenced with pasted app storage key ${prior.id}, but that key is not stored on this machine. Paste it (or a replacement) with \`vibecarbon configure storage ${environment}\` and deploy again.`,
+          `${environment} is fenced with pasted app storage key ${prior.id}, but that key is not stored on this machine. Paste it (or a replacement) with \`carbon8 configure storage ${environment}\` and deploy again.`,
         );
       }
       return shared();
     }
     if (accessKey === infraCredential.accessKey) {
       throw new Error(
-        `the app storage key pasted for ${environment} is the deploy's own key, so fencing it would lock the deploy out. Make a second key in the console and paste it with \`vibecarbon configure storage ${environment}\`.`,
+        `the app storage key pasted for ${environment} is the deploy's own key, so fencing it would lock the deploy out. Make a second key in the console and paste it with \`carbon8 configure storage ${environment}\`.`,
       );
     }
     const record = { id: accessKey, scoping, tier: 'fenced' };

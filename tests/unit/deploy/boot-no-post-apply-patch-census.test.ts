@@ -39,7 +39,7 @@ const MUTATE = /^(patch|set|edit|label|annotate|scale|restart|replace)$/;
 const JUDGED: { file: string; line: RegExp; why: string }[] = [
   {
     file: '_host-reporter.sh',
-    line: /annotate --overwrite node "\$name" "vibecarbon\.dev\/host-state=\$json"/,
+    line: /annotate --overwrite node "\$name" "carbon8\.dev\/host-state=\$json"/,
     why: 'a Node annotation the deploy reads: no pod template, and no pod is made from it',
   },
 ];

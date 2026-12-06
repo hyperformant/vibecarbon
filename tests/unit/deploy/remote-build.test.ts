@@ -251,7 +251,7 @@ describe('buildRemote target platform', () => {
     const argv = vi.mocked(runCommandAsync).mock.calls[0][0] as string[];
     expect(argv.slice(0, 3)).toEqual(['docker', 'build', PLATFORM_BUILD_FLAG]);
     expect(PLATFORM_BUILD_FLAG).toBe('--platform=linux/amd64');
-    // vibecarbon is amd64-only; this build runs on the target VPS, so the pin
+    // carbon8 is amd64-only; this build runs on the target VPS, so the pin
     // is redundant today but keeps the invariant explicit at the build itself.
     expect(argv.filter((a) => a.startsWith('--platform'))).toHaveLength(1);
   });

@@ -7,11 +7,11 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
- * Census: the project config (`.vibecarbon.json` and the state file beside
+ * Census: the project config (`.carbon8.json` and the state file beside
  * it) is read through `lib/config.js`, never by hand-rolling a path.
  *
  * Written after `ciAvailable()` spent an unknown stretch of time reading
- * `join(cwd, 'vibecarbon.json')` — no leading dot. The file it looked for
+ * `join(cwd, 'carbon8.json')` — no leading dot. The file it looked for
  * never existed, so the function always returned `false`,
  * `resolveBuildMode()` could never return `'push'`, and the CI branch in
  * `deploy/prompts.js` was unreachable. Nothing failed: the push path silently
@@ -28,16 +28,16 @@ const SRC = join(REPO_ROOT, 'src');
 const CONFIG_OWNERS = [join('lib', 'config.js')];
 
 /** A path build against the config filename, in either spelling. */
-const HAND_ROLLED = /join\([^)]*['"]\.?vibecarbon\.json['"]\s*\)/;
+const HAND_ROLLED = /join\([^)]*['"]\.?carbon8\.json['"]\s*\)/;
 
 /**
  * A path to the state file: its two parts joined, the whole path as one
  * quoted string, or a longer path ending in it. (Inside a sentence, as in a
- * message that names `.vibecarbon/state.json`, with or without the backticks
+ * message that names `.carbon8/state.json`, with or without the backticks
  * help text puts around a file name, it is a label.)
  */
 const STATE_HAND_ROLLED =
-  /['"]\.vibecarbon['"]\s*,\s*['"]state\.json['"]|(['"])\.vibecarbon[/\\]state\.json\1|[/\\}]\.vibecarbon[/\\]state\.json/;
+  /['"]\.carbon8['"]\s*,\s*['"]state\.json['"]|(['"])\.carbon8[/\\]state\.json\1|[/\\}]\.carbon8[/\\]state\.json/;
 
 const handRolled = (line: string) => HAND_ROLLED.test(line) || STATE_HAND_ROLLED.test(line);
 
@@ -45,7 +45,7 @@ const handRolled = (line: string) => HAND_ROLLED.test(line) || STATE_HAND_ROLLED
  * The e2e harness and the load test read and write a scratch project's config
  * through one helper, which calls lib/config.js. The harness seeds an
  * environment before every deploy: a hand-written `environments` in
- * `.vibecarbon.json` beside the one the deploy saved to the state file is a
+ * `.carbon8.json` beside the one the deploy saved to the state file is a
  * key in both files, which the reader refuses, so a single direct write
  * fails a scenario at its second deploy.
  */
@@ -55,7 +55,7 @@ const HARNESS_OWNER = join('tests', 'e2e', 'utils', 'project-config.ts');
 /** Where nothing names either file at all: a shell step or a script would read it by hand. */
 const NO_MENTION_ROOTS = [join('.github', 'workflows'), 'scripts'];
 
-const EITHER_FILE = /\.vibecarbon\.json|\.vibecarbon[/\\]state\.json/;
+const EITHER_FILE = /\.carbon8\.json|\.carbon8[/\\]state\.json/;
 /** A file call or a shell tool on the same line as either file's name. */
 const FILE_VERB =
   /\b(readFileSync|readFile|writeFileSync|writeFile|appendFileSync|existsSync|statSync|rmSync|unlinkSync|copyFileSync|cpSync|renameSync|execSync|execFileSync|spawnSync|spawn)\b|\b(cat|jq|sed|cp|mv|rm|tee)\s/;
@@ -104,18 +104,16 @@ describe('the e2e harness reads and writes the project config through one helper
     expect(helper).toMatch(/readProjectConfigFile\(/);
     expect(helper).toMatch(/updateProjectConfig\(/);
     for (const line of [
-      "const configPath = join(projectDir, '.vibecarbon.json');",
-      "const p = resolve(dir, '.vibecarbon', 'state.json');",
-      ['const p = `$', '{projectDir}/.vibecarbon.json`;'].join(''),
-      "execSync('cat .vibecarbon.json', { cwd });",
-      'run: jq .environments .vibecarbon/state.json',
+      "const configPath = join(projectDir, '.carbon8.json');",
+      "const p = resolve(dir, '.carbon8', 'state.json');",
+      ['const p = `$', '{projectDir}/.carbon8.json`;'].join(''),
+      "execSync('cat .carbon8.json', { cwd });",
+      'run: jq .environments .carbon8/state.json',
     ]) {
       expect(reachesByHand(line), line).toBe(true);
     }
-    expect(reachesByHand("fail('no promoted IP in .vibecarbon/state.json to compare');")).toBe(
-      false,
-    );
-    expect(isCommentLine('  # reads .vibecarbon.json')).toBe(true);
+    expect(reachesByHand("fail('no promoted IP in .carbon8/state.json to compare');")).toBe(false);
+    expect(isCommentLine('  # reads .carbon8.json')).toBe(true);
   });
 });
 
@@ -141,20 +139,18 @@ describe('project config is read through one accessor', () => {
   it('the owners really do reference the dotted filename (guards the matcher)', () => {
     // If the regex or the filename ever changes shape, this fails rather than
     // letting the sweep above pass over an empty search.
-    expect(`join(cwd, '.vibecarbon.json')`).toMatch(HAND_ROLLED);
-    expect(`join(dir, 'vibecarbon.json')`).toMatch(HAND_ROLLED);
+    expect(`join(cwd, '.carbon8.json')`).toMatch(HAND_ROLLED);
+    expect(`join(dir, 'carbon8.json')`).toMatch(HAND_ROLLED);
     const owner = readFileSync(join(SRC, CONFIG_OWNERS[0]), 'utf-8');
-    expect(owner).toContain("export const CONFIG_FILE = '.vibecarbon.json';");
+    expect(owner).toContain("export const CONFIG_FILE = '.carbon8.json';");
     expect(owner).toMatch(/join\(cwd, CONFIG_FILE\)/);
     // The state file's path, in each shape a second implementation would take.
-    expect(owner).toContain("export const STATE_FILE = join('.vibecarbon', 'state.json');");
-    expect(handRolled(`join(cwd, '.vibecarbon', 'state.json')`)).toBe(true);
-    expect(handRolled(`readFileSync('.vibecarbon/state.json')`)).toBe(true);
-    expect(handRolled(['const p = `$', '{dir}/.vibecarbon/state.json`;'].join(''))).toBe(true);
-    expect(handRolled(`p.log.info('the sizes are recorded in .vibecarbon/state.json');`)).toBe(
-      false,
-    );
-    expect(handRolled("'`.vibecarbon/state.json`. Power users who want scripted deploys',")).toBe(
+    expect(owner).toContain("export const STATE_FILE = join('.carbon8', 'state.json');");
+    expect(handRolled(`join(cwd, '.carbon8', 'state.json')`)).toBe(true);
+    expect(handRolled(`readFileSync('.carbon8/state.json')`)).toBe(true);
+    expect(handRolled(['const p = `$', '{dir}/.carbon8/state.json`;'].join(''))).toBe(true);
+    expect(handRolled(`p.log.info('the sizes are recorded in .carbon8/state.json');`)).toBe(false);
+    expect(handRolled("'`.carbon8/state.json`. Power users who want scripted deploys',")).toBe(
       false,
     );
   });
@@ -166,12 +162,12 @@ describe('project config is read through one accessor', () => {
     const dir = createTempDir('vc-cfg-');
 
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'demo', cicdEnabled: true }),
     );
     expect(ciAvailable(dir)).toBe(true);
 
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify({ projectName: 'demo' }));
+    writeFileSync(join(dir, '.carbon8.json'), JSON.stringify({ projectName: 'demo' }));
     expect(ciAvailable(dir)).toBe(false);
   });
 });

@@ -524,7 +524,7 @@
       },
       "q2": {
         "question": "Can I modify or customize everything?",
-        "answer": "Yes. Every line is yours, generated once and yours to keep. No vendor lock-in, no runtime dependency on Vibecarbon."
+        "answer": "Yes. Every line is yours, generated once and yours to keep. No vendor lock-in, no runtime dependency on Carbon8."
       },
       "q3": {
         "question": "What cloud providers are supported?",
@@ -532,7 +532,7 @@
       },
       "q4": {
         "question": "How does deployment work?",
-        "answer": "Run \"vibecarbon deploy\" and one command does the whole job: rents and configures a server in your own cloud account, installs your stack, turns on HTTPS (the browser padlock) automatically, and sets up scheduled backups. Once it is live, the same CLI handles scaling and restore, plus failover in the HA modes."
+        "answer": "Run \"carbon8 deploy\" and one command does the whole job: rents and configures a server in your own cloud account, installs your stack, turns on HTTPS (the browser padlock) automatically, and sets up scheduled backups. Once it is live, the same CLI handles scaling and restore, plus failover in the HA modes."
       },
       "q5": {
         "question": "Which setup do I need?",
@@ -544,11 +544,11 @@
       },
       "q7": {
         "question": "Can I charge users or run a SaaS?",
-        "answer": "Yes. Vibecarbon and the code it generates are MIT licensed, so commercial use and client work are fine."
+        "answer": "Yes. Carbon8 and the code it generates are MIT licensed, so commercial use and client work are fine."
       },
       "q8": {
-        "question": "What happens if Vibecarbon shuts down?",
-        "answer": "Nothing changes for your app. The generated code is MIT-licensed with zero runtime dependency on Vibecarbon; it's just a codebase you own outright. The CLI is MIT too. Your infrastructure runs in your own cloud account."
+        "question": "What happens if Carbon8 shuts down?",
+        "answer": "Nothing changes for your app. The generated code is MIT-licensed with zero runtime dependency on Carbon8; it's just a codebase you own outright. The CLI is MIT too. Your infrastructure runs in your own cloud account."
       },
       "q9": {
         "question": "Do I need DevOps experience to deploy?",
@@ -560,7 +560,7 @@
       },
       "q11": {
         "question": "What does it cost to run?",
-        "answer": "The software is MIT licensed, so there is nothing to pay Vibecarbon. You pay your own cloud bill, which depends on your provider and deploy mode."
+        "answer": "The software is MIT licensed, so there is nothing to pay Carbon8. You pay your own cloud bill, which depends on your provider and deploy mode."
       }
     },
     "newsletter": {

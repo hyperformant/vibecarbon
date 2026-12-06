@@ -1,6 +1,6 @@
 /**
  * The `update` step: mark a restart due on one server, see every surface report
- * it, run `vibecarbon update`, see it clear, and hold the measured downtime to
+ * it, run `carbon8 update`, see it clear, and hold the measured downtime to
  * the plan.
  *
  * The mark is Ubuntu's own flag file, /var/run/reboot-required, which the host
@@ -50,7 +50,7 @@ export interface RestartTarget {
   ip: string;
   /** The primary master: the only server with a kubeconfig, so every kubectl read goes through it. k8s only. */
   masterIp?: string;
-  /** The name `vibecarbon update` plans the server under (src/lib/update/inventory.js). */
+  /** The name `carbon8 update` plans the server under (src/lib/update/inventory.js). */
   planName: string;
 }
 

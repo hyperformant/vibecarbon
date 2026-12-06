@@ -109,7 +109,7 @@ function makeCtx(tier: string, stackEnvs: string[]) {
     },
     spinner,
     tracker: { spinner: () => spinner },
-    cwd: '/tmp/vibecarbon-census-nowhere',
+    cwd: '/tmp/carbon8-census-nowhere',
   };
 }
 

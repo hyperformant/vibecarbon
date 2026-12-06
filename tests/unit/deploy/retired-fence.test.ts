@@ -4,8 +4,8 @@
  * archive into the new primary's prefix and prune its backups. Every HA
  * command (status, failover, deploy) re-fences any reachable side the
  * persisted roles call retired:
- *   - a marker each backup script refuses on (k8s: VIBECARBON_ROLE=retired;
- *     compose: <remoteDir>/.vibecarbon-retired; both: `vibecarbon-retired` in
+ *   - a marker each backup script refuses on (k8s: CARBON8_ROLE=retired;
+ *     compose: <remoteDir>/.carbon8-retired; both: `carbon8-retired` in
  *     PGDATA, the only one archive_command sees);
  *   - its database read-only (ALTER SYSTEM), unless in recovery;
  *   - its writers at zero (k8s: `spec.replicas` alone under the field manager
@@ -126,13 +126,13 @@ function fakeCluster(
     replicas?: number;
     /** The live role file in the db container. */
     walg?: string;
-    /** The vibecarbon-db-role intent; null = no ConfigMap. Defaults to `walg`. */
+    /** The carbon8-db-role intent; null = no ConfigMap. Defaults to `walg`. */
     intent?: string | null;
     /** Does the running db pod mount the role directory? */
     roleMount?: boolean;
     role?: string;
     flux?: Kustomization[];
-    /** Add-on Deployments installed on the cluster: name -> replicas (namespace vibecarbon). */
+    /** Add-on Deployments installed on the cluster: name -> replicas (namespace carbon8). */
     addons?: Record<string, number>;
   } = {},
 ) {
@@ -161,7 +161,7 @@ function fakeCluster(
     if (argv.includes('apply')) {
       state.intent = String(opts.input).match(/VC_WALG_ROLE_INTENT: (\w+)/)?.[1] ?? state.intent;
       writes.push(`intent=${state.intent}`);
-      return 'configmap/vibecarbon-db-role configured';
+      return 'configmap/carbon8-db-role configured';
     }
     if (argv.includes('get') && argv.includes('pod') && argv.includes('db-0')) {
       if (!db.up) throw new Error('Error from server (NotFound): pods "db-0" not found');
@@ -172,14 +172,14 @@ function fakeCluster(
             {
               name: 'db',
               volumeMounts: state.roleMount
-                ? [{ name: 'data', mountPath: '/var/lib/vibecarbon/role' }]
+                ? [{ name: 'data', mountPath: '/var/lib/carbon8/role' }]
                 : [],
             },
           ],
         },
       });
     }
-    if (argv.includes('exec') && a.includes('/var/lib/vibecarbon/role')) {
+    if (argv.includes('exec') && a.includes('/var/lib/carbon8/role')) {
       if (!db.up) throw new Error('pod db-0 is not running');
       const wrote = a.match(/printf '%s\\n' (primary|standby) > walg-role\.tmp/)?.[1];
       if (wrote) {
@@ -211,7 +211,7 @@ function fakeCluster(
       writes.push(`flux ${body.spec.suspend ? 'suspend' : 'resume'} ${name}`);
       return '';
     }
-    if (argv.includes('get') && argv[0] === '-n' && argv[1] !== 'vibecarbon') {
+    if (argv.includes('get') && argv[0] === '-n' && argv[1] !== 'carbon8') {
       // An add-on namespace of its own (observability): none installed here.
       if (state.addonNsReadFails) throw new Error('Unable to connect to the server: EOF');
       return '';
@@ -229,17 +229,17 @@ function fakeCluster(
         items: [
           {
             kind: 'ConfigMap',
-            metadata: { name: 'vibecarbon-config' },
+            metadata: { name: 'carbon8-config' },
             data: {
               SITE_URL: 'https://x',
               ...(state.role ? { [RETIRED_ROLE_KEY]: state.role } : {}),
             },
           },
-          ...(state.intent && argv.includes('configmap/vibecarbon-db-role')
+          ...(state.intent && argv.includes('configmap/carbon8-db-role')
             ? [
                 {
                   kind: 'ConfigMap',
-                  metadata: { name: 'vibecarbon-db-role' },
+                  metadata: { name: 'carbon8-db-role' },
                   data: { VC_WALG_ROLE_INTENT: state.intent },
                 },
               ]
@@ -451,11 +451,11 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
     expect(cluster.writes).not.toContain('readOnly');
   });
 
-  it('suspends the vibecarbon Flux Kustomizations before zeroing the app, and leaves an operator-suspended one alone', async () => {
+  it('suspends the carbon8 Flux Kustomizations before zeroing the app, and leaves an operator-suspended one alone', async () => {
     const cluster = fakeCluster({
       flux: [
-        { name: 'vibecarbon-base' },
-        { name: 'vibecarbon-production-nbg1', suspend: true },
+        { name: 'carbon8-base' },
+        { name: 'carbon8-production-nbg1', suspend: true },
         { name: 'flux-system' },
       ],
     });
@@ -465,7 +465,7 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
       `marker=${RETIRED_ROLE}`,
       'dbMarker',
       'readOnly',
-      'flux suspend vibecarbon-base',
+      'flux suspend carbon8-base',
       'scale app 0',
       // DEMOTION_ORDER: the role first, then the slots.
       'intent=standby',
@@ -489,9 +489,9 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
       'clearMarker',
       'clearDbMarker',
       'clearReadOnly',
-      'flux resume vibecarbon-base',
+      'flux resume carbon8-base',
     ]);
-    expect(cluster.state.flux?.find((k) => k.name === 'vibecarbon-production-nbg1')?.suspend).toBe(
+    expect(cluster.state.flux?.find((k) => k.name === 'carbon8-production-nbg1')?.suspend).toBe(
       true,
     );
   });
@@ -578,7 +578,7 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
     const result = await reconcileRetiredFence(argsFor(cluster));
     expect(result.fenced).toEqual([RETIRED_IP]);
     expect(cluster.writes.filter((w) => w.startsWith('scale '))).toEqual(['scale app 0']);
-    const mainRead = cluster.argvs.find((a) => a.includes('configmap/vibecarbon-config')) ?? [];
+    const mainRead = cluster.argvs.find((a) => a.includes('configmap/carbon8-config')) ?? [];
     for (const name of ['n8n', 'redis', 'metabase']) {
       expect(mainRead).toContain(`deployment/${name}`);
     }
@@ -591,7 +591,7 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
     expect(cluster.writes).toContain('scale app 0');
     // Its declared Deployments are scaled blind; absent ones answer NotFound.
     expect(
-      cluster.argvs.some((a) => a.includes('vibecarbon-observability') && a.includes('patch')),
+      cluster.argvs.some((a) => a.includes('carbon8-observability') && a.includes('patch')),
     ).toBe(true);
     expect(result.fenced).toEqual([RETIRED_IP]);
   });
@@ -623,7 +623,7 @@ describe('reconcileRetiredFence (k8s-ha)', () => {
     const state = await probeK8s(RETIRED_IP, {
       kubectl: cluster.kubectl,
       psqlFor: () => cluster.psql,
-      workloads: [{ namespace: 'vibecarbon', kind: 'Deployment', name: 'app' }],
+      workloads: [{ namespace: 'carbon8', kind: 'Deployment', name: 'app' }],
     });
     return state as { walgStandby: boolean | 'unknown' };
   };
@@ -739,7 +739,7 @@ describe('reconcileRetiredFence (compose-ha)', () => {
     const node = fakeNode({ walg: 'standby' });
     await reconcileRetiredFence(argsFor(node));
     const probe = node.commands.find((c) => c.includes('PROBE_DONE')) ?? '';
-    expect(probe).toContain(walgRoleReadShell('/opt/myapp/.vibecarbon-role'));
+    expect(probe).toContain(walgRoleReadShell('/opt/myapp/.carbon8-role'));
     expect(probe).not.toMatch(/docker inspect[^\n]*Config\.Env/);
     // A role file that reads standby is the fenced state: no demote.
     expect(node.writes).not.toContain('walg=standby');
@@ -833,7 +833,7 @@ describe('reconcileRetiredFence (compose-ha)', () => {
 
 describe('the fence comes off only a proven replica (a degraded deploy keeps it)', () => {
   it('k8s: a rebuilt side not in recovery keeps the fence: no RESET, Flux stays suspended, the marker stays', async () => {
-    const cluster = fakeCluster({ flux: [{ name: 'vibecarbon-base' }] });
+    const cluster = fakeCluster({ flux: [{ name: 'carbon8-base' }] });
     await reconcileRetiredFence({
       environment: 'prod',
       envConfig: k8sSwapped(),
@@ -876,7 +876,7 @@ describe('the fence comes off only a proven replica (a degraded deploy keeps it)
       'clearMarker',
       'clearDbMarker',
       'clearReadOnly',
-      'flux resume vibecarbon-base',
+      'flux resume carbon8-base',
     ]);
   });
 
@@ -899,7 +899,7 @@ describe('the fence comes off only a proven replica (a degraded deploy keeps it)
 
 describe('the db settle is only for db-side parts', () => {
   it('an unreadable Flux API is reported missing without the rollout wait', async () => {
-    const cluster = fakeCluster({ flux: [{ name: 'vibecarbon-base' }] });
+    const cluster = fakeCluster({ flux: [{ name: 'carbon8-base' }] });
     const kubectl = async (ip: string, argv: string[]) => {
       if (argv.join(' ').includes('kustomizations') && argv.includes('get')) {
         throw new Error('Unable to connect to the server: net/http: TLS handshake timeout');
@@ -1101,10 +1101,10 @@ describe('the k8s backup CronJob refuses on a retired cluster', () => {
   const container = cron.spec.jobTemplate.spec.template.spec.containers[0];
   const body = container.command[2];
 
-  it('reads the marker from vibecarbon-config per job (optional, so an older cluster still runs)', () => {
+  it('reads the marker from carbon8-config per job (optional, so an older cluster still runs)', () => {
     const env = container.env.find((e) => e.name === RETIRED_ROLE_KEY);
     expect(env?.valueFrom?.configMapKeyRef).toEqual({
-      name: 'vibecarbon-config',
+      name: 'carbon8-config',
       key: RETIRED_ROLE_KEY,
       optional: true,
     });
@@ -1118,7 +1118,7 @@ describe('the k8s backup CronJob refuses on a retired cluster', () => {
       env: {
         PATH: `${join(base, 'bin')}:${process.env.PATH}`,
         VC_BACKUP_LOCKFILE: join(base, 'backup.lock'),
-        // From the per-cluster vibecarbon-backup-settings ConfigMap; no default.
+        // From the per-cluster carbon8-backup-settings ConfigMap; no default.
         BACKUP_RETENTION_DAYS: '7',
         ...(role !== undefined && { [RETIRED_ROLE_KEY]: role }),
       },

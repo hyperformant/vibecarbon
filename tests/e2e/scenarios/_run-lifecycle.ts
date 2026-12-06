@@ -258,7 +258,7 @@ export interface MetricsCollector {
 // margin; warm scenarios still finish in <10 min so this only matters
 // on first deploys.
 const TIMEOUTS: Record<string, number> = {
-  // 15 min — `vibecarbon create` runs `pnpm install --lockfile-only` for the
+  // 15 min — `carbon8 create` runs `pnpm install --lockfile-only` for the
   // generated project. Under a parallel e2e batch, all four scenarios
   // race the npm registry simultaneously; on a slow-registry day this push
   // per-package fetch waits to 30–45s and the lockfile gen past 5 min.
@@ -283,7 +283,7 @@ const TIMEOUTS: Record<string, number> = {
   // sits at warm-deploy's worst-case budget rather than its typical one.
   'warm-redeploy-change': 1_800_000,
   'verify-deploy': 1_800_000, // 30 min — k8s tail (ACME + rollout) past 20 min
-  // 45 min: bounds the `vibecarbon update` CLI call only; the 90 s and 120 s
+  // 45 min: bounds the `carbon8 update` CLI call only; the 90 s and 120 s
   // observation windows come on top. k8s-ha updates its servers one at a time,
   // and installs on fresh servers plus one restart can pass 25 min.
   update: 45 * 60_000,
@@ -415,7 +415,7 @@ function haRoleKubeconfig(projectDir: string, env: string, role: 'primary' | 'st
     | { stack?: string }
     | null
     | undefined;
-  return join(projectDir, '.vibecarbon', `kubeconfig-${side?.stack ?? `${env}-${role}`}`);
+  return join(projectDir, '.carbon8', `kubeconfig-${side?.stack ?? `${env}-${role}`}`);
 }
 
 /**
@@ -502,7 +502,7 @@ export interface LifecycleOptions {
  * fix doesn't have to be "re-run the test to see what happened."
  *
  * Output is appended to a per-scenario diagnostics file
- * (~/.vibecarbon-e2e/logs/<env>-failure-<step>-<ts>.log) so it
+ * (~/.carbon8-e2e/logs/<env>-failure-<step>-<ts>.log) so it
  * survives the test runner's log truncation and is grep-able later.
  *
  * Bounded by: 30s timeout per command, ~4KB per snippet, best-effort
@@ -516,10 +516,10 @@ async function captureFailureDiagnostics(
   stepStartedAtMs: number,
 ): Promise<void> {
   const { existsSync, mkdirSync, appendFileSync } = await import('node:fs');
-  const { vibecarbonHome } = await import('../../../src/lib/vibecarbon-home.js');
+  const { carbon8Home } = await import('../../../src/lib/carbon8-home.js');
   const { execFileSync } = await import('node:child_process');
 
-  const logDir = join(vibecarbonHome(), 'logs');
+  const logDir = join(carbon8Home(), 'logs');
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
   const logPath = join(logDir, `${config.envPrefix}-failure-${stepName}-${ts}.log`);
@@ -577,12 +577,12 @@ async function captureFailureDiagnostics(
 
   const sections: Array<[string, string]> = [];
 
-  // 1. Process state — was vibecarbon hung? Did the CLI orphan a child?
+  // 1. Process state — was carbon8 hung? Did the CLI orphan a child?
   sections.push([
-    'process tree (vibecarbon-related)',
+    'process tree (carbon8-related)',
     safeRun('bash', [
       '-c',
-      "ps -ef | grep -E 'vibecarbon|tsx|kubectl|docker|pulumi' | grep -v grep || echo '(none)'",
+      "ps -ef | grep -E 'carbon8|tsx|kubectl|docker|pulumi' | grep -v grep || echo '(none)'",
     ]),
   ]);
 
@@ -600,19 +600,19 @@ async function captureFailureDiagnostics(
   }
 
   // 3. K8s state — both standalone and HA paths drop kubeconfig files in
-  //    .vibecarbon/. Try standalone first, then HA primary, then HA standby.
+  //    .carbon8/. Try standalone first, then HA primary, then HA standby.
   if (isK8sTier(config.mode)) {
     const candidates = [
-      join(config.projectDir, '.vibecarbon', `kubeconfig-${config.envPrefix}`),
-      join(config.projectDir, '.vibecarbon', `kubeconfig-${config.envPrefix}-primary`),
-      join(config.projectDir, '.vibecarbon', `kubeconfig-${config.envPrefix}-standby`),
+      join(config.projectDir, '.carbon8', `kubeconfig-${config.envPrefix}`),
+      join(config.projectDir, '.carbon8', `kubeconfig-${config.envPrefix}-primary`),
+      join(config.projectDir, '.carbon8', `kubeconfig-${config.envPrefix}-standby`),
     ];
     for (const kc of candidates) {
       if (!existsSync(kc)) continue;
       const label = kc.split('/').pop() || kc;
       sections.push([
-        `${label}: pods (vibecarbon ns)`,
-        safeRun('kubectl', ['--kubeconfig', kc, '-n', 'vibecarbon', 'get', 'pods', '-o', 'wide']),
+        `${label}: pods (carbon8 ns)`,
+        safeRun('kubectl', ['--kubeconfig', kc, '-n', 'carbon8', 'get', 'pods', '-o', 'wide']),
       ]);
       // describe every pod that isn't Running/Ready. This is the most actionable
       // signal: image-pull errors land here with their failing registry URL,
@@ -620,10 +620,10 @@ async function captureFailureDiagnostics(
       // explain Pending pods. Without describe, the operator has to ssh into
       // the cluster to root-cause — defeats the purpose of the diagnostic.
       sections.push([
-        `${label}: describe non-Running pods (vibecarbon ns)`,
+        `${label}: describe non-Running pods (carbon8 ns)`,
         safeRun('bash', [
           '-c',
-          `set -o pipefail; bad=$(kubectl --kubeconfig ${kc} -n vibecarbon get pods --no-headers 2>&1 | awk '$3!="Running" && $3!="Completed" {print $1}'); if [ -z "$bad" ]; then echo '(all pods Running/Completed)'; else for p in $bad; do echo "=== $p ==="; kubectl --kubeconfig ${kc} -n vibecarbon describe pod "$p" 2>&1 | tail -40; done; fi`,
+          `set -o pipefail; bad=$(kubectl --kubeconfig ${kc} -n carbon8 get pods --no-headers 2>&1 | awk '$3!="Running" && $3!="Completed" {print $1}'); if [ -z "$bad" ]; then echo '(all pods Running/Completed)'; else for p in $bad; do echo "=== $p ==="; kubectl --kubeconfig ${kc} -n carbon8 describe pod "$p" 2>&1 | tail -40; done; fi`,
         ]),
       ]);
       // Crash-loop ROOT CAUSE: describe (above) shows WHAT — CrashLoopBackOff,
@@ -644,7 +644,7 @@ async function captureFailureDiagnostics(
           'bash',
           [
             '-c',
-            `set -o pipefail; bad=$(kubectl --kubeconfig ${kc} -n vibecarbon get pods --no-headers 2>&1 | awk '$4+0 > 0 {print $1}'); if [ -z "$bad" ]; then echo '(no crash-looping pods — see describe section above for not-ready pods)'; else for p in $bad; do echo "=== $p (--previous) ==="; timeout 12 kubectl --kubeconfig ${kc} -n vibecarbon logs "$p" --previous --all-containers --tail=100 2>&1 | tail -80 || true; done; fi`,
+            `set -o pipefail; bad=$(kubectl --kubeconfig ${kc} -n carbon8 get pods --no-headers 2>&1 | awk '$4+0 > 0 {print $1}'); if [ -z "$bad" ]; then echo '(no crash-looping pods — see describe section above for not-ready pods)'; else for p in $bad; do echo "=== $p (--previous) ==="; timeout 12 kubectl --kubeconfig ${kc} -n carbon8 logs "$p" --previous --all-containers --tail=100 2>&1 | tail -80 || true; done; fi`,
           ],
           60_000,
         ),
@@ -661,7 +661,7 @@ async function captureFailureDiagnostics(
           'bash',
           [
             '-c',
-            `set -o pipefail; bad=$(kubectl --kubeconfig ${kc} -n vibecarbon get pods --no-headers 2>&1 | awk '$4+0 > 0 {print $1}'); if [ -z "$bad" ]; then echo '(no crash-looping pods)'; else for p in $bad; do echo "=== $p (current) ==="; timeout 12 kubectl --kubeconfig ${kc} -n vibecarbon logs "$p" --all-containers --tail=60 2>&1 | tail -50 || true; done; fi`,
+            `set -o pipefail; bad=$(kubectl --kubeconfig ${kc} -n carbon8 get pods --no-headers 2>&1 | awk '$4+0 > 0 {print $1}'); if [ -z "$bad" ]; then echo '(no crash-looping pods)'; else for p in $bad; do echo "=== $p (current) ==="; timeout 12 kubectl --kubeconfig ${kc} -n carbon8 logs "$p" --all-containers --tail=60 2>&1 | tail -50 || true; done; fi`,
           ],
           60_000,
         ),
@@ -675,7 +675,7 @@ async function captureFailureDiagnostics(
           'bash',
           [
             '-c',
-            `for p in $(kubectl --kubeconfig ${kc} -n vibecarbon get pods --no-headers -o custom-columns=:metadata.name 2>&1 | grep -E '^(traefik|app)-'); do echo "=== $p ==="; timeout 12 kubectl --kubeconfig ${kc} -n vibecarbon logs "$p" --all-containers --timestamps --tail=60 2>&1 | tail -60 || true; done`,
+            `for p in $(kubectl --kubeconfig ${kc} -n carbon8 get pods --no-headers -o custom-columns=:metadata.name 2>&1 | grep -E '^(traefik|app)-'); do echo "=== $p ==="; timeout 12 kubectl --kubeconfig ${kc} -n carbon8 logs "$p" --all-containers --timestamps --tail=60 2>&1 | tail -60 || true; done`,
           ],
           60_000,
         ),
@@ -687,7 +687,7 @@ async function captureFailureDiagnostics(
         `${label}: db pg_is_in_recovery`,
         safeRun('bash', [
           '-c',
-          `timeout 10 kubectl --kubeconfig ${kc} -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc 'SELECT pg_is_in_recovery()' 2>&1 || true`,
+          `timeout 10 kubectl --kubeconfig ${kc} -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc 'SELECT pg_is_in_recovery()' 2>&1 || true`,
         ]),
       ]);
       // The db container's postgres log itself, Go stack traces dropped: a
@@ -698,7 +698,7 @@ async function captureFailureDiagnostics(
         `${label}: db container postgres log (last 400 lines, Go traces filtered)`,
         safeRun('bash', [
           '-c',
-          `timeout 15 kubectl --kubeconfig ${kc} -n vibecarbon logs ${DB_POD} -c ${DB_CONTAINER} --tail=3000 2>&1 | grep -vE '^[[:space:]]|^(goroutine |created by |r[a-z0-9]{1,3} +0x|rip |rflags |cs |fs |gs |runtime\\.|net/|io\\.|os/|sync\\.|main\\.|github\\.com/|internal/)' | tail -400 || true`,
+          `timeout 15 kubectl --kubeconfig ${kc} -n carbon8 logs ${DB_POD} -c ${DB_CONTAINER} --tail=3000 2>&1 | grep -vE '^[[:space:]]|^(goroutine |created by |r[a-z0-9]{1,3} +0x|rip |rflags |cs |fs |gs |runtime\\.|net/|io\\.|os/|sync\\.|main\\.|github\\.com/|internal/)' | tail -400 || true`,
         ]),
       ]);
       // Kernel OOM kills of a non-PID-1 process restart nothing, so they never
@@ -714,13 +714,13 @@ async function captureFailureDiagnostics(
       // its 130s window before failing); 30 elsewhere stays terse.
       const eventTail = config.mode === 'k8s-ha' ? 100 : 30;
       sections.push([
-        `${label}: events (last ${eventTail}, vibecarbon ns)`,
+        `${label}: events (last ${eventTail}, carbon8 ns)`,
         safeRun('bash', [
           '-c',
-          `kubectl --kubeconfig ${kc} -n vibecarbon get events --sort-by=.lastTimestamp 2>&1 | tail -${eventTail}`,
+          `kubectl --kubeconfig ${kc} -n carbon8 get events --sort-by=.lastTimestamp 2>&1 | tail -${eventTail}`,
         ]),
       ]);
-      // All namespaces: a vibecarbon-only dump cannot tell a lone failed
+      // All namespaces: a carbon8-only dump cannot tell a lone failed
       // order apart from a Certificate elsewhere (a leftover grafana-tls from
       // before one certificate per name, or a user's own) racing one shared
       // ACME order.
@@ -744,9 +744,9 @@ async function captureFailureDiagnostics(
         ]),
       ]);
       // Cluster-scoped steps (deploy/scale/restore/failover) can fail on
-      // anything in the cluster, so widen past the `vibecarbon` namespace:
+      // anything in the cluster, so widen past the `carbon8` namespace:
       // all-namespace pods + events, and describe/logs for every NOT-READY
-      // pod in kube-system and vibecarbon. Two blind RCAs bought this — the
+      // pod in kube-system and carbon8. Two blind RCAs bought this — the
       // 2026-07-31 e3 run died on a cluster-autoscaler (kube-system) rollout
       // timeout and the bundle held zero kube-system state. See
       // tests/e2e/utils/cluster-diagnostics.ts.
@@ -821,7 +821,7 @@ async function captureFailureDiagnostics(
   //    traefik container) wasn't captured anywhere, so "propagation vs
   //    rate limit vs bad token" was unrecoverable from artifacts. App
   //    container output still lives in the deploy logger's
-  //    ~/.vibecarbon-e2e/logs/<env>-<ts>.log.
+  //    ~/.carbon8-e2e/logs/<env>-<ts>.log.
   if (isComposeTier(config.mode)) {
     const { getServerIps, getSshKeyPath } = await import('../utils/ssh.js');
     // Named nodeIps/nodeKey (not serverIps/sshKeyPath): the verify block's
@@ -912,7 +912,7 @@ export async function runLifecycle(
   // judged at verify-deploy (standby_db_created_once). Objects and files, never
   // Events: Events age out, so "no transition" read from them passes by itself.
   let standbyAttachAtDeploy: AttachStateRead | null = null;
-  // k8s-ha: the same state read right before and right after `vibecarbon
+  // k8s-ha: the same state read right before and right after `carbon8
   // restore` (verify-restore) and the failover (verify-failover), whose
   // standby reseeds run in place (reseed_in_place).
   let preRestoreStandbyAttach: AttachStateRead | null = null;
@@ -939,7 +939,7 @@ export async function runLifecycle(
   let scaleStdout = '';
   let scaleStderr = '';
   // The scale target: the ladder entry (config.scaleTo) for the type the
-  // deploy recorded in .vibecarbon.json, read when the scale step starts.
+  // deploy recorded in .carbon8.json, read when the scale step starts.
   let scaleToType: string | undefined;
 
   // HA-only: marker row written on the CURRENT primary immediately before the
@@ -1013,8 +1013,8 @@ export async function runLifecycle(
     });
   };
 
-  // The one place a lifecycle step runs `vibecarbon deploy`. Every deploy
-  // after the first RE-SEEDS .vibecarbon.json from these settings
+  // The one place a lifecycle step runs `carbon8 deploy`. Every deploy
+  // after the first RE-SEEDS .carbon8.json from these settings
   // (seedDeployEnvConfig), so each of them has to carry all of the scenario's
   // settings, `provider` above all: once, only the first deploy passed it,
   // the re-seed dropped it, and a DigitalOcean scenario's redeploy defaulted
@@ -1273,7 +1273,7 @@ export async function runLifecycle(
         );
       } else {
         console.warn(
-          `${tag} [${stepName}] no pin (no promoted address in .vibecarbon/state.json, or manual DNS) — ` +
+          `${tag} [${stepName}] no pin (no promoted address in .carbon8/state.json, or manual DNS) — ` +
             'HTTP checks fall back to the public resolvers and may hit the retired side mid-TTL',
         );
       }
@@ -1373,12 +1373,12 @@ export async function runLifecycle(
                 // deployment/app.spec.template.spec.containers[0].image. This is
                 // the single source of truth for what pods will pull.
                 const appImage = await ssh(
-                  `kubectl get deployment/app -n vibecarbon -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1 || echo "(no app deployment)"`,
+                  `kubectl get deployment/app -n carbon8 -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1 || echo "(no app deployment)"`,
                 );
                 console.log(`${tag} [diag][${label}] deployment/app.image=${appImage}`);
                 // Full deployment+statefulset image table for app/postgres/etc.
                 const deployments = await ssh(
-                  `kubectl get deployments,statefulsets -n vibecarbon -o wide 2>&1 | head -25 || echo "(no deployments)"`,
+                  `kubectl get deployments,statefulsets -n carbon8 -o wide 2>&1 | head -25 || echo "(no deployments)"`,
                 );
                 console.log(`${tag} [diag][${label}] deployment image tags:\n${deployments}`);
                 // Cluster-wide warning events — catches Docker Hub rate-limit
@@ -1417,30 +1417,30 @@ export async function runLifecycle(
                   }
                 }
                 const cert = await ssh(
-                  `kubectl get certificate,certificaterequest -n vibecarbon -o wide 2>&1 | head -10 || echo "(no certificates)"`,
+                  `kubectl get certificate,certificaterequest -n carbon8 -o wide 2>&1 | head -10 || echo "(no certificates)"`,
                 );
                 console.log(`${tag} [diag][${label}] certs:\n${cert}`);
                 const tlsSecret = await ssh(
-                  `kubectl get secret vibecarbon-tls -n vibecarbon 2>&1 | head -5 || echo "(no tls secret)"`,
+                  `kubectl get secret carbon8-tls -n carbon8 2>&1 | head -5 || echo "(no tls secret)"`,
                 );
-                console.log(`${tag} [diag][${label}] vibecarbon-tls secret: ${tlsSecret}`);
+                console.log(`${tag} [diag][${label}] carbon8-tls secret: ${tlsSecret}`);
                 const traefikLogs = await ssh(
-                  `kubectl logs -n vibecarbon -l app=vibecarbon-traefik --tail=10 2>&1 | tail -10 || echo "(no traefik logs)"`,
+                  `kubectl logs -n carbon8 -l app=carbon8-traefik --tail=10 2>&1 | tail -10 || echo "(no traefik logs)"`,
                 );
                 console.log(`${tag} [diag][${label}] traefik tail:\n${traefikLogs}`);
                 const ingressRoutes = await ssh(
-                  `kubectl get ingressroute -n vibecarbon -o wide 2>&1 | head -10 || echo "(no ingressroutes)"`,
+                  `kubectl get ingressroute -n carbon8 -o wide 2>&1 | head -10 || echo "(no ingressroutes)"`,
                 );
                 console.log(`${tag} [diag][${label}] ingressroutes:\n${ingressRoutes}`);
                 const configMaps = await ssh(
-                  `kubectl get configmap,secret -n vibecarbon --no-headers 2>&1 | head -20 || echo "(none)"`,
+                  `kubectl get configmap,secret -n carbon8 --no-headers 2>&1 | head -20 || echo "(none)"`,
                 );
                 console.log(`${tag} [diag][${label}] configmaps/secrets:\n${configMaps}`);
                 // Registry check: is the local-registry running on this cluster
                 // and did the app image actually land in it? Without this we
                 // can't tell whether the image push succeeded.
                 const registryPod = await ssh(
-                  `kubectl get pods -n vibecarbon -l app=vibecarbon-registry -o wide 2>&1 | head -5 || echo "(no registry)"`,
+                  `kubectl get pods -n carbon8 -l app=carbon8-registry -o wide 2>&1 | head -5 || echo "(no registry)"`,
                 );
                 console.log(`${tag} [diag][${label}] local-registry pod:\n${registryPod}`);
                 // The mirror address isn't a fixed literal across providers —
@@ -1517,7 +1517,7 @@ export async function runLifecycle(
         // flip reaches the pinned resolvers — the checks then hit the OLD
         // scaled-down primary (502 upstream, "missing" tables) and fail
         // spuriously. Wait (bounded) until the domain resolves to the promoted
-        // IP; both modes rewrite .vibecarbon.json on failover (compose-ha in
+        // IP; both modes rewrite .carbon8.json on failover (compose-ha in
         // failoverComposeHA, k8s-ha via swapHaRoles' terminal write), so a
         // fresh readServingIp is what the record now carries: the promoted
         // node on compose-ha, the promoted cluster's floating IP on k8s-ha.
@@ -1571,7 +1571,7 @@ export async function runLifecycle(
           // The same flip read back through the DNS provider's own API (the
           // record list the CLI's flipAndVerifyDns reads), on BOTH modes: k8s-ha's
           // record carries the promoted cluster's ingress IP, which
-          // .vibecarbon.json does track (ha.primary.ingressIp).
+          // .carbon8.json does track (ha.primary.ingressIp).
           allResults.push(await runDnsFlipVerified());
         }
 
@@ -1607,7 +1607,7 @@ export async function runLifecycle(
             `${tag} [${stepName}] recorded certificate serial ${tlsServedSerial || '(none: ssl_valid did not pass)'}`,
           );
           // One certificate per name: the served certificate is the one
-          // Secret/vibecarbon-tls holds, the one every snapshot and restore
+          // Secret/carbon8-tls holds, the one every snapshot and restore
           // covers. A second certificate for the domain in Traefik's global
           // store would otherwise surface only later, as tls_reused failing
           // after a correct restore.
@@ -1615,9 +1615,9 @@ export async function runLifecycle(
             const primaryKubeconfig =
               config.mode === 'k8s-ha'
                 ? haRoleKubeconfig(config.projectDir, config.envPrefix, 'primary')
-                : join(config.projectDir, '.vibecarbon', `kubeconfig-${config.envPrefix}`);
+                : join(config.projectDir, '.carbon8', `kubeconfig-${config.envPrefix}`);
             // The served serial is one sample; the inventory is the
-            // deterministic half: nothing but vibecarbon-tls may cover the
+            // deterministic half: nothing but carbon8-tls may cover the
             // domain, whichever certificate Traefik happens to serve now.
             for (const result of [
               tls.open
@@ -1695,7 +1695,7 @@ export async function runLifecycle(
         // Configure-key propagation canary: assert the billing secret seeded
         // into .env.local after `create` actually reached the running app
         // (compose container / k8s pod). Guards the envFrom/env_file wiring that
-        // carries STRIPE_*/SMTP_*/OAuth from vibecarbon-secrets into the app.
+        // carries STRIPE_*/SMTP_*/OAuth from carbon8-secrets into the app.
         const canaryResults = await runConfigCanaryChecks(
           sshCheckMasterIp,
           sshKeyPath ?? undefined,
@@ -1915,7 +1915,7 @@ export async function runLifecycle(
                 mode: config.mode,
                 projectName: config.projectName,
                 // The promoted primary is the FORMER STANDBY, but both modes now
-                // rewrite .vibecarbon.json on failover with the roles swapped —
+                // rewrite .carbon8.json on failover with the roles swapped —
                 // compose-ha in failoverComposeHA, k8s-ha via swapHaRoles' terminal
                 // write (ha.primary/ha.standby swapped wholesale). So this fresh
                 // resolveHaDbIps() read's `primaryIp` is already the promoted node
@@ -2077,7 +2077,7 @@ export async function runLifecycle(
                 );
               }
             }
-            // k8s-ha: `vibecarbon restore` reseeds the standby, in place.
+            // k8s-ha: `carbon8 restore` reseeds the standby, in place.
             // compose-ha's reseed has no attach state to read (see
             // reseed_in_place at verify-failover); verify-restore's streaming
             // checks above prove it, and the restore now fails when it fails.
@@ -2298,7 +2298,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: loadgen
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
     app: loadgen
 spec:
@@ -2336,7 +2336,7 @@ EOF`;
 
       // 3. Drive the ceiling. Scale to 6 = (max-workers 5) + 1 — confirms
       //    CA spawns up to MAX and leaves the 6th replica Pending.
-      const scaleUp = await sshExec(`kubectl scale deploy/loadgen --replicas=6 -n vibecarbon`);
+      const scaleUp = await sshExec(`kubectl scale deploy/loadgen --replicas=6 -n carbon8`);
       if (!scaleUp.ok) {
         throw new Error(`verify-autoscale: scale-up failed: ${scaleUp.stdout.slice(0, 500)}`);
       }
@@ -2387,7 +2387,7 @@ EOF`;
           { timeoutMs: 15_000 },
         );
         const pending = await sshExec(
-          `kubectl get pods -n vibecarbon -l app=loadgen -o wide 2>&1 || echo "(no loadgen pods)"`,
+          `kubectl get pods -n carbon8 -l app=loadgen -o wide 2>&1 || echo "(no loadgen pods)"`,
           { timeoutMs: 15_000 },
         );
         const nodes = await sshExec(
@@ -2409,13 +2409,13 @@ EOF`;
 
       // 5. Tear down loadgen — scale to 0 then delete the Deployment so
       //    nothing prevents CA from reaping the now-idle workers.
-      const scaleDown = await sshExec(`kubectl scale deploy/loadgen --replicas=0 -n vibecarbon`);
+      const scaleDown = await sshExec(`kubectl scale deploy/loadgen --replicas=0 -n carbon8`);
       if (!scaleDown.ok) {
         console.warn(
           `${tag} [verify-autoscale] scale-down failed (non-fatal): ${scaleDown.stdout.slice(0, 200)}`,
         );
       }
-      const del = await sshExec(`kubectl delete deploy/loadgen -n vibecarbon --ignore-not-found`);
+      const del = await sshExec(`kubectl delete deploy/loadgen -n carbon8 --ignore-not-found`);
       if (!del.ok) {
         console.warn(
           `${tag} [verify-autoscale] delete loadgen failed (non-fatal): ${del.stdout.slice(0, 200)}`,
@@ -2513,7 +2513,7 @@ EOF`;
     {
       name: 'create',
       run: () =>
-        executeStep('create', `vibecarbon create ${config.projectName}`, async () => {
+        executeStep('create', `carbon8 create ${config.projectName}`, async () => {
           const result = await runCreate(config.projectName, {
             cwd: parentDir,
             timeout: TIMEOUTS.create,
@@ -2607,7 +2607,7 @@ EOF`;
     {
       name: 'add-features',
       run: () =>
-        executeStep('add-features', `vibecarbon add ${[...config.features].join(' ')}`, () =>
+        executeStep('add-features', `carbon8 add ${[...config.features].join(' ')}`, () =>
           runAddFeaturesStep({
             features: config.features,
             mode: config.mode,
@@ -2629,7 +2629,7 @@ EOF`;
       run: () =>
         executeStep(
           'deploy',
-          `vibecarbon deploy ${config.envPrefix} --${config.mode} --domain ${config.domain}`,
+          `carbon8 deploy ${config.envPrefix} --${config.mode} --domain ${config.domain}`,
           async (stepId) => {
             // Cold by the e2e db's own definition (no passing deploy of this
             // project and env in 24 h), read before this deploy can count.
@@ -2637,7 +2637,7 @@ EOF`;
             // per run.
             const cold = db.classifyColdWarm(config.projectName, config.envPrefix) === 'cold';
             // No --direct flag needed — direct is the default for compose
-            // deploys (CI/CD is opt-in via `vibecarbon configure`). K8s ignores
+            // deploys (CI/CD is opt-in via `carbon8 configure`). K8s ignores
             // the flag and uses its 'local' build path either way.
             const result = await deployScenario(TIMEOUTS.deploy);
             if (result.exitCode !== 0) {
@@ -2713,7 +2713,7 @@ EOF`;
             // Fail if no server IPs were found (deploy succeeded but didn't create servers)
             if (serverIps.length === 0) {
               throw new Error(
-                'Deploy exited successfully but no server IPs found in .vibecarbon/state.json — deployment likely failed silently',
+                'Deploy exited successfully but no server IPs found in .carbon8/state.json — deployment likely failed silently',
               );
             }
 
@@ -2744,7 +2744,7 @@ EOF`;
             // e2e.db with the verdict, pass or fail.
             if (cold) {
               // The class is what the deploy recorded and ran on, read back from
-              // `.vibecarbon.json`; it keys the budget and lands in the db with
+              // `.carbon8.json`; it keys the budget and lands in the db with
               // the verdict, where scripts/calibrate-deploy-budgets.js reads it.
               const env = readEnvConfig(config.projectDir, config.envPrefix);
               const cpuClass = deployCpuClass(
@@ -2784,7 +2784,7 @@ EOF`;
     {
       name: 'verify-status',
       run: () =>
-        executeStep('verify-status', 'vibecarbon status -json', async () => {
+        executeStep('verify-status', 'carbon8 status -json', async () => {
           const r = await checkStatusHealth({
             projectDir: config.projectDir,
             envName: config.envPrefix,
@@ -2795,12 +2795,12 @@ EOF`;
     },
 
     // 4.05 Update: mark a restart due on one server, check every surface
-    // reports it, run `vibecarbon update`, check it clears and that the
+    // reports it, run `carbon8 update`, check it clears and that the
     // measured downtime is within the plan. Non-perf (see NON_PERF_STEPS).
     {
       name: 'update',
       run: () =>
-        executeStep('update', `vibecarbon update ${config.envPrefix} -y -json`, async (stepId) => {
+        executeStep('update', `carbon8 update ${config.envPrefix} -y -json`, async (stepId) => {
           const key = sshKeyPath ?? getSshKeyPath(config.projectDir, config.envPrefix);
           if (!key) throw new Error('update: no ssh key for this environment');
           const creds = adminCreds ?? readAdminCredentials(config.projectDir);
@@ -2832,7 +2832,7 @@ EOF`;
         }),
     },
 
-    // 4.1 Warm deploy — re-invoke `vibecarbon deploy` against the already-
+    // 4.1 Warm deploy — re-invoke `carbon8 deploy` against the already-
     // provisioned env. Times the no-op convergence path (push-to-deploy
     // iteration loop a customer lives in after the initial cold deploy).
     // Inserted after verify-deploy so we know the env is healthy when we
@@ -2843,7 +2843,7 @@ EOF`;
       run: () =>
         executeStep(
           'warm-deploy',
-          `vibecarbon deploy ${config.envPrefix} --${config.mode} (warm)`,
+          `carbon8 deploy ${config.envPrefix} --${config.mode} (warm)`,
           async (stepId) => {
             const deploy = async () => {
               const result = await deployScenario(TIMEOUTS['warm-deploy']);
@@ -2887,16 +2887,16 @@ EOF`;
       run: () =>
         executeStep(
           'warm-redeploy-change',
-          `vibecarbon deploy ${config.envPrefix} --${config.mode} (warm, with change)`,
+          `carbon8 deploy ${config.envPrefix} --${config.mode} (warm, with change)`,
           async (stepId) => {
             const marker = warmRedeployMarker(`${config.envPrefix}-${Date.now().toString(36)}`);
             const kubeconfig = join(
               config.projectDir,
-              '.vibecarbon',
+              '.carbon8',
               `kubeconfig-${config.envPrefix}`,
             );
             // A redeploy must not re-issue the certificate (the old
-            // `apply -k base` reset vibecarbon-tls to a placeholder and
+            // `apply -k base` reset carbon8-tls to a placeholder and
             // cert-manager issued again on every deploy). Listed before the
             // deploy, compared at the end of the step.
             const certificateRequestsBefore = listCertificateRequestUids(kubeconfig);
@@ -2938,7 +2938,7 @@ EOF`;
                   '--kubeconfig',
                   kubeconfig,
                   '-n',
-                  'vibecarbon',
+                  'carbon8',
                   'get',
                   'configmap',
                   WARM_REDEPLOY_CONFIGMAP_NAME,
@@ -2964,7 +2964,7 @@ EOF`;
                   'it could not see had changed. The manifest edit is inside ' +
                   `${WARM_REDEPLOY_MANIFEST_FILE}, which buildK3sApplyInputs covers via ` +
                   'digestDir(projectDir/k8s) — so a failure here is a REGRESSION of that ' +
-                  'coverage, not a known gap. Inspect .vibecarbon/deploy-state-' +
+                  'coverage, not a known gap. Inspect .carbon8/deploy-state-' +
                   `${config.envPrefix}.json (is k3s-apply listed as complete with a stale ` +
                   "digest?) and buildK3sApplyInputs' digest coverage.",
               );
@@ -3004,7 +3004,7 @@ EOF`;
                   'APP_BUILD_CONTEXT_PATHS. So a failure here means that digest stopped ' +
                   'covering the change and the build/sideload/apply chain all skipped again. ' +
                   'Check (a) whether APP_BUILD_CONTEXT_PATHS still lists `src`, (b) whether ' +
-                  'the project Dockerfile still COPYs it, and (c) .vibecarbon/deploy-state-' +
+                  'the project Dockerfile still COPYs it, and (c) .carbon8/deploy-state-' +
                   `${config.envPrefix}.json for a k3s-build entry that stayed complete.`,
               );
             }
@@ -3129,7 +3129,7 @@ EOF`;
     {
       name: 'scale',
       run: () =>
-        executeStep('scale', `vibecarbon scale ${config.envPrefix}`, async () => {
+        executeStep('scale', `carbon8 scale ${config.envPrefix}`, async () => {
           // The deploy picked the default sizes and recorded them; scale moves
           // the recorded type one rung up the ladder, to a type sold right now.
           // A type with no ladder entry fails here, naming the type.
@@ -3459,7 +3459,7 @@ EOF`;
     {
       name: 'backup',
       run: () =>
-        executeStep('backup', `vibecarbon backup ${config.envPrefix}`, async () => {
+        executeStep('backup', `carbon8 backup ${config.envPrefix}`, async () => {
           // k8s tiers: a marker row the backup carries, for restore-deploy.
           // No silent skip: without it restore-deploy could not tell a
           // restored database from an empty one.
@@ -3503,7 +3503,7 @@ EOF`;
             );
           }
 
-          // A pushed base is REQUIRED for restore-after-destroy. `vibecarbon
+          // A pushed base is REQUIRED for restore-after-destroy. `carbon8
           // backup` prints `base backup pushed: <name>` only when the backup
           // script's BACKUP_RESULT marker said pushed (src/backup.js runCreate;
           // a skip exits 1). Matching that line, not a generic "uploaded to S3",
@@ -3526,7 +3526,7 @@ EOF`;
     {
       name: 'destroy',
       run: () =>
-        executeStep('destroy', `vibecarbon destroy ${config.envPrefix}`, async () => {
+        executeStep('destroy', `carbon8 destroy ${config.envPrefix}`, async () => {
           const result = await runDestroy(config.envPrefix, {
             cwd: config.projectDir,
             timeout: TIMEOUTS.destroy,
@@ -3562,7 +3562,7 @@ EOF`;
       run: () =>
         executeStep(
           'restore-deploy',
-          `vibecarbon deploy ${config.envPrefix} -mode ${config.mode} -restore latest -y`,
+          `carbon8 deploy ${config.envPrefix} -mode ${config.mode} -restore latest -y`,
           async (stepId) => {
             const deployResult = await deployScenario(TIMEOUTS['restore-deploy'], {
               restore: 'latest',
@@ -3600,7 +3600,7 @@ EOF`;
         ),
     },
 
-    // 9. Re-deploy, then `vibecarbon restore` onto it.
+    // 9. Re-deploy, then `carbon8 restore` onto it.
     //    compose tiers: the destroy step removed the environment, so this
     //    re-deploy is cold and the restore runs onto fresh infrastructure.
     //    k8s tiers: restore-deploy (8b) already brought the environment back
@@ -3610,7 +3610,7 @@ EOF`;
     {
       name: 'restore',
       run: () =>
-        executeStep('restore', `vibecarbon deploy + restore ${config.envPrefix}`, async () => {
+        executeStep('restore', `carbon8 deploy + restore ${config.envPrefix}`, async () => {
           // Re-deploy fresh infrastructure (same config as the initial deploy).
           // Direct-default applies — no flag needed.
           const deployResult = await deployScenario(TIMEOUTS.deploy);
@@ -3705,7 +3705,7 @@ EOF`;
           allowedExited: retiredNodeWriters(config.projectDir, config.envPrefix),
         };
       console.log(
-        `${tag} [${step}] no retired-node IP in .vibecarbon/state.json — the old ` +
+        `${tag} [${step}] no retired-node IP in .carbon8/state.json — the old ` +
           'primary is held to the full health bar',
       );
       return undefined;
@@ -3739,7 +3739,7 @@ EOF`;
       run: () =>
         executeStep(
           name,
-          `vibecarbon failover ${config.envPrefix}${name === 'failback' ? ' (failback)' : ''}`,
+          `carbon8 failover ${config.envPrefix}${name === 'failback' ? ' (failback)' : ''}`,
           async (stepId) => {
             failoverContinuityMarkerId = buildMarkerId(
               scenarioId,
@@ -3902,7 +3902,7 @@ EOF`;
     stepDefs.push({
       name: 'verify-status',
       run: () =>
-        executeStep('verify-status', 'vibecarbon status -json', async () => {
+        executeStep('verify-status', 'carbon8 status -json', async () => {
           // Both HA modes flip the A record (k8s-ha to the promoted cluster's
           // ingress IP), and status is the real CLI, which no pin reaches: its
           // readiness probe can hit the retired side until the TTL runs out, so
@@ -3923,7 +3923,7 @@ EOF`;
     // deploy rebuilds it, the standby is the retired old primary: frozen at
     // the failover, holding none of the writes since. A failover now would
     // promote stale data (compose once reseeded the retired node from its own
-    // address). It must exit non-zero naming `vibecarbon deploy`, with no infra
+    // address). It must exit non-zero naming `carbon8 deploy`, with no infra
     // change: the roles stay put, the DNS provider still answers with the
     // promoted side, and `status` still reports it healthy.
     stepDefs.push({
@@ -3931,12 +3931,12 @@ EOF`;
       run: () =>
         executeStep(
           'second-failover',
-          `vibecarbon failover ${config.envPrefix} (before reconverge, must refuse)`,
+          `carbon8 failover ${config.envPrefix} (before reconverge, must refuse)`,
           async (stepId) => {
             // A refusal only means something on an env that reads as failed over.
             if (readSwappedSinceLastDeploy(config.projectDir, config.envPrefix) !== true) {
               throw new Error(
-                'second-failover: .vibecarbon/state.json does not read as failed over and not ' +
+                'second-failover: .carbon8/state.json does not read as failed over and not ' +
                   'reconverged, so a refusal here would prove nothing',
               );
             }
@@ -3969,7 +3969,7 @@ EOF`;
         ),
     });
 
-    // 13. Reconverge deploy (both HA modes) — re-invoke `vibecarbon deploy`
+    // 13. Reconverge deploy (both HA modes) — re-invoke `carbon8 deploy`
     // against the post-failover env exactly like the warm-deploy step does
     // (same runDeploy call shape, re-run against the ALREADY-provisioned
     // env — NOT the initial create/setup path). `deploy` is the role
@@ -3994,7 +3994,7 @@ EOF`;
       run: () =>
         executeStep(
           'reconverge-deploy',
-          `vibecarbon deploy ${config.envPrefix} --${config.mode} (reconverge)`,
+          `carbon8 deploy ${config.envPrefix} --${config.mode} (reconverge)`,
           async (stepId) => {
             // k8s-ha: the ORIGINAL standby stack — failover's swapHaRoles
             // swapped ha.primary/ha.standby WHOLESALE as its terminal write,
@@ -4023,7 +4023,7 @@ EOF`;
             if (!preReconverge.primaryIp || !sshKeyPath) {
               throw new Error(
                 `reconverge-deploy: cannot write the survival marker (` +
-                  `${!preReconverge.primaryIp ? 'no acting primary IP in .vibecarbon/state.json' : 'no sshKeyPath'}), ` +
+                  `${!preReconverge.primaryIp ? 'no acting primary IP in .carbon8/state.json' : 'no sshKeyPath'}), ` +
                   'so the reconverge could not be proven to keep data',
               );
             }
@@ -4382,16 +4382,16 @@ EOF`;
   } finally {
     // VC_KEEP_ON_FAILURE=1 — operator escape hatch for debugging. Keeps
     // the cluster + orphan resources alive past the test
-    // so it can be poked at with `vibecarbon shell` / `vibecarbon
+    // so it can be poked at with `carbon8 shell` / `carbon8
     // diagnose`. Honored only when the scenario actually failed; a
     // clean pass still tears down.
     //
     // VC_KEEP_ALWAYS=1 — same idea but kept regardless of pass/fail.
     // Pattern 2 use case: stand up a "test rig" (full deploy minus the
     // failing step) once, then iterate the failing step against it
-    // many times via the CLI directly (`vibecarbon failover <env> -y`).
+    // many times via the CLI directly (`carbon8 failover <env> -y`).
     //
-    // The operator is responsible for running `vibecarbon destroy`
+    // The operator is responsible for running `carbon8 destroy`
     // themselves when done — the orphan sweep is also skipped because it
     // would delete the very cluster they want to debug.
     const failed = steps.some((s) => s.status === 'fail' || s.status === 'error');
@@ -4408,11 +4408,11 @@ EOF`;
           `${tag}     project dir:  ${config.projectDir}\n` +
           `${tag}     env:          ${config.envPrefix}\n` +
           `${tag}   Iterate a step against it:\n` +
-          `${tag}     cd ${config.projectDir} && vibecarbon failover ${config.envPrefix} -y\n` +
-          `${tag}     cd ${config.projectDir} && vibecarbon scale ${config.envPrefix} -y\n` +
-          `${tag}     cd ${config.projectDir} && vibecarbon backup ${config.envPrefix} -y\n` +
+          `${tag}     cd ${config.projectDir} && carbon8 failover ${config.envPrefix} -y\n` +
+          `${tag}     cd ${config.projectDir} && carbon8 scale ${config.envPrefix} -y\n` +
+          `${tag}     cd ${config.projectDir} && carbon8 backup ${config.envPrefix} -y\n` +
           `${tag}   When done:\n` +
-          `${tag}     cd ${config.projectDir} && vibecarbon destroy ${config.envPrefix} -y -purge\n` +
+          `${tag}     cd ${config.projectDir} && carbon8 destroy ${config.envPrefix} -y -purge\n` +
           `${tag}     (-purge is required here: plain destroy preserves the backup bucket by design ` +
           `for production recovery, and the orphan sweep that would otherwise catch it is the very ` +
           `thing --keep skips — without -purge it leaks forever)`,
@@ -4473,7 +4473,7 @@ EOF`;
       try {
         const finalResult = await executeStep(
           'final-destroy',
-          `vibecarbon destroy ${config.envPrefix}`,
+          `carbon8 destroy ${config.envPrefix}`,
           async () => {
             // runFinalDestroy adds -purge so the backup S3 bucket is also
             // deleted at lifecycle end. The mid-flow destroy (line ~1474)
@@ -4525,7 +4525,7 @@ EOF`;
           startedAt: now,
           finishedAt: now,
           durationMs: 0,
-          command: `vibecarbon destroy ${config.envPrefix}`,
+          command: `carbon8 destroy ${config.envPrefix}`,
           errorMessage: errMsg,
           errorStack: cleanupErr instanceof Error ? cleanupErr.stack : undefined,
         });

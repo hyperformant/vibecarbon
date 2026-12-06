@@ -69,7 +69,7 @@ function makeSurfacePaths(initialData: PerfData = { providers: {} }): SurfacePat
   const readmePath = join(dir, 'README.md');
   writeFileSync(
     readmePath,
-    `# Vibecarbon\n\n## Performance\n\n<!-- BEGIN:perf-table -->\n${renderUnifiedPerfTableMd(initialData)}\n<!-- END:perf-table -->\n\n## License\n`,
+    `# Carbon8\n\n## Performance\n\n<!-- BEGIN:perf-table -->\n${renderUnifiedPerfTableMd(initialData)}\n<!-- END:perf-table -->\n\n## License\n`,
   );
   const carbonDataPath = join(dir, 'vendor-matrix-data.json');
   writeFileSync(carbonDataPath, serializePerfData(initialData));

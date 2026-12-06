@@ -1,6 +1,6 @@
 /**
  * e2e `tls_served_is_secret` (k8s tiers, verify-deploy): the domain must serve
- * the certificate Secret/vibecarbon-tls holds. That Secret is what the TLS
+ * the certificate Secret/carbon8-tls holds. That Secret is what the TLS
  * snapshot saves and every restore puts back, so a domain serving another
  * certificate for the same name (the observability add-on's old grafana-tls,
  * DigitalOcean k8s-ha verify-restore `tls_reused`) turns a correct restore
@@ -21,7 +21,7 @@ import {
 } from '../../e2e/checks/tls-reuse.js';
 import { k8sSecretJson } from '../deploy/_tls-fixtures.ts';
 
-const KC = '/proj/.vibecarbon/kubeconfig-e1';
+const KC = '/proj/.carbon8/kubeconfig-e1';
 const LIVE = k8sSecretJson({ dnsNames: ['app.example.com', '*.app.example.com'] });
 const CRT_B64 = JSON.parse(LIVE).data['tls.crt'] as string;
 
@@ -70,7 +70,7 @@ describe('checkServedIsSecret', () => {
     );
     const r = checkServedIsSecret('0FFFFF', KC, { readSecretSerial: () => null });
     expect(r.status).toBe('fail');
-    expect(r.errorMessage).toContain('vibecarbon-tls');
+    expect(r.errorMessage).toContain('carbon8-tls');
   });
 });
 
@@ -79,7 +79,7 @@ describe('checkServedIsSecret', () => {
  * certificates for the name, Traefik can happen to serve the right one at
  * verify-deploy and the other after a restart. So the primary's whole
  * inventory is read too: no cert-manager Certificate and no
- * `kubernetes.io/tls` Secret other than vibecarbon/vibecarbon-tls may cover
+ * `kubernetes.io/tls` Secret other than carbon8/carbon8-tls may cover
  * the domain, in any namespace.
  */
 describe('coversDomain', () => {
@@ -98,15 +98,15 @@ describe('parseCertificateInventory / parseTlsSecretInventory', () => {
     const json = JSON.stringify({
       items: [
         {
-          metadata: { namespace: 'vibecarbon', name: 'vibecarbon-tls' },
+          metadata: { namespace: 'carbon8', name: 'carbon8-tls' },
           spec: { dnsNames: ['app.example.com', '*.app.example.com'] },
         },
       ],
     });
     expect(parseCertificateInventory(json)).toEqual([
       {
-        namespace: 'vibecarbon',
-        name: 'vibecarbon-tls',
+        namespace: 'carbon8',
+        name: 'carbon8-tls',
         dnsNames: ['app.example.com', '*.app.example.com'],
       },
     ]);
@@ -128,11 +128,11 @@ describe('parseCertificateInventory / parseTlsSecretInventory', () => {
   });
 
   it('reads the SAN names of each tls.crt, one Secret per line', () => {
-    const lines = [`vibecarbon\tvibecarbon-tls\t${CRT_B64}`, 'other\tempty\t', ''].join('\n');
+    const lines = [`carbon8\tcarbon8-tls\t${CRT_B64}`, 'other\tempty\t', ''].join('\n');
     expect(parseTlsSecretInventory(lines)).toEqual([
       {
-        namespace: 'vibecarbon',
-        name: 'vibecarbon-tls',
+        namespace: 'carbon8',
+        name: 'carbon8-tls',
         dnsNames: ['app.example.com', '*.app.example.com'],
       },
       { namespace: 'other', name: 'empty', dnsNames: [] },
@@ -142,9 +142,9 @@ describe('parseCertificateInventory / parseTlsSecretInventory', () => {
 
 describe('checkOneCertificatePerName', () => {
   const D = 'app.example.com';
-  const base = { namespace: 'vibecarbon', name: 'vibecarbon-tls', dnsNames: [D, `*.${D}`] };
+  const base = { namespace: 'carbon8', name: 'carbon8-tls', dnsNames: [D, `*.${D}`] };
 
-  it('passes when only vibecarbon/vibecarbon-tls covers the domain', () => {
+  it('passes when only carbon8/carbon8-tls covers the domain', () => {
     const r = checkOneCertificatePerName({
       domain: D,
       certificates: [base, { namespace: 'x', name: 'other', dnsNames: ['other.org'] }],
@@ -159,22 +159,22 @@ describe('checkOneCertificatePerName', () => {
       domain: D,
       certificates: [
         base,
-        { namespace: 'vibecarbon-observability', name: 'grafana-tls', dnsNames: [D] },
+        { namespace: 'carbon8-observability', name: 'grafana-tls', dnsNames: [D] },
       ],
       secrets: [base],
     });
     expect(r.status).toBe('fail');
-    expect(r.errorMessage).toContain('Certificate vibecarbon-observability/grafana-tls');
+    expect(r.errorMessage).toContain('Certificate carbon8-observability/grafana-tls');
   });
 
   it('fails naming a second TLS Secret (a wildcard covers it too)', () => {
     const r = checkOneCertificatePerName({
       domain: D,
       certificates: [base],
-      secrets: [base, { namespace: 'vibecarbon', name: 'leftover', dnsNames: ['*.example.com'] }],
+      secrets: [base, { namespace: 'carbon8', name: 'leftover', dnsNames: ['*.example.com'] }],
     });
     expect(r.status).toBe('fail');
-    expect(r.errorMessage).toContain('Secret vibecarbon/leftover');
+    expect(r.errorMessage).toContain('Secret carbon8/leftover');
   });
 
   it('fails without a read inventory or without the base Secret (never a hollow pass)', () => {

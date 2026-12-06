@@ -22,7 +22,7 @@ npm run test:coverage  # writes coverage/ HTML (v8)
 npm run test:prepush   # what the pre-push git hook runs (lint + all three tiers)
 ```
 
-The pre-push hook is installed automatically by `vibecarbon create`. Bypass with `git push --no-verify` only if you understand why the tests are red.
+The pre-push hook is installed automatically by `carbon8 create`. Bypass with `git push --no-verify` only if you understand why the tests are red.
 
 ## Database tier
 

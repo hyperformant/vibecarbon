@@ -3,7 +3,7 @@
  * kept line names what can delete it. Which path works depends on the
  * entry, and the keep rule is final when the bucket steps run:
  *
- * - While the destroy keeps the entry, a clean `vibecarbon destroy <env>
+ * - While the destroy keeps the entry, a clean `carbon8 destroy <env>
  *   -purge` reaches the buckets, so the line names that command.
  * - Once the destroy moves the entry to destroyedEnvironments, that command
  *   stops at "Environment not found". The app bucket line gives the console
@@ -149,11 +149,11 @@ describe('a plain destroy names what deletes each bucket it keeps', () => {
     expect(appLine(stops)).toBe(
       `S3 bucket kept with its uploads: ${APP}. This destroy keeps staging's entry because ` +
         `${BECAUSE}, so a clean ` +
-        '`vibecarbon destroy staging -purge` deletes it.',
+        '`carbon8 destroy staging -purge` deletes it.',
     );
     expect(stateLine(stops)).toContain(
       `This destroy keeps staging's entry because ${BECAUSE}, so a clean ` +
-        '`vibecarbon destroy staging -purge` deletes it.',
+        '`carbon8 destroy staging -purge` deletes it.',
     );
     expect(s3.emptyAndDeleteBucket).not.toHaveBeenCalled();
   });
@@ -173,7 +173,7 @@ describe('a plain destroy names what deletes each bucket it keeps', () => {
         'delete it, empty it via the Hetzner Cloud Object Storage console, then DeleteBucket; ' +
         'it keeps billing until removed.',
     );
-    expect(line).not.toMatch(/vibecarbon destroy|with -purge/);
+    expect(line).not.toMatch(/carbon8 destroy|with -purge/);
     expect(promptCreds).not.toHaveBeenCalled();
     expect(s3.emptyAndDeleteBucket).not.toHaveBeenCalled();
   });
@@ -189,7 +189,7 @@ describe('a plain destroy names what deletes each bucket it keeps', () => {
         "waits for your next deploy; a -purge destroy of the project's last environment " +
         'deletes it then.',
     );
-    expect(line).not.toMatch(/vibecarbon destroy|with -purge|console/);
+    expect(line).not.toMatch(/carbon8 destroy|with -purge|console/);
   });
 
   it('with another live environment, the state line names it and the last environment’s -purge', async () => {
@@ -198,7 +198,7 @@ describe('a plain destroy names what deletes each bucket it keeps', () => {
     expect(stateLine(moved.stops)).toContain(
       "prod still uses it, so a -purge destroy of the project's last environment deletes it.",
     );
-    expect(stateLine(moved.stops)).not.toMatch(/vibecarbon destroy|with -purge/);
+    expect(stateLine(moved.stops)).not.toMatch(/carbon8 destroy|with -purge/);
 
     // A kept entry's -purge rerun would keep the bucket for prod, so the
     // line does not offer it.
@@ -207,11 +207,9 @@ describe('a plain destroy names what deletes each bucket it keeps', () => {
     expect(stateLine(kept.stops)).toContain(
       "prod still uses it, so a -purge destroy of the project's last environment deletes it.",
     );
-    expect(stateLine(kept.stops)).not.toContain('vibecarbon destroy staging');
+    expect(stateLine(kept.stops)).not.toContain('carbon8 destroy staging');
     // The app bucket is staging's own, so its kept rerun does delete it.
-    expect(appLine(kept.stops)).toContain(
-      'a clean `vibecarbon destroy staging -purge` deletes it.',
-    );
+    expect(appLine(kept.stops)).toContain('a clean `carbon8 destroy staging -purge` deletes it.');
   });
 
   it('a pinned or legacy app bucket is named as one no -purge deletes', async () => {

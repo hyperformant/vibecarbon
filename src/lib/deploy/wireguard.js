@@ -64,10 +64,10 @@ export const REGISTRY_RELAY_PORT = 15000;
 // key ever crosses the wire. It lives in /etc/wireguard because that is the
 // only place Ubuntu 26.04's AppArmor profile lets `wg` read it: anywhere else
 // `wg set` fails with `fopen: Permission denied` and wg0 stays down.
-const WG_KEY_PATH = '/etc/wireguard/vibecarbon-wg0.key';
+const WG_KEY_PATH = '/etc/wireguard/carbon8-wg0.key';
 // Where a node set up before that move has its key. It moves over rather than
 // being regenerated, so the tunnel keeps its peer through the deploy.
-const WG_OLD_KEY_PATH = '/etc/vibecarbon-wg.key';
+const WG_OLD_KEY_PATH = '/etc/carbon8-wg.key';
 
 // Reboot-persistence (item I-1, live-confirmed 2026-07-07): wg0 is an
 // imperative, in-memory-only interface — a node reboot (scale resize, crash,
@@ -77,9 +77,9 @@ const WG_OLD_KEY_PATH = '/etc/vibecarbon-wg.key';
 // itself carries every peer param the imperative bring-up used). The private
 // key already persists on-node by design (WG_KEY_PATH, mode 0600, never leaves
 // the node), so boot bring-up needs nothing from the orchestrator.
-export const WG_UNIT_NAME = 'vibecarbon-wg0.service';
+export const WG_UNIT_NAME = 'carbon8-wg0.service';
 export const WG_UNIT_PATH = `/etc/systemd/system/${WG_UNIT_NAME}`;
-export const WG_BOOTSCRIPT_PATH = '/etc/vibecarbon-wg0-up.sh';
+export const WG_BOOTSCRIPT_PATH = '/etc/carbon8-wg0-up.sh';
 
 const WG_PUBKEY_RE = /^[A-Za-z0-9+/]{43}=$/; // base64 Curve25519 public key
 const ENDPOINT_RE = /^(\d{1,3}\.){3}\d{1,3}:\d{1,5}$/;
@@ -201,7 +201,7 @@ export function buildWireguardBootScript(params) {
 export function buildWireguardSystemdUnit({ scriptPath = WG_BOOTSCRIPT_PATH } = {}) {
   return [
     '[Unit]',
-    'Description=Vibecarbon WireGuard replication tunnel (wg0)',
+    'Description=Carbon8 WireGuard replication tunnel (wg0)',
     'After=network-online.target',
     'Wants=network-online.target',
     '',

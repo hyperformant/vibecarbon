@@ -133,7 +133,7 @@ describe('formatPlan', () => {
       'update plan for prod (launch)',
       'uncordon worker-3, left cordoned by an interrupted update',
       'remove the leftover update mark from worker-4',
-      'standby server (no address): skipped, no recorded address for the standby server. Run vibecarbon deploy prod to record it before you try again',
+      'standby server (no address): skipped, no recorded address for the standby server. Run carbon8 deploy prod to record it before you try again',
     ]);
     expect(unmarkedLine(['worker-4', 'worker-5'])).toBe(
       'removed the leftover update mark from worker-4, worker-5',
@@ -173,10 +173,10 @@ describe('formatPlan', () => {
       '  install the restart reporter',
       '  no restart expected',
       '  users notice: nothing',
-      'a (8.8.8.8): skipped, connection refused. Check the server is running, then run vibecarbon update prod again',
-      'b (9.9.9.9): skipped, could not check for updates: apt exited 100. The daily security updates may be running, so try vibecarbon update prod again in a few minutes',
-      'c (no address): skipped, no public address. vibecarbon reaches servers over their public address, so this one has to be updated by hand',
-      'standby cluster (no address): skipped, no recorded address for the standby cluster. Run vibecarbon deploy prod to record it before you try again',
+      'a (8.8.8.8): skipped, connection refused. Check the server is running, then run carbon8 update prod again',
+      'b (9.9.9.9): skipped, could not check for updates: apt exited 100. The daily security updates may be running, so try carbon8 update prod again in a few minutes',
+      'c (no address): skipped, no public address. carbon8 reaches servers over their public address, so this one has to be updated by hand',
+      'standby cluster (no address): skipped, no recorded address for the standby cluster. Run carbon8 deploy prod to record it before you try again',
     ]);
   });
 
@@ -203,10 +203,10 @@ describe('formatPlan', () => {
 describe('lines for an unfinished or empty run', () => {
   it('matches the brief', () => {
     expect(stillDueLine({ envName: 'prod', names: ['web-1'] })).toBe(
-      'a restart is still due on web-1, so run vibecarbon update prod again',
+      'a restart is still due on web-1, so run carbon8 update prod again',
     );
     expect(stillDueLine({ envName: 'prod', names: ['w1', 'w2'] })).toBe(
-      'a restart is still due on w1, w2, so run vibecarbon update prod again',
+      'a restart is still due on w1, w2, so run carbon8 update prod again',
     );
     expect(noLongerDueLine('web-1')).toBe('web-1 no longer needs a restart');
     expect(releasedLine(['w1', 'w2'])).toBe('uncordoned w1, w2, left from an earlier update');
@@ -215,7 +215,7 @@ describe('lines for an unfinished or empty run', () => {
     );
     expect(noServersError('prod')).toBe('could not find any servers for prod');
     expect(noServersHint('prod')).toBe(
-      'Run vibecarbon deploy prod to record them before you try again',
+      'Run carbon8 deploy prod to record them before you try again',
     );
   });
 });
@@ -308,7 +308,7 @@ describe('fixed lines', () => {
       'web now needs a restart for libc6, which the plan did not show. The app is offline for about 1 to 3 minutes while it restarts. Restart it now?',
     );
     expect(unexpectedRestartYesLine({ envName: 'prod', name: 'web', pkg: 'libc6' })).toBe(
-      'a restart became due on web (libc6): run vibecarbon update prod again to restart it',
+      'a restart became due on web (libc6): run carbon8 update prod again to restart it',
     );
     expect(allClearLine()).toBe('no reboot due on any server');
   });
@@ -350,7 +350,7 @@ describe('fixed lines', () => {
       unexpectedRestartPrompt({ target: target('web', '1.1.1.1') as never, pkg: 'system updates' }),
     ).toContain('for system updates, which');
     expect(unexpectedRestartYesLine({ envName: 'prod', name: 'web', pkg: 'system updates' })).toBe(
-      'a restart became due on web (system updates): run vibecarbon update prod again to restart it',
+      'a restart became due on web (system updates): run carbon8 update prod again to restart it',
     );
   });
   it('says update in the singular for one package', () => {
@@ -411,7 +411,7 @@ describe('execution lines', () => {
     expect(healthyLine('w', true)).toBe('w: healthy and uncordoned');
     expect(noRestartAfterAllLine('web-1')).toBe('web-1: no restart needed after all');
     expect(reporterFailedLine('web-1', 'it exited 1')).toBe(
-      'could not install the restart reporter on web-1 (it exited 1), so vibecarbon status may not show when it needs a restart',
+      'could not install the restart reporter on web-1 (it exited 1), so carbon8 status may not show when it needs a restart',
     );
     expect(unmarkFailedLine('w', 'it exited 1')).toBe(
       'w is uncordoned but kept its update mark (it exited 1), the next update removes it',
@@ -447,27 +447,27 @@ describe('execution lines', () => {
       'w did not become healthy within 5 minutes: pods not Ready since the restart: a/1, a/2, b/3 and 2 more',
     );
     expect(installHint({ envName: 'prod', name: 'web-1' })).toBe(
-      'run vibecarbon update prod again once web-1 is reachable and apt is not busy',
+      'run carbon8 update prod again once web-1 is reachable and apt is not busy',
     );
     expect(cordonedHint('prod')).toBe(
-      'it is still cordoned, run vibecarbon update prod again once it is Ready, which uncordons it',
+      'it is still cordoned, run carbon8 update prod again once it is Ready, which uncordons it',
     );
     expect(consoleHint('prod')).toBe(
-      'check it in your provider console, then run vibecarbon status prod',
+      'check it in your provider console, then run carbon8 status prod',
     );
-    expect(retryHint('prod')).toBe('run vibecarbon update prod again');
-    expect(SEEN.workloadsNotReady(['StatefulSet vibecarbon/db'])).toBe(
-      'no pod Ready since the restart for StatefulSet vibecarbon/db',
+    expect(retryHint('prod')).toBe('run carbon8 update prod again');
+    expect(SEEN.workloadsNotReady(['StatefulSet carbon8/db'])).toBe(
+      'no pod Ready since the restart for StatefulSet carbon8/db',
     );
     expect(
       SEEN.workloadsNotReady([
-        'StatefulSet vibecarbon/db',
-        'Deployment vibecarbon/a',
+        'StatefulSet carbon8/db',
+        'Deployment carbon8/a',
         'DaemonSet kube-system/b',
-        'ReplicaSet vibecarbon/c',
+        'ReplicaSet carbon8/c',
       ]),
     ).toBe(
-      'no pod Ready since the restart for StatefulSet vibecarbon/db, Deployment vibecarbon/a, DaemonSet kube-system/b and 1 more',
+      'no pod Ready since the restart for StatefulSet carbon8/db, Deployment carbon8/a, DaemonSet kube-system/b and 1 more',
     );
     expect(SEEN.domainDown({ domain: 'app.example.test', status: 503, detail: null })).toBe(
       'app.example.test answered 503',
@@ -652,7 +652,7 @@ describe('a node that does not prove it is the server', () => {
     outageServers: [],
   });
   const IDENTITY_HINT =
-    'Check its address in your provider console, since vibecarbon updates a node only at an address it can confirm belongs to that node';
+    'Check its address in your provider console, since carbon8 updates a node only at an address it can confirm belongs to that node';
 
   it.each([
     'the server at 1.1.1.2 says it is prod-db, not prod-worker-1',
@@ -668,7 +668,7 @@ describe('a node that does not prove it is the server', () => {
       p([{ name: 'w', ip: null, reason: 'reports no valid public address' }]) as never,
     ).slice(1);
     expect(line).toBe(
-      'w (no address): skipped, reports no valid public address. vibecarbon reaches servers over their public address, so this one has to be updated by hand',
+      'w (no address): skipped, reports no valid public address. carbon8 reaches servers over their public address, so this one has to be updated by hand',
     );
   });
 });

@@ -3,7 +3,7 @@
  *
  * A deploy killed while the IP was being created leaves it named nowhere:
  * the pre-destroy refresh drops Pulumi's pending create, and the address
- * never reached .vibecarbon.json. The provider's programs label it with the
+ * never reached .carbon8.json. The provider's programs label it with the
  * project and the stack's environment, so destroy asks
  * `deleteReservedIpsByLabels` for exactly those two labels:
  *   - k8s and k8s-ha: once per stack, on every provider that has the method,
@@ -103,7 +103,7 @@ function makeCtx(tier: string, stackEnvs: string[]) {
     },
     spinner,
     tracker: { spinner: () => spinner },
-    cwd: '/tmp/vibecarbon-label-backstop-nowhere',
+    cwd: '/tmp/carbon8-label-backstop-nowhere',
   };
 }
 

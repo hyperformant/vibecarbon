@@ -904,7 +904,7 @@ function stateCopyProject({ pointer = true, state = true } = {}) {
   const projectDir = createTempDir('vc-hollow-state-copy-');
   const stateStore = { provider: 'hetzner', bucket: 'vc-e2e-state', region: 'fsn1' };
   writeFileSync(
-    join(projectDir, '.vibecarbon.json'),
+    join(projectDir, '.carbon8.json'),
     `${JSON.stringify({ projectName: 'p', ...(pointer ? { stateStore } : {}) })}\n`,
   );
   if (state) {

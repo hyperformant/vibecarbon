@@ -1,5 +1,5 @@
 /**
- * What a kept rig's teardown runs after `vibecarbon destroy -purge`, so
+ * What a kept rig's teardown runs after `carbon8 destroy -purge`, so
  * `scripts/iter-step.js <rig> destroy -purge` cleans up as the lifecycle's own
  * final cleanup does: the provider's orphan sweep and the local build images.
  * It used to stop at the destroy. On Linode that left a rig's unread CSI

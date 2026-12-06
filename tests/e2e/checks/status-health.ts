@@ -1,5 +1,5 @@
 /**
- * verify-status: `vibecarbon status -json` must report every server fully
+ * verify-status: `carbon8 status -json` must report every server fully
  * healthy (readiness probe ok, TLS trusted, each container or pod healthy or a
  * finished one-shot, platform namespaces full, nodes Ready). `starting` rows
  * and a not-yet-trusted TLS row are retried until timeoutMs; any other verdict

@@ -4,7 +4,7 @@
  * Three paths once logged every compose server into ghcr.io with the
  * operator's full gh token (repo, workflow, read:org): a compose push deploy
  * (ensureCIImageReady's ghcrPullCreds, then the ghcrLogin effect), the
- * compose-ha login fan-out, and `vibecarbon scale` (getGHCRCredentials).
+ * compose-ha login fan-out, and `carbon8 scale` (getGHCRCredentials).
  * docker keeps a login as base64 in /root/.docker/config.json, so root on the
  * server was every repo the operator can push to. A server now logs in to
  * ghcr.io only with the read:packages pull token, through one function,

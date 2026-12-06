@@ -110,7 +110,7 @@ const ctx = () => ({
   currentWorkerType: 'cx22',
   apiToken: null,
   Provider: StubProvider,
-  rerunCommand: 'vibecarbon scale prod -type cx33 -y',
+  rerunCommand: 'carbon8 scale prod -type cx33 -y',
 });
 
 const saved = () =>
@@ -196,11 +196,11 @@ describe('k8s-ha scale: the standby first, the primary once it streams', () => {
     expect(said.warn).toContainEqual(
       'DEGRADED HA: the primary was resized, but the standby is not streaming from it (last ' +
         'state: catchup). Disaster recovery is NOT guaranteed, and failover refuses the standby ' +
-        'until it streams again. Run vibecarbon deploy prod to resync it',
+        'until it streams again. Run carbon8 deploy prod to resync it',
     );
     expect(said.outro).toEqual([
       expect.stringContaining(
-        'Replication is degraded: run vibecarbon deploy prod to resync the standby',
+        'Replication is degraded: run carbon8 deploy prod to resync the standby',
       ),
     ]);
   });
@@ -213,8 +213,8 @@ describe('k8s-ha scale: the standby first, the primary once it streams', () => {
     await expect(runPlan(planScale('k8s-ha'), ctx(), SCALE_EFFECTS)).rejects.toThrow(
       '[step:verify-standby-streaming] the standby was resized but is not streaming from the primary ' +
         '(last state: catchup), so scale stopped before resizing the primary, which still serves. ' +
-        "The standby's new sizes are recorded. Run vibecarbon deploy prod to resync it, then: " +
-        'vibecarbon scale prod -type cx33 -y',
+        "The standby's new sizes are recorded. Run carbon8 deploy prod to resync it, then: " +
+        'carbon8 scale prod -type cx33 -y',
     );
     // The deploy's budget for the same proof: 24 reads.
     expect(readK8sReplicationState).toHaveBeenCalledTimes(24);

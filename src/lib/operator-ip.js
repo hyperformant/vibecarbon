@@ -2,7 +2,7 @@
  * Operator-IP detection and the SSH (22) and Kubernetes API (6443) rules of
  * every environment's cloud firewall.
  *
- * The project keeps operator CIDRs in .vibecarbon.json (`operatorCidrs`).
+ * The project keeps operator CIDRs in .carbon8.json (`operatorCidrs`).
  * Commands call `ensureOperatorIpAccess` early: it detects the public IP,
  * saves it if no entry covers it, and pushes the list to the environment's
  * firewall when its record (`operatorCidrsPushed`) lacks it. Once recorded,
@@ -114,7 +114,7 @@ export function addCidr(list, cidr, now = new Date()) {
 const LAST_USED_REFRESH_MS = 86_400_000;
 
 /**
- * addCidr for a command's own address, without rewriting .vibecarbon.json
+ * addCidr for a command's own address, without rewriting .carbon8.json
  * on every run: an entry whose `lastUsedAt` is under a day old is left as
  * it is, and the list comes back unchanged, so updateProjectConfig writes
  * nothing. Projects commit that file, and a status run must not dirty it.
@@ -251,7 +251,7 @@ export function envFirewallSides(environment, envConfig) {
  * `ha.primary`/`ha.standby` once both clusters are up, before its final
  * save). An environment with neither is the skeleton of a first deploy that
  * stopped before its servers were recorded. `status` passes over it, having
- * nothing to read; `vibecarbon access` pushes it best-effort, since a
+ * nothing to read; `carbon8 access` pushes it best-effort, since a
  * single-k8s first deploy records its servers only in its final save and
  * may have left a firewall.
  *
@@ -285,18 +285,18 @@ function sortedCidrs(operatorCidrs) {
 
 /**
  * Push the list to one environment's firewalls, then record the CIDRs they
- * now allow (`operatorCidrsPushed`, sorted) in .vibecarbon.json and memory,
+ * now allow (`operatorCidrsPushed`, sorted) in .carbon8.json and memory,
  * so a later command finds an environment that lacks the operator. Recorded
  * only when every side was updated (a lookup error reads as "not found").
  * Every push goes through here (tests/unit/access/operator-ip-everywhere.test.ts).
  *
  * @param {object} o
- * @param {object} o.projectConfig loaded .vibecarbon.json
+ * @param {object} o.projectConfig loaded .carbon8.json
  * @param {string} o.environment user-facing environment name
  * @param {string[]} o.sides the firewall names' environment parts
  * @param {Array<{cidr: string}>} o.operatorCidrs
  * @param {string | null | undefined} o.apiToken the environment's provider token
- * @param {string} [o.cwd] the project directory whose .vibecarbon.json is updated
+ * @param {string} [o.cwd] the project directory whose .carbon8.json is updated
  * @param {boolean} [o.record] false when `sides` are not all the environment's
  * @returns {Promise<string[]>} the firewalls updated
  */
@@ -330,7 +330,7 @@ export async function pushOperatorCidrs({
       // lock another command holds) must not read as a failed push. Without
       // it the next command pushes the same list again, which changes nothing.
       console.error(
-        `The firewall of ${environment} is updated, but .vibecarbon/state.json could not record it (${err.message}). The next command pushes again.`,
+        `The firewall of ${environment} is updated, but .carbon8/state.json could not record it (${err.message}). The next command pushes again.`,
       );
     }
   }
@@ -486,7 +486,7 @@ export async function ensureOperatorIpAccess({
     const envCidrs = parseAllowedSshIpsEnv(readOperatorVar('ALLOWED_SSH_IPS').value);
     if (envCidrs.length === 0) {
       throw new Error(
-        'No operator CIDRs configured. Run `vibecarbon deploy` interactively first, or set ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32".',
+        'No operator CIDRs configured. Run `carbon8 deploy` interactively first, or set ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32".',
       );
     }
     const now = new Date();
@@ -513,13 +513,13 @@ export async function ensureOperatorIpAccess({
       if (onMessage) {
         onMessage(
           `Could not detect your public IP (${err.message}), skipping allowlist refresh. ` +
-            `If SSH times out, run \`vibecarbon access add <cidr>\`.`,
+            `If SSH times out, run \`carbon8 access add <cidr>\`.`,
         );
       }
       return { added: false, cidr: null, list };
     }
     throw new Error(
-      `${err.message}. Pass ALLOWED_SSH_IPS=... or run \`vibecarbon access add <cidr>\` manually.`,
+      `${err.message}. Pass ALLOWED_SSH_IPS=... or run \`carbon8 access add <cidr>\` manually.`,
     );
   }
 
@@ -534,7 +534,7 @@ export async function ensureOperatorIpAccess({
   // touchCidr appends a new CIDR, re-adds a matched one another terminal
   // removed meanwhile (this operator is connecting from it right now), and
   // refreshes its lastUsedAt at most once a day, so a routine command leaves
-  // .vibecarbon.json as it was.
+  // .carbon8.json as it was.
   const updatedList = persist(projectConfig, (fresh) => touchCidr(fresh, cidr), cwd);
 
   // Push when the env is already deployed (its firewall exists) and its
@@ -639,10 +639,10 @@ export function quickDetectFetcher(url, init = {}) {
  * goes to console.error (stdout stays clean), and any failure warns and goes on.
  *
  * @param {object} o
- * @param {object} o.projectConfig loaded .vibecarbon.json
+ * @param {object} o.projectConfig loaded .carbon8.json
  * @param {string[]} o.environments user-facing environment names
  * @param {boolean} [o.yes] non-interactive (status passes true)
- * @param {string} [o.cwd] the project directory whose .vibecarbon.json is updated
+ * @param {string} [o.cwd] the project directory whose .carbon8.json is updated
  * @param {(envConfig: object) => string | null | undefined} [o.tokenFor]
  * @param {boolean} [o.quickDetect] detect within status's budget (quickDetectFetcher)
  * @returns {Promise<void>}

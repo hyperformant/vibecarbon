@@ -57,15 +57,15 @@ describe('collectDeployDelta', () => {
     expect(delta?.subjects).toHaveLength(3);
   });
 
-  it('excludes CLI-managed state (.vibecarbon.json, .vibecarbon/) from the dirty count', () => {
-    // The deploy itself rewrites .vibecarbon.json (deployedAt/deployedCommit),
+  it('excludes CLI-managed state (.carbon8.json, .carbon8/) from the dirty count', () => {
+    // The deploy itself rewrites .carbon8.json (deployedAt/deployedCommit),
     // so counting it makes the ride-along warning fire on EVERY deploy after
     // the first — and both paths are dockerignored, so they never ship in the
     // build the warning is about.
     gitResponds({
       'rev-parse HEAD': 'ccccccc1111',
       'log --format=%s -1 HEAD': 'head subject',
-      'status --porcelain': ' M .vibecarbon.json\n M .vibecarbon/known_hosts_prod\n M a.ts',
+      'status --porcelain': ' M .carbon8.json\n M .carbon8/known_hosts_prod\n M a.ts',
       'log --format=%s -1 aaaaaaa0000': 'live subject',
       'rev-list --count': '1',
       'log --format=%h %s': 'ccccccc new one',
@@ -78,7 +78,7 @@ describe('collectDeployDelta', () => {
     gitResponds({
       'rev-parse HEAD': 'ccccccc1111',
       'log --format=%s -1 HEAD': 'head subject',
-      'status --porcelain': ' M .vibecarbon.json',
+      'status --porcelain': ' M .carbon8.json',
       'log --format=%s -1 aaaaaaa0000': 'live subject',
       'rev-list --count': '0',
     });
@@ -204,7 +204,7 @@ describe('workingTreeDirty', () => {
 
 describe('the Changes lines on a cluster flux runs (fluxShipsCode)', () => {
   it('compares no commit and builds nothing: says ci/cd ships the code, and that edits here wait on main', () => {
-    gitResponds({ 'status --porcelain': ' M src/app.ts\n M src/db.ts\n?? .vibecarbon.json\n' });
+    gitResponds({ 'status --porcelain': ' M src/app.ts\n M src/db.ts\n?? .carbon8.json\n' });
     const delta = collectDeployDelta({
       deployMode: 'kubernetes',
       cicd: true,

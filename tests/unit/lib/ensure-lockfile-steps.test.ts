@@ -1,6 +1,6 @@
 /**
  * ensureLockfile writes the lockfile for the deploy preflight and for
- * `vibecarbon create`. These pin the sequence create's spinner and error block
+ * `carbon8 create`. These pin the sequence create's spinner and error block
  * rely on: each step's line, a repaint (tick) before the first install and
  * after every install, npm's `npm ci --dry-run` check between passes, and the
  * exact install argv and options create ran before it shared this loop.

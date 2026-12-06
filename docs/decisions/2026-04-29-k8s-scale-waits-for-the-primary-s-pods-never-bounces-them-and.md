@@ -1,7 +1,7 @@
 # 2026-04-29: k8s scale waits for the primary's pods, never bounces them, and skips the standby's
 
 After a resize, `scale` (`scaleVerifyK8sReady` in `src/scale.js`) waits for
-every pod in the `vibecarbon` namespace to be Ready, after the CSI node
+every pod in the `carbon8` namespace to be Ready, after the CSI node
 DaemonSet has rolled out. It never deletes pods to hurry them. On k8s-ha it
 skips the pod wait on the standby cluster, chosen by the cluster's role
 (`isStandby` from `resolveHaClusterRoles`), never by its stack name.

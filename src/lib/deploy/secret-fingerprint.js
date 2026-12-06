@@ -5,14 +5,14 @@
  * the answer is persisted (deploy-state-*.json). A plain sha256 of a secret
  * in a persisted file is an offline-guessable oracle for the value; a keyed
  * HMAC under a high-entropy key that never leaves this machine is not. The
- * key is 32 random bytes in ~/.vibecarbon/fingerprint.key (0600), minted on
+ * key is 32 random bytes in ~/.carbon8/fingerprint.key (0600), minted on
  * first use. A different machine has a different key, so its first deploy
  * reads as "changed" and re-runs the step: the safe direction.
  */
 import { createHmac, randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { vibecarbonHome } from '../vibecarbon-home.js';
+import { carbon8Home } from '../carbon8-home.js';
 
 const KEY_BYTES = 32;
 const KEY_HEX = /^[0-9a-f]{64}$/;
@@ -21,7 +21,7 @@ const KEY_HEX = /^[0-9a-f]{64}$/;
 const cache = new Map();
 
 function keyDir(dir) {
-  return dir ?? vibecarbonHome();
+  return dir ?? carbon8Home();
 }
 
 /** The file's key if it is exactly 32 bytes of hex, else null. Tightens loose modes. */

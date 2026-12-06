@@ -172,8 +172,8 @@ describe('finish-then-report wrapper (DESTROY_EFFECTS)', () => {
     // A step that runs after the entry is decided keeps nothing, so its hint
     // is the by-hand step, never a re-run (ENTRY_KEEP_BY_CLASS's destroy-step
     // row; the keeping steps are covered in entry-keep-class-table.test.ts).
-    expect(entry.hint).toContain('under .vibecarbon/ by hand');
-    expect(entry.hint).not.toMatch(/vibecarbon destroy/);
+    expect(entry.hint).toContain('under .carbon8/ by hand');
+    expect(entry.hint).not.toMatch(/carbon8 destroy/);
     // Non-zero, so the caller still learns the teardown was not clean.
     expect(ctx.results.leaks.exitCode()).toBe(2);
   });

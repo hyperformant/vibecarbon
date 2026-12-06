@@ -100,10 +100,10 @@ describe('buildStagedBasebackupScript', () => {
     // run while an already-streaming standby's walreceiver still holds the
     // persistent slot — `-S <persistent>` there errors "slot is active for PID"
     // (live RCA compose-ha 2026-07-07).
-    expect(script).not.toContain('-S vibecarbon_standby_slot');
+    expect(script).not.toContain('-S carbon8_standby_slot');
     expect(script).not.toMatch(/-S \S/);
     // The persistent slot is still wired for POST-SWAP streaming.
-    expect(script).toContain("primary_slot_name = 'vibecarbon_standby_slot'");
+    expect(script).toContain("primary_slot_name = 'carbon8_standby_slot'");
   });
 
   it('omits the pg_isready probe block by default (probe done by the caller)', () => {
@@ -187,9 +187,9 @@ describe('buildStagedBasebackupScript', () => {
     const script = buildStagedBasebackupScript({
       replPassword: 'pw',
       primaryHost: 'h',
-      basebackupSlot: 'vibecarbon_standby_slot',
+      basebackupSlot: 'carbon8_standby_slot',
     });
-    expect(script).toContain('-S vibecarbon_standby_slot');
+    expect(script).toContain('-S carbon8_standby_slot');
   });
 
   it('pins hot_standby=on in the staged auto.conf, whatever the image config says', () => {
@@ -269,9 +269,9 @@ describe('buildStagedBasebackupScript', () => {
 describe('buildNodePgdataSwapScript', () => {
   it('promotes verified staging with three same-filesystem renames + a swapped sentinel', () => {
     const s = buildNodePgdataSwapScript({
-      pgdataDir: '/var/lib/rancher/k3s/storage/pvc-abc_vibecarbon_data/postgres-data',
+      pgdataDir: '/var/lib/rancher/k3s/storage/pvc-abc_carbon8_data/postgres-data',
     });
-    const pgd = '/var/lib/rancher/k3s/storage/pvc-abc_vibecarbon_data/postgres-data';
+    const pgd = '/var/lib/rancher/k3s/storage/pvc-abc_carbon8_data/postgres-data';
     expect(s).toContain(`PGDATA='${pgd}'`);
     // Guarded on a real verified staging before any destructive move.
     expect(s).toContain('"$STAGING/PG_VERSION"');
@@ -456,7 +456,7 @@ describe('buildStagedBasebackupScript in-place mode', () => {
     // The running container's VC_WALG_ROLE_INTENT is the value from ITS start:
     // after a failover swaps the roles it still names the old role until the
     // container restarts (the 2026-11-04 reconverge refusal). The intent that
-    // matters is the one the NEXT start reads, the vibecarbon-db-role
+    // matters is the one the NEXT start reads, the carbon8-db-role
     // ConfigMap's, which the CLI's guard read; db-guard.sh swaps under it.
     expect(s).not.toContain('VC_WALG_ROLE_INTENT');
     for (const intent of ['', 'primary', 'standby2', undefined]) {

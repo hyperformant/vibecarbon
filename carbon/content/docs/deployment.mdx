@@ -29,7 +29,7 @@ On Scaleway, a key used for `k8s` or `k8s-ha` needs a few more permissions than 
 `-provider` selects the cloud for a **new** environment; existing environments keep the provider they were first deployed with. It is required alongside `-y` when you create a new environment non-interactively. Otherwise the deploy prompt asks. `-region` takes the provider's own region id, so the value is only meaningful next to the provider it belongs to:
 
 ```bash
-vibecarbon deploy prod -provider digitalocean -region nyc3 -mode compose -y
+carbon8 deploy prod -provider digitalocean -region nyc3 -mode compose -y
 ```
 
 Database backups are written to the S3-compatible object storage of the same provider: Hetzner Object Storage, DigitalOcean Spaces, Linode Object Storage, Vultr Object Storage, or Scaleway Object Storage.
@@ -89,10 +89,10 @@ For production deployments with auto-scaling and monitoring:
 
 ```bash
 # Bare command opens a guided prompt for env, mode, region, etc.
-vibecarbon deploy
+carbon8 deploy
 
 # Or seed env + mode for a scripted deploy
-vibecarbon deploy prod -mode k8s
+carbon8 deploy prod -mode k8s
 ```
 
 This command:
@@ -117,11 +117,11 @@ k8s/
 
 ### Node Scaling
 
-Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds and server types are configured interactively during `vibecarbon deploy` or in `.vibecarbon/state.json`; they don't have CLI flags (the design principle is "things you set once and forget belong in the config file").
+Worker nodes are bounds-controlled at deploy time. The default is `min=1, max=3` (cluster-autoscaler scales 0..(max-min) workers on top of the static floor). Worker bounds and server types are configured interactively during `carbon8 deploy` or in `.carbon8/state.json`; they don't have CLI flags (the design principle is "things you set once and forget belong in the config file").
 
-To re-tune bounds or worker server types on an existing cluster, run `vibecarbon scale`, and the wizard walks you through what's changeable for your topology. Power users can seed a server-type change with `-type`, using a type id from their own provider's catalog (e.g. `vibecarbon scale prod -type cx33 -y` on Hetzner). Pod-level autoscaling (HPA) is configured for the app and rest services and scales pods within the existing worker pool based on CPU.
+To re-tune bounds or worker server types on an existing cluster, run `carbon8 scale`, and the wizard walks you through what's changeable for your topology. Power users can seed a server-type change with `-type`, using a type id from their own provider's catalog (e.g. `carbon8 scale prod -type cx33 -y` on Hetzner). Pod-level autoscaling (HPA) is configured for the app and rest services and scales pods within the existing worker pool based on CPU.
 
-To install the security updates waiting on your environment's servers and restart the ones that need it, run `vibecarbon update <env>`; see the [CLI reference](/docs/cli#update).
+To install the security updates waiting on your environment's servers and restart the ones that need it, run `carbon8 update <env>`; see the [CLI reference](/docs/cli#update).
 
 > **Note**: k3s masters have no `NoSchedule` taint by default, so all application pods run on the master node when no workers are present.
 
@@ -130,7 +130,7 @@ To install the security updates waiting on your environment's servers and restar
 **Kubernetes HA**: full K8s clusters per region (all five providers):
 
 ```bash
-vibecarbon deploy prod -mode k8s-ha
+carbon8 deploy prod -mode k8s-ha
 ```
 
 This additionally includes:
@@ -140,18 +140,18 @@ This additionally includes:
 
 The standby goes in a second region. `-region` sets the primary and `-standby-region` sets the standby; leave `-standby-region` off and the CLI picks a same-continent partner of `-region` for you. An HA deploy fails unless replication is confirmed streaming, so pass `-allow-degraded` to finish anyway and accept a warm-standby (degraded DR) result.
 
-On Kubernetes HA, your app image is uploaded once, to the primary. The standby copies it from the primary over the private tunnel, and the deploy fails if that copy fails. With `-allow-degraded` it finishes, records the standby as missing its image, and failover refuses it until a deploy copies it. Failover checks for the image first: a planned failover refuses if the standby lacks it, and an unplanned one refuses unless you pass `-force-unproven`. `vibecarbon status` shows a `Standby image` line when the standby is missing it.
+On Kubernetes HA, your app image is uploaded once, to the primary. The standby copies it from the primary over the private tunnel, and the deploy fails if that copy fails. With `-allow-degraded` it finishes, records the standby as missing its image, and failover refuses it until a deploy copies it. Failover checks for the image first: a planned failover refuses if the standby lacks it, and an unplanned one refuses unless you pass `-force-unproven`. `carbon8 status` shows a `Standby image` line when the standby is missing it.
 
 ## Environment Variables
 
-Production requires these environment variables in your project's `.env` file, the file `vibecarbon deploy` ships to the server as the runtime baseline. (`.env.local` never leaves your machine: it holds operator credentials and local-dev overrides. `vibecarbon configure` writes app config to both files, which is why the configure flow is the recommended way to set these.)
+Production requires these environment variables in your project's `.env` file, the file `carbon8 deploy` ships to the server as the runtime baseline. (`.env.local` never leaves your machine: it holds operator credentials and local-dev overrides. `carbon8 configure` writes app config to both files, which is why the configure flow is the recommended way to set these.)
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `BETTER_AUTH_SECRET` | Yes | Signs session cookies and auth tokens, at least 32 characters (`vibecarbon create` generates one). Changing it signs everyone out |
+| `BETTER_AUTH_SECRET` | Yes | Signs session cookies and auth tokens, at least 32 characters (`carbon8 create` generates one). Changing it signs everyone out |
 | `ADMIN_EMAIL` | Yes | Email of the super admin the app creates on first start |
-| `ADMIN_PASSWORD` | Yes | That super admin's first password, at least 8 characters (`vibecarbon create` generates one). Change it after you sign in |
-| `DB_PASSWORD` | Yes | Postgres password for the API server (same value as `POSTGRES_PASSWORD`; `vibecarbon create` sets both). The deploy points `DB_HOST` at the database service for you |
+| `ADMIN_PASSWORD` | Yes | That super admin's first password, at least 8 characters (`carbon8 create` generates one). Change it after you sign in |
+| `DB_PASSWORD` | Yes | Postgres password for the API server (same value as `POSTGRES_PASSWORD`; `carbon8 create` sets both). The deploy points `DB_HOST` at the database service for you |
 | `SITE_URL` | Yes | Your production URL (e.g., `https://app.example.com`) |
 | `DOMAIN` | Yes | Your root domain (e.g., `example.com`) |
 | `SMTP_HOST` | Yes | SMTP server hostname |
@@ -181,20 +181,20 @@ Production requires these environment variables in your project's `.env` file, t
 
 ### Your state passphrase
 
-`VIBECARBON_STATE_PASSPHRASE` in `.env.local` encrypts the secrets in your Pulumi state, the record vibecarbon keeps of your servers so it can scale, fail over and destroy them. `vibecarbon create` makes it (an older project gets one on its first deploy), and `.vibecarbon.json` records only its fingerprint. Keep a copy in your password manager: without it, vibecarbon can't read that state. Teammates who deploy this project pull `.vibecarbon.json` and copy the same value into their own `.env.local`. To deploy, they also need what [a second machine](#working-from-a-second-machine) needs. If the passphrase is ever lost, run `vibecarbon backup <env>` for each environment before you destroy anything, so you keep a copy of its database.
+`CARBON8_STATE_PASSPHRASE` in `.env.local` encrypts the secrets in your Pulumi state, the record carbon8 keeps of your servers so it can scale, fail over and destroy them. `carbon8 create` makes it (an older project gets one on its first deploy), and `.carbon8.json` records only its fingerprint. Keep a copy in your password manager: without it, carbon8 can't read that state. Teammates who deploy this project pull `.carbon8.json` and copy the same value into their own `.env.local`. To deploy, they also need what [a second machine](#working-from-a-second-machine) needs. If the passphrase is ever lost, run `carbon8 backup <env>` for each environment before you destroy anything, so you keep a copy of its database.
 
 ### Working from a second machine
 
-vibecarbon saves your environments in `.vibecarbon/state.json`, which git ignores, and keeps a copy in your project's state bucket. The first deploy adds a `stateStore` entry to `.vibecarbon.json` that says where the copy is. Commit it.
+carbon8 saves your environments in `.carbon8/state.json`, which git ignores, and keeps a copy in your project's state bucket. The first deploy adds a `stateStore` entry to `.carbon8.json` that says where the copy is. Commit it.
 
 On another machine:
 
-1. Clone the repo. `.vibecarbon.json` comes with it.
-2. Put your storage keys and `VIBECARBON_STATE_PASSPHRASE` in `.env.local`.
-3. Run `vibecarbon status`. It reads your environments from the bucket.
-4. Before you deploy or open a shell, copy the `.vibecarbon/` folder from the first machine. It holds the deploy key and the kubeconfigs, which never go in the bucket.
+1. Clone the repo. `.carbon8.json` comes with it.
+2. Put your storage keys and `CARBON8_STATE_PASSPHRASE` in `.env.local`.
+3. Run `carbon8 status`. It reads your environments from the bucket.
+4. Before you deploy or open a shell, copy the `.carbon8/` folder from the first machine. It holds the deploy key and the kubeconfigs, which never go in the bucket.
 
-Every command that works on a deployed environment reads the copy when it starts and sends its changes when it ends. If two machines changed things since they last matched, vibecarbon asks which copy to keep. If it can't read the copy on a machine that has none of its own, it stops and says what it needs, so a deploy never runs as if your servers didn't exist.
+Every command that works on a deployed environment reads the copy when it starts and sends its changes when it ends. If two machines changed things since they last matched, carbon8 asks which copy to keep. If it can't read the copy on a machine that has none of its own, it stops and says what it needs, so a deploy never runs as if your servers didn't exist.
 
 ## SMTP Configuration
 
@@ -230,16 +230,16 @@ Create and manage database backups with the CLI:
 
 ```bash
 # Interactive: prompts for env and action
-vibecarbon backup
+carbon8 backup
 
 # Create a backup for a specific env
-vibecarbon backup prod
+carbon8 backup prod
 
 # List existing backups
-vibecarbon backup prod -l
+carbon8 backup prod -l
 
 # Restore from a backup (interactive picker)
-vibecarbon restore prod
+carbon8 restore prod
 ```
 
 Backups include the full PostgreSQL database (schema, data, and auth tables).
@@ -249,7 +249,7 @@ Backups include the full PostgreSQL database (schema, data, and auth tables).
 Add the observability stack for metrics, dashboards, and log aggregation:
 
 ```bash
-vibecarbon add observability
+carbon8 add observability
 ```
 
 This enables:
@@ -263,14 +263,14 @@ Access Grafana at `https://grafana.your-domain.com` (requires `super_admin` role
 
 Certificates come from Let's Encrypt and renew on their own (Traefik on Docker Compose, cert-manager on Kubernetes). No manual certificate management required.
 
-Your certificate is issued once and then reused. Right after a deploy finds it trusted, and on every scheduled backup after that, it is saved (with its key) to the environment's backup bucket. A restore, a scale onto new servers, or a failover puts that copy back instead of asking Let's Encrypt for a new one, so the new side serves your certificate as soon as it takes over and you stay clear of Let's Encrypt's rate limits. A plain `vibecarbon destroy` keeps the saved copy; `destroy -purge` removes it with the rest of the backups.
+Your certificate is issued once and then reused. Right after a deploy finds it trusted, and on every scheduled backup after that, it is saved (with its key) to the environment's backup bucket. A restore, a scale onto new servers, or a failover puts that copy back instead of asking Let's Encrypt for a new one, so the new side serves your certificate as soon as it takes over and you stay clear of Let's Encrypt's rate limits. A plain `carbon8 destroy` keeps the saved copy; `destroy -purge` removes it with the rest of the backups.
 
 A deploy doesn't wait out a slow certificate authority. It looks for a trusted certificate for about three minutes (one minute with manual DNS), then finishes with TLS **pending** if there isn't one yet. Your app is deployed either way. On compose a small cron on the server retries issuance every 30 minutes: it waits while your domain doesn't point at the server yet, then retries for 24 hours. On Kubernetes, cert-manager keeps retrying on its own.
 
-`vibecarbon status <env>` has a TLS row that checks the live certificate, so it is right even when the last deploy saw something else: `trusted` with its expiry date, `pending` with the reason the deploy recorded, or `untrusted` with what is wrong now. On compose it also shows what the retries are doing (`retrying 3/48`, `waiting for DNS`). If they gave up, it prints the command that starts them again, once the ACME error in the Traefik log is fixed:
+`carbon8 status <env>` has a TLS row that checks the live certificate, so it is right even when the last deploy saw something else: `trusted` with its expiry date, `pending` with the reason the deploy recorded, or `untrusted` with what is wrong now. On compose it also shows what the retries are doing (`retrying 3/48`, `waiting for DNS`). If they gave up, it prints the command that starts them again, once the ACME error in the Traefik log is fixed:
 
 ```bash
-vibecarbon deploy <env>
+carbon8 deploy <env>
 ```
 
-With GitOps on Kubernetes (`vibecarbon configure cicd`), the certificate belongs to the deploy, not to Flux, so Flux never resets it. Flux's build leaves the Certificate out, and `vibecarbon deploy <env>` renders it with the environment's names and issuer, and writes where the scheduled snapshot saves it into the cluster's `vibecarbon-backup-settings` ConfigMap. That holds on every path, GitOps or not: nothing about the certificate comes from GitHub. After upgrading, run `vibecarbon deploy <env>` once so the live certificate picks up its new owner.
+With GitOps on Kubernetes (`carbon8 configure cicd`), the certificate belongs to the deploy, not to Flux, so Flux never resets it. Flux's build leaves the Certificate out, and `carbon8 deploy <env>` renders it with the environment's names and issuer, and writes where the scheduled snapshot saves it into the cluster's `carbon8-backup-settings` ConfigMap. That holds on every path, GitOps or not: nothing about the certificate comes from GitHub. After upgrading, run `carbon8 deploy <env>` once so the live certificate picks up its new owner.

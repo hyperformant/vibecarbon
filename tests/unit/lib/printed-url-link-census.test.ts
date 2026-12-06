@@ -49,8 +49,8 @@ const ALLOW: { why: string; sites: string[] }[] = [
       'src/lib/deploy/effects/gates.js url https://{*}/api/health',
       'src/lib/deploy/effects/gates.js curlVerbose https://{*}/api/health',
       'src/lib/deploy/effects/gates.js curlPodIp https://{*}/api/health',
-      'src/lib/telemetry/index.js apiBase https://vibecarbon.com',
-      'src/lib/telemetry/update-check.js base https://vibecarbon.com',
+      'src/lib/telemetry/index.js apiBase https://carbon8.dev',
+      'src/lib/telemetry/update-check.js base https://carbon8.dev',
       'src/lib/ci-setup.js res https://ghcr.io/token?scope=repository:{*}/{*}:pull',
       'src/lib/ci-setup.js url https://ghcr.io/v2/{*}/{*}/manifests/{*}',
       'src/lib/deploy/ghcr-pull.js ghcrEndpoints https://ghcr.io/token?scope=repository:{*}:pull&service=ghcr.io',
@@ -89,7 +89,7 @@ const ALLOW: { why: string; sites: string[] }[] = [
   },
   {
     why: 'help spec text, also the source of the generated CLI docs; renderHelp (src/lib/cli/help.js) links it at print time',
-    sites: ['src/telemetry.js SPEC https://vibecarbon.com/docs/telemetry'],
+    sites: ['src/telemetry.js SPEC https://carbon8.dev/docs/telemetry'],
   },
   {
     why: 'thrown Error message: it also reaches crash telemetry (sanitizeError keeps the message), so it stays plain text',

@@ -143,7 +143,7 @@ Wiring:
 - [ ] **Step 4: Run the gate.** Run `pnpm test:unit && pnpm test:integration`, then the four lint gates. Expected: PASS.
 - [ ] **Step 5: Commit.** Subject: `fix(security): compose servers pull with a read:packages token, never the gh token`.
   - The commit body gives the three paths above.
-  - It ends with this Compatibility note: an earlier vibecarbon logged compose servers into ghcr.io with your `gh auth token`; your next `vibecarbon deploy <env>` replaces that login (private image) or removes it (public image, or a local build); a headless push deploy of a private image now needs `GHCR_PULL_TOKEN`; if anyone else may have had root on one of those servers, revoke GitHub CLI's token at https://github.com/settings/applications and run `gh auth login`.
+  - It ends with this Compatibility note: an earlier carbon8 logged compose servers into ghcr.io with your `gh auth token`; your next `carbon8 deploy <env>` replaces that login (private image) or removes it (public image, or a local build); a headless push deploy of a private image now needs `GHCR_PULL_TOKEN`; if anyone else may have had root on one of those servers, revoke GitHub CLI's token at https://github.com/settings/applications and run `gh auth login`.
 
 ### Task 3: Docs
 
@@ -151,7 +151,7 @@ Wiring:
 - Modify:
   - `docs/security.md`: the GHCR row covers compose servers (where the token lives, rotation), and a line says that earlier versions put the `gh` token there and what to do about it;
   - `carbon/content/docs/cli.mdx`, the deploy section on push mode: the one-time ask, `GHCR_PULL_TOKEN` for headless runs, and a public image needing nothing;
-  - `src/lib/config-registry.js` and `carbon/.env.local.example`: the `GHCR_PULL_TOKEN` text names `vibecarbon deploy` as well as `configure cicd`;
+  - `src/lib/config-registry.js` and `carbon/.env.local.example`: the `GHCR_PULL_TOKEN` text names `carbon8 deploy` as well as `configure cicd`;
   - `docs/decisions/`: a new file. **Why:** the server held the operator's whole GitHub. **Do not undo:** a server never gets `gh auth token`. **Guard:** `ghcr-server-login-census.test.ts`.
 - [ ] **Step 1: Edit.** Follow the copy rules in Global Constraints.
 - [ ] **Step 2: Check.** Run `pnpm docs:cli`, `pnpm vitest run --project unit tests/unit/docs tests/unit/lib/env-docs-census.test.ts tests/unit/config-registry.test.ts`, then `pnpm lint`. Grep the changed lines for U+2014 and U+2013. Expected: PASS, no dashes.

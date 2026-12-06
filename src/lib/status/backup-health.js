@@ -1,11 +1,11 @@
 /**
- * Backup and WAL archiving health for `vibecarbon status` (one "Backups" row).
+ * Backup and WAL archiving health for `carbon8 status` (one "Backups" row).
  *
  * Reads: the newest base backup of the RECORDED lineage (readEnvBaseBackups,
  * `live: true`, so an ambiguous lineage cannot stop status); from the role
  * primary, `pg_stat_archiver`, the 24 h count of segments wal-archive.sh gave
  * up on (`WAL_ARCHIVE_DROPPED`, `WAL_ARCHIVE_OVERWRITE_REFUSED`) and the gap
- * record (`$PGDATA/vibecarbon-wal-gap`), since only a drop is invisible to
+ * record (`$PGDATA/carbon8-wal-gap`), since only a drop is invisible to
  * pg_stat_archiver; on k8s, the newest backup Job (exit 3 = retention failed),
  * from the cluster snapshot (cluster-snapshot.js).
  *
@@ -30,7 +30,7 @@ const DAY = 24 * HOUR;
 
 /** archive_timeout in the shipped db (compose and k8s both set 900). */
 const ARCHIVE_TIMEOUT_SECONDS = 900;
-const NAMESPACE = 'vibecarbon';
+const NAMESPACE = 'carbon8';
 const PROBE_TIMEOUT_MS = 10_000;
 
 /** One numeric cron field as the set of values it matches, or null if unreadable. */
@@ -316,7 +316,7 @@ export function parseWalGapRecord(text) {
 }
 
 /** The compose backup lock (compose-backup.sh's default path). */
-const COMPOSE_BACKUP_LOCK = '/tmp/vibecarbon-backup.lock';
+const COMPOSE_BACKUP_LOCK = '/tmp/carbon8-backup.lock';
 
 /**
  * Shell that prints 1 when a flock is held on the compose backup lock and 0
@@ -385,7 +385,7 @@ export function parseArchiverRow(out) {
 }
 
 /**
- * The newest finished scheduled backup Job in the vibecarbon namespace, from
+ * The newest finished scheduled backup Job in the carbon8 namespace, from
  * the cluster snapshot's Jobs. Null when none has finished.
  *
  * @param {object[]} jobs

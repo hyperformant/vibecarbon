@@ -4,7 +4,7 @@
  *
  * A post-promote push (restore, failover, deploy -restore) that took longer
  * than 5 minutes failed its command although the Job was still pushing, and
- * the remedy it named ("run vibecarbon backup now") started a second Job
+ * the remedy it named ("run carbon8 backup now") started a second Job
  * beside the first. The Job now takes a lock in the db container (see
  * backup-result-marker.test.ts), the post-promote Job carries LOCK_WAIT so a
  * held lock is waited out, and the poll lasts as long as the Job may run.
@@ -35,7 +35,7 @@ const jobFromCron = (name: string) => {
   return {
     apiVersion: 'batch/v1',
     kind: 'Job',
-    metadata: { name, namespace: 'vibecarbon' },
+    metadata: { name, namespace: 'carbon8' },
     spec: cron.spec.jobTemplate.spec,
   };
 };
@@ -100,7 +100,7 @@ describe('triggerBackupJob lockWaitS', () => {
     // The dry-run renders the Job from the CronJob template.
     const dry = kubectlImpl.mock.calls.map((c) => c[2]).find((a) => a.includes('--dry-run=client'));
     expect(dry).toEqual(
-      expect.arrayContaining(['create', 'job', '--from=cronjob/backup', '-n', 'vibecarbon']),
+      expect.arrayContaining(['create', 'job', '--from=cronjob/backup', '-n', 'carbon8']),
     );
     // No plain create beside it.
     expect(

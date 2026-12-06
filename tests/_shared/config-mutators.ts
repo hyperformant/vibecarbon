@@ -12,9 +12,9 @@ export type Source = { rel: string; text: string };
 
 /**
  * The config file's name as its own string token, or a path ending in it.
- * (Inside prose, as in a help line's `.vibecarbon.json`, it is a label.)
+ * (Inside prose, as in a help line's `.carbon8.json`, it is a label.)
  */
-export const CONFIG_FILE_LITERAL = /(['"])\.vibecarbon\.json\1|[/\\]\.vibecarbon\.json\b/;
+export const CONFIG_FILE_LITERAL = /(['"])\.carbon8\.json\1|[/\\]\.carbon8\.json\b/;
 
 /** Skip a string or template literal starting at i; returns the index after it. */
 function skipString(text: string, i: number): number {

@@ -6,7 +6,7 @@
  * the `last-applied-configuration` annotation. Values go in `data`, never
  * `stringData` (write-only, so its keys were never removed): a key the CLI
  * stops sending then leaves the Secret. A key another writer put there (the
- * restore marker `vibecarbon restore` patches in) is that writer's and
+ * restore marker `carbon8 restore` patches in) is that writer's and
  * survives; `--force-conflicts` takes over a key both write. An unchanged
  * apply moves no resourceVersion (tests/integration/docker/k8s-secret-last-applied.test.ts).
  * A Secret written whole is replaced instead (replaceWholeSecret,
@@ -18,7 +18,7 @@ export const SECRET_APPLY_ARGV = Object.freeze([
   'apply',
   '--server-side',
   '--force-conflicts',
-  '--field-manager=vibecarbon-cli',
+  '--field-manager=carbon8-cli',
   '-f',
   '-',
 ]);
@@ -36,7 +36,7 @@ export const SECRET_APPLY_ARGV = Object.freeze([
  *   (kubernetes.io/dockerconfigjson)
  * @returns {string}
  */
-export function secretManifest(name, values, namespace = 'vibecarbon', type = 'Opaque') {
+export function secretManifest(name, values, namespace = 'carbon8', type = 'Opaque') {
   return [
     'apiVersion: v1',
     'kind: Secret',

@@ -78,7 +78,7 @@ lint_secrets() {
 # and the schemas are fetched from GitHub on each run.
 # Every kustomization a deploy applies, rendered as the deploy renders it,
 # built, and checked against the schemas of the Kubernetes version
-# vibecarbon installs (K3S_VERSION). -strict refuses unknown fields, the
+# carbon8 installs (K3S_VERSION). -strict refuses unknown fields, the
 # typo kubectl would only report on a real cluster. CRDs (cert-manager,
 # Traefik) come from the datreeio catalog.
 lint_k8s() {

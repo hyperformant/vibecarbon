@@ -126,7 +126,7 @@ describe.runIf(hasPulumi || process.env.CI)('the first read of a stack (real eng
     // A project that already records its passphrase's fingerprint: a first
     // open has nothing to say.
     writeFileSync(
-      join(projectDir, '.vibecarbon.json'),
+      join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
     writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
@@ -142,7 +142,7 @@ describe.runIf(hasPulumi || process.env.CI)('the first read of a stack (real eng
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
     process.env.FAKECLOUD_FILE = cloudFile;
     process.env.PATH = `${PLUGIN_DIR}:${process.env.PATH}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+    process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE_FILE;
     // A new process, as far as both memos go.

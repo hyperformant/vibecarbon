@@ -61,8 +61,8 @@ describe('k8s S3 egress coverage', () => {
 
   it('the db keeps its own allowance — wal-g depends on it', () => {
     // Regression floor: wal-g backups and restores need both arms.
-    expect(s3EgressTargets('base/db/network-policy.yaml')).toContain('vibecarbon-db');
-    expect(s3EgressTargets('base/s3-egress-vpc/s3-egress-vpc.yaml')).toContain('vibecarbon-db');
+    expect(s3EgressTargets('base/db/network-policy.yaml')).toContain('carbon8-db');
+    expect(s3EgressTargets('base/s3-egress-vpc/s3-egress-vpc.yaml')).toContain('carbon8-db');
   });
 
   it('the VPC file still renders its placeholder, never a literal CIDR', () => {

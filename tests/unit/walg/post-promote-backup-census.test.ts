@@ -310,7 +310,7 @@ describe('pushBaseBackupAfterPromote', () => {
     expect(err).toBeInstanceOf(PostPromoteBackupError);
     expect(err.message).toBe(
       'promoted, but the first base backup on the new timeline failed: the backup was skipped ' +
-        '(standby-role); run vibecarbon backup prod now',
+        '(standby-role); run carbon8 backup prod now',
     );
   });
 

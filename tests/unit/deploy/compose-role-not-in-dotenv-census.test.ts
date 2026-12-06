@@ -1,7 +1,7 @@
 /**
  * Census: the wal-g role never comes back to `.env` (or to any env var).
  *
- * The role is one file per node (`/opt/<project>/.vibecarbon-role/walg-role`,
+ * The role is one file per node (`/opt/<project>/.carbon8-role/walg-role`,
  * on k8s a subPath of the db volume), written and read only through
  * walg-role.js. An env var reached the db only on a recreate, so every role
  * move restarted the database.
@@ -90,7 +90,7 @@ describe('census: the wal-g role is not an env var anywhere it ships', () => {
     const fine = [
       'VC_WALG_ROLE=""',
       'printf \'WALG_ROLE_FILE=%s\\n\' "$VC_WALG_ROLE"',
-      'export const WALG_ROLE_DIR = "/var/lib/vibecarbon/role";',
+      'export const WALG_ROLE_DIR = "/var/lib/carbon8/role";',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell expansion text
       'case "${VC_WALG_ROLE_INTENT:-}" in',
     ].join('\n');

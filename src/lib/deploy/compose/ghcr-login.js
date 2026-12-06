@@ -40,7 +40,7 @@ export const COMPOSE_WHERE = {
   readers: 'anyone with root on the server',
   puller: 'the server',
   ghTokenLeft:
-    'that is likely the gh token an earlier vibecarbon left there, and it reaches every repo you can push to: ' +
+    'that is likely the gh token an earlier carbon8 left there, and it reaches every repo you can push to: ' +
     'if anyone else may have had root on that server',
 };
 
@@ -222,7 +222,7 @@ try:
     cfg = json.loads(text)
 except ValueError:
     if '"' + host + '"' in text:
-        sys.exit(cfg_path + ' is not json docker can read but names ' + host + ', so its login could not be removed. fix or remove ' + cfg_path + ' on that server, then deploy again: vibecarbon deploy <env>')
+        sys.exit(cfg_path + ' is not json docker can read but names ' + host + ', so its login could not be removed. fix or remove ' + cfg_path + ' on that server, then deploy again: carbon8 deploy <env>')
     print('absent')
     sys.exit(0)
 auths = cfg.get('auths') if isinstance(cfg, dict) else None
@@ -250,7 +250,7 @@ cfg=${shEscape(cfgPath)}
 if [ ! -s "$cfg" ]; then echo absent; exit 0; fi
 if ! command -v python3 >/dev/null 2>&1; then
   if grep -qF '"${GHCR}"' "$cfg"; then
-    echo "the server has no python3 to edit $cfg, so its ${GHCR} login could not be removed. install python3 or remove $cfg on that server, then deploy again: vibecarbon deploy <env>" >&2
+    echo "the server has no python3 to edit $cfg, so its ${GHCR} login could not be removed. install python3 or remove $cfg on that server, then deploy again: carbon8 deploy <env>" >&2
     exit 1
   fi
   echo absent

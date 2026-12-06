@@ -2,11 +2,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: app-policy
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-app
+      app: carbon8-app
   policyTypes:
     - Ingress
     - Egress
@@ -15,7 +15,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: vibecarbon-traefik
+              app: carbon8-traefik
       ports:
         - protocol: TCP
           port: 3000
@@ -29,7 +29,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-db
+              app: carbon8-db
       ports:
         - protocol: TCP
           port: 5432
@@ -101,7 +101,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-n8n
+              app: carbon8-n8n
       ports:
         - protocol: TCP
           port: 5678
@@ -115,21 +115,21 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-prometheus
+              app: carbon8-prometheus
       ports:
         - protocol: TCP
           port: 9090
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-grafana
+              app: carbon8-grafana
       ports:
         - protocol: TCP
           port: 3000
     - to:
         - podSelector:
             matchLabels:
-              app: vibecarbon-loki
+              app: carbon8-loki
       ports:
         - protocol: TCP
           port: 3100

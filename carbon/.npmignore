@@ -1,4 +1,4 @@
-# This file ships inside the vibecarbon package and excludes install/build
+# This file ships inside the carbon8 package and excludes install/build
 # artifacts that get generated inside the template directory but should never
 # be published. Contributors who run the template with `-pm pnpm` end up with
 # hard-linked install artifacts here that trip the npm registry's E415

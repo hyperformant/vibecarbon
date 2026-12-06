@@ -189,7 +189,7 @@ function facts(r) {
 /** What the public address's silence is worth: the firewall drops both checks there. */
 const PUBLIC_SILENCE =
   'which the cluster firewall would cause anyway (it drops ping there and admits port 22 only ' +
-  'from the addresses `vibecarbon access` lists)';
+  'from the addresses `carbon8 access` lists)';
 
 /**
  * The one sentence a node's failure line ends with, read from what the k3s

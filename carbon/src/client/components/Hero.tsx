@@ -37,7 +37,7 @@ const TerminalWindow = ({ onComplete }: { onComplete: () => void }) => {
   const [spinnerChar, setSpinnerChar] = useState(0);
   const [selectedPm, setSelectedPm] = useState(0);
 
-  const command = 'vibecarbon create';
+  const command = 'carbon8 create';
   const spinnerChars = ['◒', '◐', '◓', '◑'];
   const spinnerSteps = [
     'Creating project structure',
@@ -173,7 +173,7 @@ const TerminalWindow = ({ onComplete }: { onComplete: () => void }) => {
             animate={{ opacity: 1 }}
             className="mt-2 text-muted-foreground"
           >
-            <span className="text-secondary-accent">◆</span> vibecarbon create
+            <span className="text-secondary-accent">◆</span> carbon8 create
           </motion.div>
         )}
 
@@ -525,7 +525,7 @@ export default function Hero() {
           transition={{ duration: 0.8, delay: 0.3 }}
           className="w-full max-w-md mx-auto mb-10"
         >
-          <CommandBox command="npm install -g vibecarbon" />
+          <CommandBox command="npm install -g carbon8" />
         </motion.div>
 
         <div className="w-full max-w-3xl relative overflow-visible">

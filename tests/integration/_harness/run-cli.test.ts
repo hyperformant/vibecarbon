@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { runCli } from './run-cli.js';
 
 describe('runCli', () => {
-  it('returns exitCode 0 on `vibecarbon -h`', () => {
+  it('returns exitCode 0 on `carbon8 -h`', () => {
     const r = runCli('-h', []);
     expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain('Vibecarbon CLI');
+    expect(r.stdout).toContain('Carbon8 CLI');
   });
 
   it('returns non-zero on unknown verb', () => {

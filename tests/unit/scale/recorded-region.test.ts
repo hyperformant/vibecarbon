@@ -87,9 +87,9 @@ describe('scale of an environment whose record names no region', () => {
       };
       await expect(run(['prod', '-y'])).rejects.toEqual(new Exit(1));
       expect(errors).toEqual([
-        'Refusing to scale "prod": its entry in .vibecarbon/state.json records no region, and a ' +
+        'Refusing to scale "prod": its entry in .carbon8/state.json records no region, and a ' +
           'guessed one would build servers where the environment is not. add "region" (the ' +
-          'region it was deployed in) to environments.prod in .vibecarbon/state.json, then scale again',
+          'region it was deployed in) to environments.prod in .carbon8/state.json, then scale again',
       ]);
       expect(providerCalls).toEqual([]);
     },

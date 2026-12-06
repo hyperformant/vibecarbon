@@ -15,7 +15,7 @@
  * never pushed; `pull_policy: missing` and `docker build` use it. It then
  * shadows the published image until removed, as `build` says. `remove` only
  * untags locally; nothing to remove is fine; a running stack blocks it
- * (`vibecarbon down` first).
+ * (`carbon8 down` first).
  */
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';

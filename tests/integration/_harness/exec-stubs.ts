@@ -70,7 +70,7 @@ export interface ExecStubs {
  *     stubs.teardown();
  */
 export function installExecStubs(specs: ExecStubSpec[]): ExecStubs {
-  const dir = createTempDir('vibecarbon-exec-stubs-');
+  const dir = createTempDir('carbon8-exec-stubs-');
   const binDir = join(dir, 'bin');
   const logPath = join(dir, 'calls.jsonl');
   mkdirSync(binDir, { recursive: true });

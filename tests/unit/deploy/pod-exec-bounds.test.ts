@@ -207,7 +207,7 @@ describe('a warm deploy reads readiness from the API', () => {
       return pod('True');
     });
     await awaitDbPodReady({ env, exec, sleep: noSleep });
-    expect(seen).toEqual([['kubectl', '-n', 'vibecarbon', 'get', 'pod', 'db-0', '-o', 'json']]);
+    expect(seen).toEqual([['kubectl', '-n', 'carbon8', 'get', 'pod', 'db-0', '-o', 'json']]);
   });
 
   it('it waits for Ready, and a hung API read is a failed attempt', async () => {

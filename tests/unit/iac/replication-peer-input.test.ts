@@ -281,7 +281,7 @@ describe('replicationPeerIpFor', () => {
           new Error(
             `ha.standby.dbIp ${JSON.stringify(bad)} in environment prod is not an IPv4 address ` +
               "(the replication peer of stack prod-primary; set it to that database node's public " +
-              'IPv4 in .vibecarbon/state.json, or delete it and vibecarbon deploy records it again)',
+              'IPv4 in .carbon8/state.json, or delete it and carbon8 deploy records it again)',
           ),
         );
         // The other side reads the good record.

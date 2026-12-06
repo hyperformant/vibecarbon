@@ -25,7 +25,7 @@ describe('createTestRun', () => {
     expect(a).toMatchObject({
       git_sha: 'deadbee',
       git_branch: 'main',
-      vibecarbon_version: '0.0.0',
+      carbon8_version: '0.0.0',
     });
     expect(details(db, createTestRun(db, '403149a')).run.git_sha).toBe('403149a');
     expect(createTestRun(db)).not.toBe(createTestRun(db));

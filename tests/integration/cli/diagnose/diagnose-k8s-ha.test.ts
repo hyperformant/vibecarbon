@@ -1,5 +1,5 @@
 /**
- * `vibecarbon diagnose` on a k8s-ha pair reads both clusters: the same
+ * `carbon8 diagnose` on a k8s-ha pair reads both clusters: the same
  * kubectl sections through each side's kubeconfig, every section labelled
  * with the cluster's stack, side and role.
  *
@@ -29,14 +29,14 @@ const STUBS = [
   { command: 'curl', respond: { stdout: '', exitCode: 0 } },
 ];
 
-describe('vibecarbon diagnose on a k8s-ha pair', () => {
+describe('carbon8 diagnose on a k8s-ha pair', () => {
   let project: string;
   let stubs: ExecStubs;
-  const kubeconfig = (stack: string) => join(project, '.vibecarbon', `kubeconfig-${stack}`);
+  const kubeconfig = (stack: string) => join(project, '.carbon8', `kubeconfig-${stack}`);
 
   beforeEach(() => {
     project = realProject();
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     // After a failover: the standby side (e4-standby) is the role primary.
     config.environments = {
@@ -61,7 +61,7 @@ describe('vibecarbon diagnose on a k8s-ha pair', () => {
       },
     };
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-    mkdirSync(join(project, '.vibecarbon'), { recursive: true });
+    mkdirSync(join(project, '.carbon8'), { recursive: true });
     for (const stack of ['e4-primary', 'e4-standby']) {
       writeFileSync(kubeconfig(stack), 'apiVersion: v1\n', { mode: 0o600 });
     }
@@ -240,7 +240,7 @@ describe('vibecarbon diagnose on a k8s-ha pair', () => {
     const file = /keeps what it has: (\S+)$/m.exec(stdout)?.[1];
     expect(file, stdout).toBeDefined();
     const text = readFileSync(file as string, 'utf-8');
-    expect(text).toContain('# vibecarbon diagnose');
+    expect(text).toContain('# carbon8 diagnose');
     expect(text).toContain('PODS [e4-standby: standby side, role primary]');
     expect(text).toContain('FLUX [e4-standby: standby side, role primary]');
     expect(text).not.toContain('NODES [e4-primary');

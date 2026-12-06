@@ -4,7 +4,7 @@
  *
  * Motivation: on DO k8s-ha runs cert-manager re-issued a certificate the
  * deploy had just restored from its snapshot (CertificateRequest
- * vibecarbon-tls-1, 2 of 2 runs), and the "Issuing ... because ..." event
+ * carbon8-tls-1, 2 of 2 runs), and the "Issuing ... because ..." event
  * had already fallen out of the 100-event namespace window. These sections
  * keep the evidence that answers "why did cert-manager issue?" in the bundle
  * no matter how noisy the namespace was.
@@ -16,7 +16,7 @@ import {
   TLS_REISSUE_SECTION_MAX_CHARS,
 } from '../../e2e/utils/cluster-diagnostics.js';
 
-const KC = '/tmp/proj/.vibecarbon/kubeconfig-e3-primary';
+const KC = '/tmp/proj/.carbon8/kubeconfig-e3-primary';
 const LABEL = 'kubeconfig-e3-primary';
 
 const cmds = buildTlsReissueDiagnostics(KC, LABEL);
@@ -50,23 +50,23 @@ describe('buildTlsReissueDiagnostics', () => {
   });
 
   it('(b) reads the events of the Certificate and of each of its requests by name', () => {
-    const s = script('events of Certificate/vibecarbon-tls');
-    expect(s).toContain('--field-selector involvedObject.name=vibecarbon-tls');
+    const s = script('events of Certificate/carbon8-tls');
+    expect(s).toContain('--field-selector involvedObject.name=carbon8-tls');
     expect(s).toContain('get certificaterequests');
-    expect(s).toContain('grep -E "^vibecarbon-tls-[0-9]+$"');
+    expect(s).toContain('grep -E "^carbon8-tls-[0-9]+$"');
     expect(s).toContain('--field-selector "involvedObject.name=$r"');
   });
 
   it('(b) records the Certificate and its requests with creation times and revisions', () => {
     const s = script('certificate timeline');
-    expect(s).toContain('certificate vibecarbon-tls');
+    expect(s).toContain('certificate carbon8-tls');
     expect(s).toContain('.status.revision');
     expect(s).toContain('.metadata.creationTimestamp');
     expect(s).toContain('cert-manager\\.io/certificate-revision');
   });
 
   it('(c) reads Secret metadata and the tls.crt serial, never key material', () => {
-    const s = script('Secret/vibecarbon-tls metadata');
+    const s = script('Secret/carbon8-tls metadata');
     expect(s).toContain('.metadata.annotations');
     expect(s).toContain('.metadata.labels');
     expect(s).toContain('.metadata.managedFields[*]');

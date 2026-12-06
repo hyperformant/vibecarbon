@@ -1,7 +1,7 @@
 import type { Provider } from './types.js';
 
 /**
- * The scale step's budget: a guard against a hung `vibecarbon scale`, not a
+ * The scale step's budget: a guard against a hung `carbon8 scale`, not a
  * performance gate. 35 min covers compose-ha's two serial halves, about
  * 12-15 min each through a remote build, an image pull and a compose up
  * (k8s e2e fanout5, 2026-05-01, timed out at the old 25 min).

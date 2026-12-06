@@ -18,7 +18,7 @@ build on the connection below.
 ## Connection Details
 
 - **URL**: `REDIS_URL` (`redis://:<password>@redis:6379`) — wired into the app
-  container by the addon overlay (compose) and the `vibecarbon-app-secrets`
+  container by the addon overlay (compose) and the `carbon8-app-secrets`
   Secret (k8s); this is the variable your code should read
 - **Host**: `redis` (internal) / `localhost` (external, dev only)
 - **Port**: `6379`
@@ -107,7 +107,7 @@ await publisher.publish('notifications', JSON.stringify({ type: 'alert', data: '
 
 ## Environment Variables
 
-`vibecarbon add redis` generates these for you — nothing to add by hand:
+`carbon8 add redis` generates these for you — nothing to add by hand:
 
 ```env
 REDIS_ENABLED=true
@@ -115,7 +115,7 @@ REDIS_PASSWORD=<generated, URL-safe>
 ```
 
 `REDIS_URL` is derived from them at deploy time (compose overlay env / k8s
-`vibecarbon-app-secrets`) — read it via `env.REDIS_URL` in server code.
+`carbon8-app-secrets`) — read it via `env.REDIS_URL` in server code.
 
 ## Docker Commands
 

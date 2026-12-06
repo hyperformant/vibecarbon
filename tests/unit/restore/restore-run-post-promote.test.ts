@@ -1,5 +1,5 @@
 /**
- * `vibecarbon restore` when the restore succeeded but what follows it did not
+ * `carbon8 restore` when the restore succeeded but what follows it did not
  * (H2b): the first base backup on the restored timeline failed (and, on
  * k8s-ha, the standby re-seed too). The database IS restored and serving, so
  * run() still records the restored lineage (the next restore reads its
@@ -130,7 +130,7 @@ describe('restore run(): the restore succeeded, its first base did not', () => {
     );
     expect(exit).toHaveBeenCalledWith(1);
     expect(errors.join('\n')).toContain(
-      'promoted, but the first base backup on the new timeline failed: wal-g: i/o timeout; run vibecarbon backup prod now',
+      'promoted, but the first base backup on the new timeline failed: wal-g: i/o timeout; run carbon8 backup prod now',
     );
     expect(stops).toContain('Database restored');
     expect(stops).not.toContain('Restore failed');
@@ -297,7 +297,7 @@ describe('restore run(): a db that predates the live wal-g role is refused befor
     }) as never);
     await expect(run(['prod', '-source', 'latest'])).rejects.toThrow('process.exit(1)');
     expect(confirmFn).not.toHaveBeenCalled();
-    expect(errors.join('\n')).toMatch(/predates the live wal-g role[\s\S]*vibecarbon deploy prod/);
+    expect(errors.join('\n')).toMatch(/predates the live wal-g role[\s\S]*carbon8 deploy prod/);
     expect(roleBind).toHaveBeenCalledTimes(1);
   });
 });

@@ -20,7 +20,7 @@ import { STANDBY_SELFSIGNED_ISSUER } from './tls-issuer-names.js';
  */
 export const MIN_REMAINING_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
 
-const K8S_SECRET_NAME = 'vibecarbon-tls';
+const K8S_SECRET_NAME = 'carbon8-tls';
 
 /**
  * The label cert-manager puts on every Secret it manages
@@ -395,7 +395,7 @@ function decodeSecretField(secret, field) {
 }
 
 /**
- * Judge a `kubectl get secret -o json` of vibecarbon-tls: cert-manager issued
+ * Judge a `kubectl get secret -o json` of carbon8-tls: cert-manager issued
  * (not the standby self-signed issuer), key present, SAN DNS names exactly the
  * required set, enough validity left.
  *
@@ -424,7 +424,7 @@ export function inspectK8sTlsSecret(secretJsonText, { dnsNames, now = new Date()
 }
 
 /**
- * A clean vibecarbon-tls manifest from a snapshot, for `kubectl create` or
+ * A clean carbon8-tls manifest from a snapshot, for `kubectl create` or
  * `replace -f -`. Its labels and annotations are exactly those cert-manager's
  * SecretsManager.setValues writes for this Certificate (cert-manager v1.21.3,
  * issuing/internal/secret.go), CERT_MANAGER_CONTROLLER_LABEL included, so the

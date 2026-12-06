@@ -21,7 +21,7 @@ if [ ! -f /var/lib/postgresql/data.staging/PG_VERSION ]; then
 fi
 # -R should already have created standby.signal; touch belt-and-suspenders.
 touch /var/lib/postgresql/data.staging/standby.signal
-echo "primary_slot_name = 'vibecarbon_standby_slot'" >> /var/lib/postgresql/data.staging/postgresql.auto.conf
+echo "primary_slot_name = 'carbon8_standby_slot'" >> /var/lib/postgresql/data.staging/postgresql.auto.conf
 # hot_standby MUST be on: with it off, the reseeded standby streams fine but
 # REFUSES read-only connections ("FATAL: the database system is not accepting
 # connections / DETAIL: Hot standby mode is disabled"), failing every
@@ -63,7 +63,7 @@ if [ ! -f /var/lib/postgresql/data/.reseed_staging/PG_VERSION ]; then
 fi
 # -R should already have created standby.signal; touch belt-and-suspenders.
 touch /var/lib/postgresql/data/.reseed_staging/standby.signal
-echo "primary_slot_name = 'vibecarbon_standby_slot'" >> /var/lib/postgresql/data/.reseed_staging/postgresql.auto.conf
+echo "primary_slot_name = 'carbon8_standby_slot'" >> /var/lib/postgresql/data/.reseed_staging/postgresql.auto.conf
 # hot_standby MUST be on: with it off, the reseeded standby streams fine but
 # REFUSES read-only connections ("FATAL: the database system is not accepting
 # connections / DETAIL: Hot standby mode is disabled"), failing every
@@ -134,7 +134,7 @@ if [ ! -f /var/lib/postgresql/data/.reseed_staging/PG_VERSION ]; then
 fi
 # -R should already have created standby.signal; touch belt-and-suspenders.
 touch /var/lib/postgresql/data/.reseed_staging/standby.signal
-echo "primary_slot_name = 'vibecarbon_standby_slot'" >> /var/lib/postgresql/data/.reseed_staging/postgresql.auto.conf
+echo "primary_slot_name = 'carbon8_standby_slot'" >> /var/lib/postgresql/data/.reseed_staging/postgresql.auto.conf
 # hot_standby MUST be on: with it off, the reseeded standby streams fine but
 # REFUSES read-only connections ("FATAL: the database system is not accepting
 # connections / DETAIL: Hot standby mode is disabled"), failing every

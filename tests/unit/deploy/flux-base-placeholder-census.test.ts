@@ -1,15 +1,15 @@
 /**
  * Flux never applies an unrendered deploy-time placeholder (security plan
- * 2026-10-20, Task 6 review). Flux's `vibecarbon-base` Kustomization
+ * 2026-10-20, Task 6 review). Flux's `carbon8-base` Kustomization
  * reconciles the raw `./k8s/base`, while the CLI's deploy applies a rendered
- * copy (renderK8sBase). So every `{{PLACEHOLDER}}` in base that `vibecarbon
+ * copy (renderK8sBase). So every `{{PLACEHOLDER}}` in base that `carbon8
  * create` does not fill must sit in an object the Flux cluster file strips
  * with a `$patch: delete` (the db StatefulSet, the registry Deployment). A
  * new placeholder in base has to be either rendered at create time or
  * stripped for Flux; this census fails otherwise.
  *
  * The build mirrors what Flux sees: the base after `create`'s non-secret
- * substitutions, with the cluster file's `vibecarbon-base` patches applied.
+ * substitutions, with the cluster file's `carbon8-base` patches applied.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,10 +52,8 @@ describe('Flux applies no unrendered placeholder from k8s/base', () => {
       // The TLS Certificate is deploy-owned too: the CLI renders it with the
       // environment's names and issuer (renderK8sBase). Flux applying the
       // base's app.example.com placeholder would reset it on every reconcile.
-      expect(has('Certificate', 'vibecarbon-tls')).toBe(false);
-      const cfg = docs.find(
-        (d) => d.kind === 'ConfigMap' && d.metadata?.name === 'vibecarbon-config',
-      );
+      expect(has('Certificate', 'carbon8-tls')).toBe(false);
+      const cfg = docs.find((d) => d.kind === 'ConfigMap' && d.metadata?.name === 'carbon8-config');
       expect(cfg?.data?.BACKUP_RETENTION_DAYS).toBeUndefined();
     }, 60_000);
 
@@ -93,7 +91,7 @@ describe('Flux applies no unrendered placeholder from k8s/base', () => {
           { kind: 'StatefulSet', name: 'db' },
           { kind: 'Deployment', name: 'local-registry' },
           { kind: 'CronJob', name: 'backup' },
-          { kind: 'Certificate', name: 'vibecarbon-tls' },
+          { kind: 'Certificate', name: 'carbon8-tls' },
           { kind: 'PersistentVolumeClaim', name: undefined },
         ]),
       );
@@ -113,15 +111,15 @@ describe('Flux applies no unrendered placeholder from k8s/base', () => {
     }, 60_000);
 
     it(`${cluster}: still health-checks the CLI-owned registry Deployment`, () => {
-      const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/vibecarbon.yaml`);
+      const file = join(REPO_ROOT, `carbon/k8s/flux/clusters/${cluster}/carbon8.yaml`);
       const ks = (loadAll(readFileSync(file, 'utf-8')) as Doc[]).find(
-        (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'vibecarbon-base',
+        (d) => d?.kind === 'Kustomization' && d.metadata?.name === 'carbon8-base',
       );
       expect(ks.spec.healthChecks).toContainEqual({
         apiVersion: 'apps/v1',
         kind: 'Deployment',
         name: 'local-registry',
-        namespace: 'vibecarbon',
+        namespace: 'carbon8',
       });
     });
   }

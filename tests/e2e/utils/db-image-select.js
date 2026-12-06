@@ -1,14 +1,14 @@
 /**
  * Which db image a real-infra e2e run deploys, decided once before the run.
  * The CLI runs the pinned release (src/lib/images.js DB_IMAGE:DB_IMAGE_TAG)
- * unless VIBECARBON_DB_IMAGE names another, and a branch that moves the tag has
+ * unless CARBON8_DB_IMAGE names another, and a branch that moves the tag has
  * no release image until it merges. The harness (never src/) picks:
- *   1. VIBECARBON_DB_IMAGE already set: use it as is.
+ *   1. CARBON8_DB_IMAGE already set: use it as is.
  *   2. Image inputs differ from HEAD: fail; no published image holds them.
  *   3. The release tag exists on ghcr: use it.
  *   4. Else the branch's dev build (publish-db-image-dev.yml),
  *      DEV_DB_IMAGE:<DB_IMAGE_TAG>-<sha12 of the last commit touching the
- *      inputs): set VIBECARBON_DB_IMAGE if present, else fail with what to do.
+ *      inputs): set CARBON8_DB_IMAGE if present, else fail with what to do.
  * One manifest HEAD per candidate, no waiting for a publish (Mitigation Policy:
  * fail fast). Plain JS so scripts/iter-step.js (bare node) can share it.
  */
@@ -145,7 +145,7 @@ export async function ghcrManifestExists(ref, fetchImpl = fetch) {
  *   log?: (msg: string) => void,
  * }} [deps]
  * @returns {Promise<{ ref: string, source: 'override' | 'release' | 'dev' }>}
- *   source 'dev' means env[VIBECARBON_DB_IMAGE] was set to ref.
+ *   source 'dev' means env[CARBON8_DB_IMAGE] was set to ref.
  */
 export async function selectE2EDbImage({
   env = process.env,

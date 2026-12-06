@@ -1,11 +1,11 @@
 /**
  * The short warning `create`, `up`, and `status` print when a local
- * vibecarbon stack has outlived its project folder. Best-effort: a docker
+ * carbon8 stack has outlived its project folder. Best-effort: a docker
  * failure means no warning, never an error.
  */
 
 import * as p from '@clack/prompts';
-import { findOrphanStacks, formatStackPath, listVibecarbonStacks } from './local-stacks.js';
+import { findOrphanStacks, formatStackPath, listCarbon8Stacks } from './local-stacks.js';
 
 /**
  * @param {Array<{ project: string, workingDir: string }>} orphans
@@ -23,8 +23,8 @@ export function formatOrphanNotice(orphans, { home } = {}) {
       : `found ${orphans.length} local stacks whose project folders are gone or changed: ${list}`;
   return [
     head,
-    'if you moved a project, run `vibecarbon up` in its new folder to pick it back up',
-    `otherwise \`vibecarbon down -orphans\` removes ${orphans.length === 1 ? 'it' : 'them'}`,
+    'if you moved a project, run `carbon8 up` in its new folder to pick it back up',
+    `otherwise \`carbon8 down -orphans\` removes ${orphans.length === 1 ? 'it' : 'them'}`,
   ];
 }
 
@@ -33,7 +33,7 @@ export function formatOrphanNotice(orphans, { home } = {}) {
  */
 export function warnAboutOrphanStacks({
   exclude = [],
-  list = listVibecarbonStacks,
+  list = listCarbon8Stacks,
   find = findOrphanStacks,
   log = p.log,
 } = {}) {

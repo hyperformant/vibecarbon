@@ -43,7 +43,7 @@ import { renderHelp } from './help.js';
  * command used to copy-paste (~12 lines × 20 files):
  *   - parse errors → print each as `✗ …`, print the `-h` hint, exit(1)
  *   - `-h`         → print renderHelp(spec), mark handled
- *   - `-v`         → print `vibecarbon v<VERSION>`, mark handled
+ *   - `-v`         → print `carbon8 v<VERSION>`, mark handled
  *
  * Callers do:
  *   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);
@@ -59,7 +59,7 @@ import { renderHelp } from './help.js';
  */
 export function parseFlagsOrExit(argv, spec) {
   const { values, positional, errors } = parseFlags(argv, spec);
-  // -h/-v win over parse errors: `vibecarbon console -h` used to die on
+  // -h/-v win over parse errors: `carbon8 console -h` used to die on
   // "missing required argument: node" and then hint at the exact command
   // that just failed. Asking for help must never require valid arguments.
   if (values.h) {
@@ -67,14 +67,14 @@ export function parseFlagsOrExit(argv, spec) {
     return { values, positional, handled: true };
   }
   if (values.v) {
-    console.log(`vibecarbon v${VERSION}`);
+    console.log(`carbon8 v${VERSION}`);
     return { values, positional, handled: true };
   }
   if (errors.length > 0) {
     for (const e of errors) {
       process.stderr.write(`${c.error('✗')} ${e}\n`);
     }
-    process.stderr.write(`Run ${c.info(`vibecarbon ${spec.name} -h`)} for usage.\n`);
+    process.stderr.write(`Run ${c.info(`carbon8 ${spec.name} -h`)} for usage.\n`);
     process.exit(1);
   }
   return { values, positional, handled: false };
@@ -116,8 +116,8 @@ export function parseFlags(argv, spec) {
 
     // Reject the empty `-` (probably a typo) and double-dash forms
     // (`--help`, `--env=prod`). Both fall into the "unknown flag" path
-    // — vibecarbon is pre-release and intentionally has no migration
-    // shim for the dropped POSIX-long convention.
+    // (carbon8 is pre-release and intentionally has no migration
+    // shim for the dropped POSIX-long convention).
     if (arg === '-' || arg.startsWith('--')) {
       errors.push(`unknown flag: ${arg}`);
       continue;
@@ -138,7 +138,7 @@ export function parseFlags(argv, spec) {
 
     // Value flag — consume the next argv element. Reject if the next
     // element is missing or itself a flag (the latter usually means the
-    // operator forgot the value: `vibecarbon backup -env -y` is almost
+    // operator forgot the value: `carbon8 backup -env -y` is almost
     // certainly a mistake, not "use literal `-y` as the env name").
     const next = argv[i + 1];
     if (next === undefined || next.startsWith('-')) {

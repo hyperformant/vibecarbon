@@ -5,10 +5,10 @@ metadata:
   labels:
     app: metabase
 spec:
-  # No `replicas:` on purpose: one pod, written by the CLI. `vibecarbon
+  # No `replicas:` on purpose: one pod, written by the CLI. `carbon8
   # deploy` raises it to 1 when it is lower and holds a k8s-ha standby at 0,
   # and failover scales it back up. A count here would make it Flux's on a
-  # cluster handed over with `vibecarbon configure cicd`, and Flux would put
+  # cluster handed over with `carbon8 configure cicd`, and Flux would put
   # it back on every reconcile, undoing the standby's zero.
   selector:
     matchLabels:
@@ -36,7 +36,7 @@ spec:
         - name: MB_DB_PASS
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-infra-secrets
+              name: carbon8-infra-secrets
               key: METABASE_DB_PASSWORD
         # The `db` Service in front of the db StatefulSet
         # (k8s/base/db/service.yaml).
@@ -49,12 +49,12 @@ spec:
         - name: MB_COOKIE_SAMESITE
           value: lax
         # The public origin, https://<domain>: per environment, so it is in
-        # the app Secret `vibecarbon deploy <env>` writes (read by this key
+        # the app Secret `carbon8 deploy <env>` writes (read by this key
         # alone), never in the k8s/base every Flux environment shares.
         - name: MB_SITE_URL
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-app-secrets
+              name: carbon8-app-secrets
               key: SITE_URL
         - name: JAVA_OPTS
           value: -Xmx1536m

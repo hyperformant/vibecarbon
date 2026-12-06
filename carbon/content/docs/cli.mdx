@@ -1,33 +1,33 @@
 ---
 title: "CLI Reference"
-description: "All vibecarbon commands, options, and flags."
+description: "All carbon8 commands, options, and flags."
 order: 2
 ---
 
 ## Install
 
 ```bash
-npm install -g vibecarbon
+npm install -g carbon8
 ```
 
-Installing globally puts the `vibecarbon` command on your PATH. All commands below assume a global install.
+Installing globally puts the `carbon8` command on your PATH. All commands below assume a global install.
 
 ## Usage
 
 ```bash
-vibecarbon                    # show top-level help
-vibecarbon <command>          # bare command, opens guided prompts
-vibecarbon <command> [seeds]  # positional/flag seeds skip matching prompts
+carbon8                    # show top-level help
+carbon8 <command>          # bare command, opens guided prompts
+carbon8 <command> [seeds]  # positional/flag seeds skip matching prompts
 ```
 
-**Vibecarbon is interactive-by-default.** Running a bare command always opens a
+**Carbon8 is interactive-by-default.** Running a bare command always opens a
 guided prompt flow, so you never have to memorise flags. Positionals and flags are
 *optional prompt seeds*: when present they pre-fill the corresponding prompt and
 skip it. When absent, the prompt asks you. CI and piped-stdin contexts that
 can't prompt fail with a canonical error that names exactly which flags would
 unblock the invocation.
 
-**Flag form:** vibecarbon uses **single-dash flags only** (`-h`, not `--help`).
+**Flag form:** carbon8 uses **single-dash flags only** (`-h`, not `--help`).
 Multi-letter flags are spelled out (`-env`, `-mode`, `-source`). Only `-h`,
 `-v`, `-y`, and `-l` are single-letter.
 
@@ -65,8 +65,8 @@ Local-development primitives. All interactive-by-default.
 Show what to do next, and offer to run it.
 
 ```bash
-vibecarbon ?
-vibecarbon next
+carbon8 ?
+carbon8 next
 ```
 
 Looks at the current directory, works out where you are on the create, up,
@@ -77,7 +77,7 @@ backup, restore, configure, add a feature, deploy another environment, tear one
 down.
 
 `?` is the short form. zsh treats a bare `?` as a glob, so quote it there:
-`vibecarbon '?'`. bash does the same when a one-character file name exists in
+`carbon8 '?'`. bash does the same when a one-character file name exists in
 the directory you are standing in. `next` is the same command spelled out, and
 it is safe in every shell and in scripts.
 
@@ -92,15 +92,15 @@ _No flags beyond -h and -v._
 
 ## create
 
-Scaffold a new Vibecarbon project.
+Scaffold a new Carbon8 project.
 
 ```bash
 # Interactive (recommended)
-vibecarbon create
+carbon8 create
 
 # Power-user / CI
-vibecarbon create my-saas -y -admin-email admin@example.com -admin-password secret123
-vibecarbon create my-saas -install
+carbon8 create my-saas -y -admin-email admin@example.com -admin-password secret123
+carbon8 create my-saas -install
 ```
 
 Generates secure secrets (auth secret, database and replication passwords), copies the
@@ -111,8 +111,8 @@ and optionally runs `npm install`. The app creates the admin user the first time
 | Flag | Description |
 |------|-------------|
 | `-y` | Skip prompts (requires -admin-email and -admin-password) |
-| `-install` | Run the package manager's install during create (default: deferred to first vibecarbon up) |
-| `-skip-lockfile` | Skip lockfile generation (faster; deploy will need `vibecarbon up` first to install) |
+| `-install` | Run the package manager's install during create (default: deferred to first carbon8 up) |
+| `-skip-lockfile` | Skip lockfile generation (faster; deploy will need `carbon8 up` first to install) |
 | `-pm <name>` | Package manager: npm (default), pnpm, or bun |
 | `-admin-email <email>` | Admin email for dashboard access (required with -y) |
 | `-admin-password <pw>` | Admin password for dashboard access (required with -y) |
@@ -132,7 +132,7 @@ _No flags beyond -h and -v._
 {/* END GENERATED: flags up */}
 
 ```bash
-vibecarbon up
+carbon8 up
 ```
 
 Auto-detects the project's package manager and runs the `dev:start` script,
@@ -150,7 +150,7 @@ your data came along.
 If you copy a project folder while the original's stack still exists, `up`
 refuses to start the copy so the two can't fight over one database. The message
 says what to change: give the copy its own `PROJECT_NAME`, or run
-`vibecarbon down` in the other folder first.
+`carbon8 down` in the other folder first.
 
 ---
 
@@ -166,7 +166,7 @@ Stop the local development environment.
 {/* END GENERATED: flags down */}
 
 ```bash
-vibecarbon down
+carbon8 down
 ```
 
 Stops all Docker Compose services for this project. Volumes (database data) are
@@ -180,7 +180,7 @@ deleted. That second question defaults to No. `-y` and non-interactive runs
 never delete volumes.
 
 To reuse a moved project's data, set `COMPOSE_PROJECT_NAME=<old name>` in the
-new folder's `.env` before you run `vibecarbon up`.
+new folder's `.env` before you run `carbon8 up`.
 
 ---
 
@@ -190,14 +190,14 @@ Reset the local development environment.
 
 ```bash
 # Interactive (prompts for confirmation)
-vibecarbon reset
+carbon8 reset
 
 # Skip the confirmation prompt
-vibecarbon reset -y
+carbon8 reset -y
 ```
 
 Removes containers, Docker volumes, and locally-built images. **All local
-database data will be lost.** Run `vibecarbon up` afterward to restart.
+database data will be lost.** Run `carbon8 up` afterward to restart.
 
 {/* BEGIN GENERATED: flags reset */}
 | Flag | Description |
@@ -215,13 +215,13 @@ it first lets your current address through the firewall, as `shell` and
 
 ```bash
 # Full status
-vibecarbon status
+carbon8 status
 
 # Specific environment (-env prod works too)
-vibecarbon status prod
+carbon8 status prod
 
 # Machine-readable JSON for CI/scripting
-vibecarbon status -json
+carbon8 status -json
 ```
 
 When run outside a project directory, shows a summary of all registered
@@ -240,17 +240,17 @@ example `HETZNER_API_TOKEN` or `DIGITALOCEAN_API_TOKEN`).
 
 ## add
 
-Add an optional service or feature to a Vibecarbon project.
+Add an optional service or feature to a Carbon8 project.
 
 ```bash
 # Interactive: prompts for which feature
-vibecarbon add
+carbon8 add
 
 # Add a specific feature
-vibecarbon add observability
+carbon8 add observability
 
 # Add multiple features
-vibecarbon add observability redis
+carbon8 add observability redis
 ```
 
 **Available features:** `observability`, `redis`.
@@ -262,7 +262,7 @@ rows on the Services status panel), so nothing about a feature is built into
 the app image. Deploy again for a running environment to pick it up.
 
 CI/CD and external services (Stripe, OAuth, SMTP, etc.) live in
-[`vibecarbon configure`](#configure) instead.
+[`carbon8 configure`](#configure) instead.
 
 {/* BEGIN GENERATED: flags add */}
 | Flag | Description |
@@ -275,17 +275,17 @@ CI/CD and external services (Stripe, OAuth, SMTP, etc.) live in
 
 ## remove
 
-Remove a feature from a Vibecarbon project.
+Remove a feature from a Carbon8 project.
 
 ```bash
 # Interactive: prompts for which feature
-vibecarbon remove
+carbon8 remove
 
 # Remove a specific feature
-vibecarbon remove redis
+carbon8 remove redis
 
 # Remove without confirmation
-vibecarbon remove redis -force
+carbon8 remove redis -force
 ```
 
 Service data (volumes, databases) is preserved; only deployment configs
@@ -316,18 +316,18 @@ CI/CD).
 
 ```bash
 # Configure a new project after creation
-vibecarbon configure
+carbon8 configure
 
 # Let a deployed k8s cluster pull from your repo
-vibecarbon configure cicd prod
+carbon8 configure cicd prod
 
 # Choose which languages the app ships
-vibecarbon configure globalization
+carbon8 configure globalization
 ```
 
 Walks you through enabling features and entering API keys, then writes
 everything to `.env.local` and `.env`. Configured credentials are deployed
-automatically when you run `vibecarbon deploy`.
+automatically when you run `carbon8 deploy`.
 
 A deploy ships `.env`, in every mode. `.env.local` is this machine: local dev
 reads it, and your provider credentials live there. If you edit a value by
@@ -342,7 +342,7 @@ Globalization (which languages the app ships).
 Chooses which languages the app ships. Aliased as `configure languages`.
 
 ```bash
-vibecarbon configure globalization
+carbon8 configure globalization
 ```
 
 The locale files in `src/client/locales/` **are** the language set: the app
@@ -369,63 +369,63 @@ it. The command confirms first, and the file is recoverable with
 Sets up CI/CD: GitHub Actions builds your app image on every push to `main`.
 On Kubernetes the cluster pulls its own updates from your repo, so a push to
 `main` deploys once its build is green; nothing at GitHub ever connects to the
-cluster, and vibecarbon gives GitHub no credential for it. On Compose, a deploy in push mode ships the
+cluster, and carbon8 gives GitHub no credential for it. On Compose, a deploy in push mode ships the
 image the workflow built. This is the same CI/CD feature
 the interactive wizard offers; the subcommand just skips the menu.
 
 ```bash
-vibecarbon configure cicd          # stage 1 only
-vibecarbon configure cicd prod     # stage 1, plus stage 2 if prod is k8s
+carbon8 configure cicd          # stage 1 only
+carbon8 configure cicd prod     # stage 1, plus stage 2 if prod is k8s
 ```
 
-**Stage 1** installs `.github/workflows/vibecarbon-build.yml` (and the
+**Stage 1** installs `.github/workflows/carbon8-build.yml` (and the
 `.nvmrc` it reads) if missing. On every push to `main` that workflow tests your
 app and builds its image to `ghcr.io`; it never connects to a server, and it is
-the only workflow vibecarbon installs. Once a build of `main` is green, it also
-moves the `vibecarbon/deploy` branch: your commit plus one, with the app image
+the only workflow carbon8 installs. Once a build of `main` is green, it also
+moves the `carbon8/deploy` branch: your commit plus one, with the app image
 in `k8s/` pinned to the exact build it just pushed (`@sha256:...`). That
 branch is what a cluster's Flux follows, so every node runs the same build.
 `main` never gets that commit, a build of a `v*` tag never moves the branch,
 and a build that finishes after a newer one leaves the newer one in place.
 A newer push cancels an older run's test and build, never a move already
 under way. That job runs only on a repo stage 2 has set up (it sets the
-`VIBECARBON_GITOPS` Actions variable), and pushes over ssh with a key only a
+`CARBON8_GITOPS` Actions variable), and pushes over ssh with a key only a
 build of `main` can read, which stage 2 also makes (see below). Anywhere
 else, a compose project included, the job is skipped and your build stays
 green. Once the branch exists, a build that finds no image line of your
 repo under `k8s/` fails instead of going green (after a rename, run
 `configure cicd <env>` again so `k8s/` names the new path). Stage 1 also points the image references and the
 Flux repository URL (`ssh://git@github.com/<owner>/<repo>`) at your GitHub
-owner and repo, and marks `cicdEnabled: true` in `.vibecarbon.json`, where it
+owner and repo, and marks `cicdEnabled: true` in `.carbon8.json`, where it
 also records that owner and repo (`github`). It runs in every deploy mode, and
-it leaves the commit to you: it prints the `git add` to run. `vibecarbon
+it leaves the commit to you: it prints the `git add` to run. `carbon8
 upgrade` reads these edits as its own, not yours: a file only the CLI changed is
 upgraded like an untouched one and keeps your owner and repo.
 
 Before it asks for anything, commits anything or touches a cluster, stage 2
 checks what Flux would build from your `k8s/` tree through the cluster file it
-applies (`k8s/flux/clusters/primary/vibecarbon.yaml`). Flux applies the files
+applies (`k8s/flux/clusters/primary/carbon8.yaml`). Flux applies the files
 as they are and can't fill a placeholder such as `{{TRAEFIK_IMAGE}}`, so if one
 would reach the cluster, the command stops and names the file and the
 placeholder. When your Flux cluster file is older than `k8s/base`, it tells you
-to take the new one from `vibecarbon upgrade`; for any other placeholder, it
+to take the new one from `carbon8 upgrade`; for any other placeholder, it
 names the file to fill in. A cluster file that still has Flux clone over
 `https://` is refused too: changing its `url:` to the `ssh://` form it names is
-enough, or take the new file from `vibecarbon upgrade` (`upgrade -y` may have
-left it beside yours as `vibecarbon.yaml.upgrade-new`). So is one whose
-`GitRepository` follows a branch other than `vibecarbon/deploy` (one from
+enough, or take the new file from `carbon8 upgrade` (`upgrade -y` may have
+left it beside yours as `carbon8.yaml.upgrade-new`). So is one whose
+`GitRepository` follows a branch other than `carbon8/deploy` (one from
 before that branch follows `main`): set its `ref` to
-`branch: vibecarbon/deploy`, or take the new file the same way. So is a build
+`branch: carbon8/deploy`, or take the new file the same way. So is a build
 workflow with no `deploy-branch` job (one stage 1 installed before it
 existed, or one you changed): its green builds never move the branch, so take
-the new workflow with `vibecarbon upgrade` and push it to `main`. An add-on's
+the new workflow with `carbon8 upgrade` and push it to `main`. An add-on's
 volume (redis, for example) is not Flux's: the claim names your provider's
-storage class, so `vibecarbon deploy <env>` creates it, like the database's.
+storage class, so `carbon8 deploy <env>` creates it, like the database's.
 
 **Stage 2** runs only when the named environment is `k8s` or `k8s-ha`, and
 prints `Stage 2: install flux on the cluster and let it pull from your repo`.
 It runs from your machine, through each cluster's kubeconfig there:
-`.vibecarbon/kubeconfig-<env>`, or on k8s-ha one per side,
+`.carbon8/kubeconfig-<env>`, or on k8s-ha one per side,
 `kubeconfig-<env>-primary` and `kubeconfig-<env>-standby`. A k8s-ha side whose
 kubeconfig is missing is skipped, said once and again at the end, so the side
 that is up still gets Flux; with no kubeconfig at all, the command stops and
@@ -440,7 +440,7 @@ never left with one side changed and the other not:
 
 1. each cluster's app Secret holds `https://<domain>` as the app's address.
    Only a deploy with this version writes it there, and the app Flux runs
-   reads it from there. Run `vibecarbon deploy <env>` once with this version,
+   reads it from there. Run `carbon8 deploy <env>` once with this version,
    then `configure cicd` again. That one deploy is enough on a cluster an
    older `configure cicd` already handed to Flux too, since a deploy writes
    the Secret whether Flux runs the cluster or not;
@@ -449,7 +449,7 @@ never left with one side changed and the other not:
 3. origin's `main` has no commit your checkout lacks, since the push below
    would be refused. If it has, pull first (`git pull --rebase origin main`),
    then run `configure cicd` again;
-4. when `main` already has that commit, the `vibecarbon/deploy` branch is
+4. when `main` already has that commit, the `carbon8/deploy` branch is
    there and was built from it or a later commit. A branch from an earlier
    build carries `main`'s older `k8s/`, which Flux would run until the next
    build;
@@ -463,8 +463,8 @@ there with nothing changed and tells you to run it again.
 
 A refusal says first what each cluster holds: nothing on either changed, and
 on any side an earlier run handed over Flux keeps following the branch it
-follows there (`vibecarbon/deploy`, or `main` on a cluster an older
-vibecarbon's deploy workflow handed over). At GitHub a refused run changes
+follows there (`carbon8/deploy`, or `main` on a cluster an older
+carbon8's deploy workflow handed over). At GitHub a refused run changes
 nothing either, with one exception: where the build has no deploy key yet
 (below), a refusal at 4 or 5 sets the key up first, since the build it tells
 you to wait for needs it. If that setup stops too, the refusal keeps its own
@@ -473,7 +473,7 @@ prints and exits 1; it is not sent as a crash report.
 
 Then it makes its changes, in this order:
 
-1. locks `vibecarbon/deploy` so only a build of `main` can move it (below);
+1. locks `carbon8/deploy` so only a build of `main` can move it (below);
 2. pushes your current HEAD to `main` (`git push origin HEAD:main`) when
    origin doesn't have it. Run it from `main`: any other commit on your branch
    goes to `main` too;
@@ -502,7 +502,7 @@ that is the `-standby` stack). On each it:
    up to 3 minutes for the fetch, and up to 10 for the apply (the
    `Kustomization`'s own `timeout`). If Flux says it can't, the command prints
    what Flux said and the `kubectl` to look closer, on that cluster;
-6. puts back the pod counts vibecarbon keeps, as a deploy writes them: a
+6. puts back the pod counts carbon8 keeps, as a deploy writes them: a
    k8s-ha standby's app and add-ons at zero, a serving cluster's app at 2 and
    each add-on at 1 when it has fewer. Flux's first apply resets a count its
    own manifests or `kubectl` wrote to 1 (the branch declares none), so on a
@@ -510,15 +510,15 @@ that is the `-standby` stack). On each it:
    pod for that moment.
 
 If a step stops part way, the command says what each cluster holds before
-why: the clusters Flux already has and runs `vibecarbon/deploy` on, how far
+why: the clusters Flux already has and runs `carbon8/deploy` on, how far
 the one that stopped got (Flux keeping its old key and branch, a new key but
-not the app yet, or `vibecarbon/deploy` applied but not finished), and that a
+not the app yet, or `carbon8/deploy` applied but not finished), and that a
 cluster after it was not touched. Run it again once the cause is fixed: each
 step is safe to repeat.
 
 **The deploy key.** Each cluster gets its own read-only deploy key on your
-repo, titled `vibecarbon flux <cluster>`: `vibecarbon flux prod`, or
-`vibecarbon flux prod-primary` and `vibecarbon flux prod-standby` on k8s-ha, so
+repo, titled `carbon8 flux <cluster>`: `carbon8 flux prod`, or
+`carbon8 flux prod-primary` and `carbon8 flux prod-standby` on k8s-ha, so
 you can revoke one side alone. Its private half lives only in the cluster's
 `flux-system/flux-system` Secret, next to GitHub's published host keys; it is
 never written to disk. Every run rotates it: it adds a new key, writes the
@@ -528,12 +528,12 @@ since the cluster may hold either one; the next run removes the one it doesn't
 write. If removing an old key fails, the run says so and goes on: Flux already
 has the new key, an old one opens nothing, and the next run removes it. Adding a deploy key needs admin rights on the repo.
 
-**Who can move `vibecarbon/deploy`.** Flux runs whatever that branch holds,
+**Who can move `carbon8/deploy`.** Flux runs whatever that branch holds,
 so only a build of `main` may move it, never a branch someone pushed. Each
 run sets up four things on your repo, and needs admin rights on it for
 them:
 
-- **A deploy key with write access**, titled `vibecarbon deploy branch`. It
+- **A deploy key with write access**, titled `carbon8 deploy branch`. It
   is what the build's `deploy-branch` job pushes the branch with, over ssh,
   trusting only GitHub's published host keys. A run that finds it in place,
   the one key with that title and with write access, keeps it, so a build
@@ -545,16 +545,16 @@ them:
   check. One kept in a repo secret on a repo that now has environments is
   replaced too, since a repo secret is readable from every branch and only a
   new key can move it. Its private half is never written to disk.
-- **An Actions environment, `vibecarbon-deploy`**, that only `main` may
-  deploy to. The key's private half lives only in its `VIBECARBON_DEPLOY_KEY`
+- **An Actions environment, `carbon8-deploy`**, that only `main` may
+  deploy to. The key's private half lives only in its `CARBON8_DEPLOY_KEY`
   secret, so a workflow someone pushes on another branch can't read it. The
   run owns its deployment branches: it keeps `main` as the only one and
   removes any other you add. Reviewers or a wait timer you add stay.
-- **A ruleset on `vibecarbon/deploy`** that lets nobody create, move,
+- **A ruleset on `carbon8/deploy`** that lets nobody create, move,
   force-push or delete the branch except a deploy key with write access. A
   workflow's own `GITHUB_TOKEN` can't be the gate: anyone who can push to
   your repo can give one write access from a branch of their own. The run
-  that first makes it deletes a `vibecarbon/deploy` already there, since no
+  that first makes it deletes a `carbon8/deploy` already there, since no
   build of `main` could have made one without the key. A repo that went from
   private to public hits this on its first run after the flip: until a build
   of `main` makes the branch again (run the build workflow from the actions
@@ -563,7 +563,7 @@ them:
   confirms the branch is gone, since a branch that is back means something
   else can push it, the run takes the ruleset off again and stops, and the
   next run starts clean.
-- **The `VIBECARBON_GITOPS` variable**, which turns on the build's
+- **The `CARBON8_GITOPS` variable**, which turns on the build's
   `deploy-branch` job.
 
 A rerun updates the environment and the ruleset in place. GitHub lets every
@@ -583,7 +583,7 @@ way around `main`'s review or move the key out of the environment.
 **Pulling a private image.** If anyone can pull your app image, nothing is
 asked and nothing is stored, and a token an earlier run stored is deleted. Otherwise (an image not published yet counts too)
 each cluster needs a GitHub classic token with only `read:packages`, which it
-keeps in `vibecarbon/ghcr-pull-secret`. The command looks, in order, for:
+keeps in `carbon8/ghcr-pull-secret`. The command looks, in order, for:
 
 1. A token already in one of the clusters that ghcr still accepts, which it
    reuses. Its scopes are checked again on every run, so one widened at GitHub
@@ -600,11 +600,11 @@ read it. `GHCR_PULL_TOKEN` does not replace a stored token that still passes
 those checks. To rotate the token, revoke it at GitHub, then run:
 
 ```bash
-vibecarbon configure cicd <env>
+carbon8 configure cicd <env>
 ```
 
 **On Compose.** A deploy in push mode pulls the image on each server, and
-`vibecarbon deploy` and `vibecarbon scale` settle how before any server is
+`carbon8 deploy` and `carbon8 scale` settle how before any server is
 created or provisioned. If anyone can pull your app image, nothing is stored,
 and any ghcr.io login already on the server is removed (other registries' logins
 stay). Otherwise the server needs the same kind of token as a cluster: a classic
@@ -618,17 +618,17 @@ goes to a server. The first deploy after upgrading replaces the login an earlier
 version wrote there.
 
 **What Flux leaves to the CLI.** Flux applies `k8s/base`, but what differs per
-cluster or holds a secret stays with `vibecarbon deploy <env>`: your secrets,
+cluster or holds a secret stays with `carbon8 deploy <env>`: your secrets,
 the database StatefulSet, the TLS certificate, the backup CronJob and its
 settings, the Traefik and registry Deployments, and volumes. The deploy applies
-those from `.env` and `.vibecarbon/state.json`, on a GitOps cluster as on any
+those from `.env` and `.carbon8/state.json`, on a GitOps cluster as on any
 other.
 Nothing is copied to GitHub for them, and no cloud provider token goes there.
 So after you change a secret or the infrastructure, deploy again. The run ends
 with:
 
 ```
-flux now runs vibecarbon/deploy on prod. a push to main deploys once its build is green: the build pins your image there. after you change a secret or the infrastructure, run vibecarbon deploy prod
+flux now runs carbon8/deploy on prod. a push to main deploys once its build is green: the build pins your image there. after you change a secret or the infrastructure, run carbon8 deploy prod
 ```
 
 On k8s-ha it names both sides (`prod-primary and prod-standby`), or only the
@@ -640,12 +640,12 @@ nothing for it to do on Compose; a Compose deploy can use the image the
 workflow builds instead.
 
 Pre-conditions: the `gh` CLI must be authenticated. For stage 2 the cluster
-must already be deployed (`vibecarbon deploy <env>` with `-mode k8s` or
+must already be deployed (`carbon8 deploy <env>` with `-mode k8s` or
 `-mode k8s-ha`).
 
-After stage 2, Flux fetches `vibecarbon/deploy` every minute and applies
+After stage 2, Flux fetches `carbon8/deploy` every minute and applies
 `k8s/base` from it whenever it moves, so a push to `main` reaches the cluster
-about a minute after its build goes green. `vibecarbon deploy <env>` reads from
+about a minute after its build goes green. `carbon8 deploy <env>` reads from
 the cluster that Flux runs it, and then builds no image and rolls out no code:
 it says so in one line, runs the infrastructure as always, and applies only
 what Flux leaves to it (above). On a cluster deployed from this machine it
@@ -655,7 +655,7 @@ cluster: then a build starts, and stops once the deploy reads Flux on the
 cluster. It records no deployed commit either, since the code that
 runs is whatever `main` last built: `configure cicd` records, once Flux has
 the cluster (on k8s-ha, the primary), that ci/cd ships the code, and each
-deploy keeps that matched to what it read from the cluster. So `vibecarbon
+deploy keeps that matched to what it read from the cluster. So `carbon8
 status` says ci/cd ships the code, with the command that shows `main`'s last
 build, and the deploy summary says the same, never that your uncommitted files
 go into this build. On k8s-ha, if `configure cicd` handed over only the
@@ -666,16 +666,16 @@ so until then. Running `configure cicd <env>` again hands the standby over
 too. When a secret changed it still restarts the app, in a way
 Flux keeps.
 
-Replica counts are the autoscaler's and vibecarbon's, never Flux's: the app
+Replica counts are the autoscaler's and carbon8's, never Flux's: the app
 and add-on Deployments in `k8s/base` declare none, so Flux doesn't put back a
 count the autoscaler raised, a k8s-ha standby's zero, or a restore's
 scale-down. A deploy raises the app to 2 pods (an add-on to 1) when it has
 fewer, and never lowers what the autoscaler set. A cluster deployed by an
-earlier vibecarbon dips to one app pod for a moment on its first deploy with
+earlier carbon8 dips to one app pod for a moment on its first deploy with
 this version, since the count it last applied is gone from the manifest.
 `configure cicd` refuses such a cluster until that deploy has run (above),
 and after the handover it writes the counts again (its last step on each
-cluster), so Flux finds every count vibecarbon's.
+cluster), so Flux finds every count carbon8's.
 
 ---
 
@@ -685,13 +685,13 @@ Update infrastructure files in your project to match the latest template.
 
 ```bash
 # Preview changes without applying
-vibecarbon upgrade -dry
+carbon8 upgrade -dry
 
 # Interactive upgrade
-vibecarbon upgrade
+carbon8 upgrade
 
 # Non-interactive: update safe files, skip merge files
-vibecarbon upgrade -y
+carbon8 upgrade -y
 ```
 
 User source code (`src/**`, `content/**`, `migrations/**`) is never touched.
@@ -701,15 +701,15 @@ Files are classified into three categories:
 - **Merge**: always shown for review (e.g. `docker-compose.yml`, `package.json`)
 - **Never**: your code, never touched (e.g. `src/**`, `db/migrations/**`, `.env`)
 
-The add-ons you installed with `vibecarbon add` are upgraded too: their compose, Kubernetes and volume files are compared against the add-on as this CLI ships it, under the same three categories. Each add-on's integration doc stays yours.
+The add-ons you installed with `carbon8 add` are upgraded too: their compose, Kubernetes and volume files are compared against the add-on as this CLI ships it, under the same three categories. Each add-on's integration doc stays yours.
 
 `upgrade` adds only files `create` puts in a new project, so the two always agree on what a project holds. The build workflow `configure cicd` installs is kept current once it is there, and never added to a project without it, since that would turn on GitHub builds you never set up. `cloud-init/` is left alone: the CLI boots servers from its own copy and nothing reads one in your project, so a copy an earlier upgrade added is yours to keep or delete.
 
-Some files the CLI edits after `create`: `vibecarbon configure cicd` points the image references and the Flux repository URL at your GitHub owner and repo, and `vibecarbon add` lists an add-on in `k8s/base/kustomization.yaml`. `upgrade` counts those edits as its own, so a file only the CLI changed is replaced like an untouched one, and every version it writes or offers keeps them. If you take one of those edits back out (an add-on entry you removed by hand, say), the file counts as yours and is offered for review. A CI workflow `configure cicd` installed before it was tracked is replaced when it is exactly a copy some release installed; one you changed is offered for review. On a GitOps project, if a file you kept would make Flux apply a placeholder it can't fill, `upgrade` names the file, the placeholder and what to do before you push; and if the Flux cluster file you kept still has Flux clone over `https://`, it says so, since `configure cicd` refuses it, and names the `ssh://` url to change it to.
+Some files the CLI edits after `create`: `carbon8 configure cicd` points the image references and the Flux repository URL at your GitHub owner and repo, and `carbon8 add` lists an add-on in `k8s/base/kustomization.yaml`. `upgrade` counts those edits as its own, so a file only the CLI changed is replaced like an untouched one, and every version it writes or offers keeps them. If you take one of those edits back out (an add-on entry you removed by hand, say), the file counts as yours and is offered for review. A CI workflow `configure cicd` installed before it was tracked is replaced when it is exactly a copy some release installed; one you changed is offered for review. On a GitOps project, if a file you kept would make Flux apply a placeholder it can't fill, `upgrade` names the file, the placeholder and what to do before you push; and if the Flux cluster file you kept still has Flux clone over `https://`, it says so, since `configure cicd` refuses it, and names the `ssh://` url to change it to.
 
 If `.env.local` or `.env` lacks `BETTER_AUTH_SECRET` or `APP_DB_PASSWORD`, `upgrade` copies it from the other file, and generates one when neither has it.
 
-A project created before the per-project state passphrase gets one too. It encrypts the secret values in your deploy state, so `VIBECARBON_STATE_PASSPHRASE` goes into `.env.local` only (never `.env`) and `.vibecarbon.json` records its fingerprint, which you commit. Keep a copy of the passphrase in your password manager.
+A project created before the per-project state passphrase gets one too. It encrypts the secret values in your deploy state, so `CARBON8_STATE_PASSPHRASE` goes into `.env.local` only (never `.env`) and `.carbon8.json` records its fingerprint, which you commit. Keep a copy of the passphrase in your password manager.
 
 {/* BEGIN GENERATED: flags upgrade */}
 | Flag | Description |
@@ -723,7 +723,7 @@ A project created before the per-project state passphrase gets one too. It encry
 
 ## telemetry
 
-Control anonymous usage analytics. `vibecarbon` sends command names,
+Control anonymous usage analytics. `carbon8` sends command names,
 versions, and (when inside a project) the provider and deploy mode (never
 arguments, paths, or personal data) to help prioritize development. The
 version update check is separate and always runs (it carries no data).
@@ -734,17 +734,17 @@ _No flags beyond -h and -v._
 
 ```bash
 # Show whether analytics is on, and why (default with no subcommand)
-vibecarbon telemetry
+carbon8 telemetry
 
 # Opt out
-vibecarbon telemetry off
+carbon8 telemetry off
 
 # Opt back in
-vibecarbon telemetry on
+carbon8 telemetry on
 ```
 
 Analytics is also disabled automatically when `DO_NOT_TRACK` or `CI` is set
-in the environment, or when `VIBECARBON_TELEMETRY_DISABLED=1` is set.
+in the environment, or when `CARBON8_TELEMETRY_DISABLED=1` is set.
 
 ---
 
@@ -754,30 +754,30 @@ Cloud infrastructure primitives.
 
 ## deploy
 
-Deploy a Vibecarbon environment to the cloud.
+Deploy a Carbon8 environment to the cloud.
 
 ```bash
 # Interactive: prompts for env (defaults to prod) and mode
-vibecarbon deploy
+carbon8 deploy
 
 # Env seeded; prompts for the rest
-vibecarbon deploy prod
+carbon8 deploy prod
 
 # Scripted HA k8s deploy to Helsinki
-vibecarbon deploy prod -mode k8s-ha -region hel1 -y
+carbon8 deploy prod -mode k8s-ha -region hel1 -y
 
 # Scripted single-server deploy to a new DigitalOcean environment
-vibecarbon deploy prod -provider digitalocean -region nyc3 -mode compose -y
+carbon8 deploy prod -provider digitalocean -region nyc3 -mode compose -y
 
 # Scripted compose deploy at an explicit placement (no region default)
-vibecarbon deploy prod -region fsn1 -server-type cpx22 -y
+carbon8 deploy prod -region fsn1 -server-type cpx22 -y
 
 # Redo a previously-failed deploy from scratch
-vibecarbon deploy prod -full
+carbon8 deploy prod -full
 ```
 
 Most settings (server type, S3, DNS, backup schedule, worker bounds) come from
-the interactive prompt or the environment's entry in `.vibecarbon/state.json`.
+the interactive prompt or the environment's entry in `.carbon8/state.json`.
 Power users who want one-shot scripted deploys set that entry once and re-run
 with `-y` to skip confirmations. The file is git-ignored, so an entry you set
 by hand stays on this machine.
@@ -798,7 +798,7 @@ pair, unless `-mode` names another, which the deploy says in one line.
 | `-region <id>` | Primary region (provider-specific, e.g. hel1 on Hetzner, nyc3 on DigitalOcean) |
 | `-standby-region <id>` | HA standby/failover region (defaults to a same-continent partner of -region) |
 | `-mode <mode>` | Deploy mode for a new environment, or one you destroyed: compose, k8s, or k8s-ha. A running environment keeps the mode it runs |
-| `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .vibecarbon/state.json sets them per role. Without it a scripted deploy takes the region default. A running HA pair keeps its types, so it never has both sides down at once: scale changes them. |
+| `-server-type <id>` | Server type (provider-specific, e.g. cpx22). Compose: the whole box; k8s: blanket for master/database/worker unless .carbon8/state.json sets them per role. Without it a scripted deploy takes the region default. A running HA pair keeps its types, so it never has both sides down at once: scale changes them. |
 | `-full` | Clear resume state and redo every step from scratch |
 | `-restore <latest\|base\|timestamp>` | Disaster recovery: seed a new database from your wal-g backups in S3. Pass latest for the newest backup and all WAL, a base backup name (e.g. base_000000010000000000000004) for that backup and all WAL, or an ISO-8601 timestamp for point-in-time recovery. The restored database keeps its migration history, so the app applies only newer migrations. k8s and k8s-ha only, onto a fresh or destroyed environment. |
 | `-lineage <system-identifier>` | With -restore: the database lineage to restore from. Each database archives in its own folder, so a destroyed and redeployed environment leaves its old backups beside the new database's. Needed only when more than one lineage holds backups; the refusal and restore -l name them. |
@@ -812,12 +812,12 @@ the API token each provider reads.
 Deploy refuses one case before it changes anything, so a compose server is
 never swapped onto a stack that cannot run its data: the server's database
 has tables but no migration ledger, so the app cannot adopt it. The stack
-on the server keeps running. Take a copy with `vibecarbon backup`, dump the
-rows you want to keep, then `vibecarbon destroy` and `vibecarbon deploy` for
+on the server keeps running. Take a copy with `carbon8 backup`, dump the
+rows you want to keep, then `carbon8 destroy` and `carbon8 deploy` for
 a fresh database and load the rows by hand.
 
 > Server types, worker bounds, domain, DNS provider, S3 credentials, and backup
-> schedules are configured interactively or via `.vibecarbon/state.json`, and they don't
+> schedules are configured interactively or via `.carbon8/state.json`, and they don't
 > have CLI flags. The "does this deserve a flag?" question is the forcing
 > function for elegance: anything you'd set once and forget belongs in the
 > config file.
@@ -830,29 +830,29 @@ Tear down a cloud environment. **This is irreversible.**
 
 ```bash
 # Interactive: prompts for env
-vibecarbon destroy
+carbon8 destroy
 
 # Env seeded; still prompts for confirmation
-vibecarbon destroy prod
+carbon8 destroy prod
 
 # Skip confirmation (dangerous!)
-vibecarbon destroy prod -y
+carbon8 destroy prod -y
 
 # Also delete its backups and uploads
-vibecarbon destroy prod -y -purge
+carbon8 destroy prod -y -purge
 
 # Scripted production destroy (the typed confirmation as a flag)
-vibecarbon destroy prod -y -confirm myapp-prod
+carbon8 destroy prod -y -confirm myapp-prod
 ```
 
 The following are deleted from the environment's cloud provider: servers and
 all data on them, volumes (orphaned PVCs), firewalls, and SSH keys (deployment
 keys only), plus DNS records and health checks at whichever DNS provider the
 environment uses. GitHub is left alone: destroy changes nothing there. A k8s environment that ran
-`configure cicd` leaves each cluster's `vibecarbon flux <cluster>` deploy key on
-your repo, and the write side too: the `vibecarbon deploy branch` key, the
-`vibecarbon-deploy` environment and its secret, the ruleset on
-`vibecarbon/deploy` and the `VIBECARBON_GITOPS` variable. A left Flux key
+`configure cicd` leaves each cluster's `carbon8 flux <cluster>` deploy key on
+your repo, and the write side too: the `carbon8 deploy branch` key, the
+`carbon8-deploy` environment and its secret, the ruleset on
+`carbon8/deploy` and the `CARBON8_GITOPS` variable. A left Flux key
 opens nothing, since its private half was only in the destroyed cluster, and a later `configure cicd` for a cluster of the same name
 (the same environment, in the same mode) removes it. To delete one now, find its id with
 `gh repo deploy-key list`, then run:
@@ -897,16 +897,16 @@ fresh base backup, `list` shows the restore points.
 
 ```bash
 # Interactive: prompts for env and action
-vibecarbon backup
+carbon8 backup
 
 # Env seeded; prompts for action
-vibecarbon backup prod
+carbon8 backup prod
 
 # List backups for prod
-vibecarbon backup prod -l
+carbon8 backup prod -l
 
 # Scripted base backup
-vibecarbon backup prod -action create -y
+carbon8 backup prod -action create -y
 ```
 
 {/* BEGIN GENERATED: flags backup */}
@@ -929,25 +929,25 @@ is no "restore this file": backups are not files.
 
 ```bash
 # Interactive: prompts for env and restore point
-vibecarbon restore
+carbon8 restore
 
 # List restore points for prod
-vibecarbon restore prod -l
+carbon8 restore prod -l
 
 # Latest base backup + all WAL, non-interactively
-vibecarbon restore prod -y -source latest
+carbon8 restore prod -y -source latest
 
 # Point-in-time recovery
-vibecarbon restore prod -source 2026-06-22T14:30:00Z
+carbon8 restore prod -source 2026-06-22T14:30:00Z
 
 # Scripted production restore (the typed confirmation as a flag)
-vibecarbon restore prod -y -source latest -confirm prod
+carbon8 restore prod -y -source latest -confirm prod
 
 # One base backup by name (that base + all WAL), as backup -l lists it
-vibecarbon restore prod -source base_000000010000000000000004
+carbon8 restore prod -source base_000000010000000000000004
 
 # A lineage other than the current database (after a destroy and redeploy)
-vibecarbon restore prod -source latest -lineage 7699032860122738725
+carbon8 restore prod -source latest -lineage 7699032860122738725
 ```
 
 Restore reads the backup bucket from your machine, so the bucket's
@@ -980,13 +980,13 @@ Promote the standby region of an HA deployment to primary.
 
 ```bash
 # Interactive: prompts for env
-vibecarbon failover
+carbon8 failover
 
 # Preview the failover plan
-vibecarbon failover prod -dry
+carbon8 failover prod -dry
 
 # Execute without confirmation
-vibecarbon failover prod -y
+carbon8 failover prod -y
 ```
 
 Behavior depends on deployment topology:
@@ -1004,7 +1004,7 @@ workers on another type than the failover's are replaced, except on a resumed
 failover, which keeps them since the promoted app may run on them. If the
 promoted side runs smaller servers than the old primary did, or a resumed
 failover kept workers off the `-server-type` you gave, failover ends with the
-`vibecarbon scale` line that sizes them. Run it once `vibecarbon deploy` has
+`carbon8 scale` line that sizes them. Run it once `carbon8 deploy` has
 rebuilt the old primary as the standby.
 
 {/* BEGIN GENERATED: flags failover */}
@@ -1029,13 +1029,13 @@ Adjust instance types post-deploy without re-running the full deploy flow.
 
 ```bash
 # Interactive: prompts for env and changes
-vibecarbon scale
+carbon8 scale
 
 # Env seeded; prompts for changes
-vibecarbon scale prod
+carbon8 scale prod
 
 # Scripted: resize all roles (cx33 is a Hetzner server type)
-vibecarbon scale -env prod -type cx33 -y
+carbon8 scale -env prod -type cx33 -y
 ```
 
 | Topology | What you can change |
@@ -1064,7 +1064,7 @@ the new server, or rolls back to the old one if DNS never moved. Deploy,
 destroy and the next backup refuse until it has:
 
 ```bash
-vibecarbon scale prod
+carbon8 scale prod
 ```
 
 {/* BEGIN GENERATED: flags scale */}
@@ -1084,17 +1084,17 @@ Install the system updates waiting on an environment's servers, and restart the 
 
 ```bash
 # Show the plan, then ask
-vibecarbon update prod
+carbon8 update prod
 
 # Apply the plan without asking
-vibecarbon update prod -y
+carbon8 update prod -y
 ```
 
 It installs the Ubuntu security updates on every server of the environment, and Docker updates on compose servers. Servers already install security updates every day on their own, but some updates only take effect after a restart, and nothing restarts on its own. This is the command that restarts them, when you choose.
 
 Before it changes anything it prints the plan: what each server installs, which ones restart and why, and what your users notice. It then asks you to confirm. It installs the updates on every server at the same time, which is what the daily job does anyway and takes nothing offline. Then it goes through the servers one at a time, a standby side first, for the parts that do: a Docker update on compose, and the restart. If an install fails, nothing restarts. If a later step fails, the run stops at that server, so a problem never spreads to the next one.
 
-The plan also lists a server that doesn't have the restart reporter yet, the small service that tells `vibecarbon status` and the app when a restart is due, and installs it with no downtime. A Ready Kubernetes node that an interrupted update left cordoned is listed too, and uncordoned once you confirm. If someone has uncordoned it since, only the update's leftover mark on it is removed.
+The plan also lists a server that doesn't have the restart reporter yet, the small service that tells `carbon8 status` and the app when a restart is due, and installs it with no downtime. A Ready Kubernetes node that an interrupted update left cordoned is listed too, and uncordoned once you confirm. If someone has uncordoned it since, only the update's leftover mark on it is removed.
 
 Until you confirm, the run changes only what it needs to make the plan. As `deploy` and `backup` do, it adds this machine's IP to the environment's firewall when it is not there yet, so it can reach the servers. Each server refreshes its package lists to see which updates are waiting.
 
@@ -1110,19 +1110,19 @@ What your users notice depends on the server:
 | A Kubernetes worker | Nothing, the node is drained first and the app keeps running elsewhere |
 | A standby side | Nothing, it takes no traffic |
 
-With `-y` it skips the confirmation. A restart that becomes due during a `-y` run waits for the next run: the command tells you which server and why, and `vibecarbon update <env>` again restarts it. Without `-y` it asks about that restart as it comes up.
+With `-y` it skips the confirmation. A restart that becomes due during a `-y` run waits for the next run: the command tells you which server and why, and `carbon8 update <env>` again restarts it. Without `-y` it asks about that restart as it comes up.
 
-If a server doesn't come back, the command stops and says what it was waiting for. Check the server in your provider console, then run `vibecarbon status <env>`, and run `vibecarbon update <env>` again once it is reachable. A Kubernetes node it had cordoned is listed in that next run's plan and released once you confirm.
+If a server doesn't come back, the command stops and says what it was waiting for. Check the server in your provider console, then run `carbon8 status <env>`, and run `carbon8 update <env>` again once it is reachable. A Kubernetes node it had cordoned is listed in that next run's plan and released once you confirm.
 
 On Kubernetes, the command finds each node's address in the cluster, and a node writes its own address there. So it updates a node only when the server at that address answers with the node's name. A node whose address leads to another server, two nodes that report one address, and a node that reports the master's address without being the master are skipped, so a compromised node can never send the update's commands to another server.
 
 If a server can't be reached when the plan is made, the plan lists it as skipped with the command to try next, and the others are still updated. After the update it checks each server again for a restart that is still due, and names any server that still needs one, for example when the daily security updates installed a new kernel during the run. If it can't read a server again it says so and exits 1, since it can't tell whether that server still needs a restart.
 
-The command exits 0 only when the environment is known to be current. It exits 1 when a server was skipped, a restart is still due at the end, a server could not be checked again, a node could not be uncordoned, or the restart reporter it planned to install could not be installed, so a script never reads an unfinished run as done. It never prints the all-clear in those cases. A failed reporter install doesn't stop the run, so the other servers are still updated. When the environment has no servers on record, it says so and exits 1: run `vibecarbon deploy <env>` first.
+The command exits 0 only when the environment is known to be current. It exits 1 when a server was skipped, a restart is still due at the end, a server could not be checked again, a node could not be uncordoned, or the restart reporter it planned to install could not be installed, so a script never reads an unfinished run as done. It never prints the all-clear in those cases. A failed reporter install doesn't stop the run, so the other servers are still updated. When the environment has no servers on record, it says so and exits 1: run `carbon8 deploy <env>` first.
 
 `-json` prints the plan and the result as JSON, for scripts, including `stillDue`, the servers that still need a restart at the end, `recheckSkipped`, the servers it couldn't check again after the update, and `reporterFailed`, the servers where the planned reporter install failed. Without `-y` it prints the plan and stops there.
 
-This is not `vibecarbon upgrade`. That one updates your project's infrastructure files from the template. `update` installs system updates and restarts servers.
+This is not `carbon8 upgrade`. That one updates your project's infrastructure files from the template. `update` installs system updates and restarts servers.
 
 {/* BEGIN GENERATED: flags update */}
 | Flag | Description |
@@ -1148,10 +1148,10 @@ _No flags beyond -h and -v._
 
 ```bash
 # Default to prod
-vibecarbon shell
+carbon8 shell
 
 # Specific environment
-vibecarbon shell staging
+carbon8 shell staging
 ```
 
 Exports `KUBECONFIG`, `VC_SSH_KEY`, `VC_KNOWN_HOSTS`, `VC_ENV`, and the
@@ -1174,21 +1174,21 @@ _No flags beyond -h and -v._
 
 ```bash
 # Full dump (excludes the heavy egress probe)
-vibecarbon diagnose prod
+carbon8 diagnose prod
 
 # Just one section
-vibecarbon diagnose prod network
-vibecarbon diagnose prod flux
+carbon8 diagnose prod network
+carbon8 diagnose prod flux
 
 # Why a certificate is pending (cert-manager objects + controller log)
-vibecarbon diagnose prod tls
+carbon8 diagnose prod tls
 
 # Heavy egress probe (netshoot DNS + MTU + route battery)
-vibecarbon diagnose prod egress
+carbon8 diagnose prod egress
 ```
 
 Streams sections to stdout AND writes the full report to
-`~/.vibecarbon/diag-<env>-<timestamp>.txt`.
+`~/.carbon8/diag-<env>-<timestamp>.txt`.
 
 **Sections:** `nodes`, `pods`, `tls`, `network`, `flux`, `hcloud`, `egress`, `all`
 (default, excludes `egress`). `tls` lists every Certificate, CertificateRequest,
@@ -1211,16 +1211,16 @@ _No flags beyond -h and -v._
 
 ```bash
 # Print the console link for the master node
-vibecarbon console master
+carbon8 console master
 
 # Specific server by full name
-vibecarbon console myproject-prod-db
+carbon8 console myproject-prod-db
 ```
 
 The `<node>` argument is a substring matched against server names. It prints
 the server's Hetzner Cloud Console link, where the console opens behind your
 own Hetzner login. For a raw noVNC session it names the
-`hcloud server request-console <id>` command to run yourself: vibecarbon never
+`hcloud server request-console <id>` command to run yourself: carbon8 never
 fetches the console password, so it stays out of its output and your logs. It
 does not open a browser.
 
@@ -1240,23 +1240,23 @@ _No flags beyond -h and -v._
 
 ```bash
 # List current CIDRs (default)
-vibecarbon access
+carbon8 access
 
 # Add a CIDR + push to all firewalls
-vibecarbon access add 5.6.7.8/32
+carbon8 access add 5.6.7.8/32
 
 # Remove a CIDR + push to all firewalls
-vibecarbon access remove 5.6.7.8/32
+carbon8 access remove 5.6.7.8/32
 
 # Drop entries with lastUsedAt > 90 days, push
-vibecarbon access prune
+carbon8 access prune
 ```
 
 Every command that needs SSH or k8s-API access (`deploy`, `shell`, `diagnose`,
 `scale`, `failover`, `backup`, `restore`, `destroy`, `update`,
 `configure cicd <env>`) auto-detects the
 operator's public IP and persists it under `operatorCidrs` in
-`.vibecarbon/state.json`. When the environment's firewall was last pushed a list
+`.carbon8/state.json`. When the environment's firewall was last pushed a list
 without it (its `operatorCidrsPushed` record), the command pushes the saved list
 through the environment's provider API. Once the record holds your address,
 later commands from it push nothing, and refresh its `lastUsedAt` at most once
@@ -1270,11 +1270,11 @@ with no terminal on stdin. Outside CI such a run still detects, and `shell` and
 `diagnose` always do when they have the environment's provider token (without
 one they skip the check). In CI, set
 `ALLOWED_SSH_IPS="1.2.3.4/32,5.6.7.8/32"`: a fresh checkout has no
-`.vibecarbon/state.json`, so it has no saved list.
+`.carbon8/state.json`, so it has no saved list.
 
 If you somehow lock yourself out (no API token for the environment's provider,
 or its API unreachable), edit the firewall in your provider's web console. On
-Hetzner, [`vibecarbon console <node>`](#console) opens its web VNC, which
+Hetzner, [`carbon8 console <node>`](#console) opens its web VNC, which
 bypasses the firewall entirely.
 
 ---
@@ -1286,4 +1286,4 @@ bypasses the firewall entirely.
 | `HETZNER_API_TOKEN`, `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_TOKEN`, `SCALEWAY_SECRET_KEY` | Your environment provider's API token. Enables live server status checks and deployment. You only need the one for the provider that environment uses. |
 | `CLOUDFLARE_API_TOKEN` | Required for Cloudflare DNS operations |
 | `ALLOWED_SSH_IPS` | Bootstrap CIDRs for non-interactive deploys (CI) |
-| `DEV_PORT_OFFSET` | Port offset for local development (set by `vibecarbon up`) |
+| `DEV_PORT_OFFSET` | Port offset for local development (set by `carbon8 up`) |

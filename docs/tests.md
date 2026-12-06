@@ -1,6 +1,6 @@
 # Test Suite Documentation
 
-Vibecarbon's test suite is organized into 4 tiers. Each tier has a one-sentence definition with no overlap.
+Carbon8's test suite is organized into 4 tiers. Each tier has a one-sentence definition with no overlap.
 
 ## Tiers
 
@@ -13,7 +13,7 @@ Vibecarbon's test suite is organized into 4 tiers. Each tier has a one-sentence 
 
 `unit` + `integration` run on every push. `loadtest` is on-demand against a running target. `e2e` requires `REAL_INFRA=true` and credentials in `tests/.env.e2e` (gitignored; copy `tests/.env.e2e.example` and fill in the values you need; real shell/CI env vars still win over the file).
 
-**What gates a release:** the `Test Suite` workflow (unit + integration + lint + the template job, which runs the template's tests in a project `vibecarbon create` made from the commit); semantic-release fires on its success. **e2e is NOT a release gate**; it runs manually via `workflow_dispatch` (see below), so "e2e green on real infra" is a point-in-time result, not a property of every published version. Restore any "all green" claim only after a fresh full-matrix record run on the shipping commit.
+**What gates a release:** the `Test Suite` workflow (unit + integration + lint + the template job, which runs the template's tests in a project `carbon8 create` made from the commit); semantic-release fires on its success. **e2e is NOT a release gate**; it runs manually via `workflow_dispatch` (see below), so "e2e green on real infra" is a point-in-time result, not a property of every published version. Restore any "all green" claim only after a fresh full-matrix record run on the shipping commit.
 
 ## Integration sub-trees
 
@@ -49,7 +49,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon add observability', () => {
+describe('carbon8 add observability', () => {
   let project: string;
   beforeEach(() => { project = realProject(); });
   afterEach(() => { destroyRealProject(project); });
@@ -74,9 +74,9 @@ describe('vibecarbon add observability', () => {
 
 ### Harness primitives
 
-- **`realProject({ deployMode, git, envs, withDeployedState })`**: runs the real `vibecarbon create` once per test file, then hands each call a fresh copy in a temp dir. Options remove `.git` (`git: false`) or write `.vibecarbon/<env>.json` for each name in `envs` as if a deploy already succeeded (`withDeployedState`, for post-deploy commands). It records no environment: a test that needs one writes `environments` itself, through `updateProjectConfig` when a command has already saved state. Pass the path to **`destroyRealProject(path)`** in `afterEach`.
+- **`realProject({ deployMode, git, envs, withDeployedState })`**: runs the real `carbon8 create` once per test file, then hands each call a fresh copy in a temp dir. Options remove `.git` (`git: false`) or write `.carbon8/<env>.json` for each name in `envs` as if a deploy already succeeded (`withDeployedState`, for post-deploy commands). It records no environment: a test that needs one writes `environments` itself, through `updateProjectConfig` when a command has already saved state. Pass the path to **`destroyRealProject(path)`** in `afterEach`.
 - **`installExecStubs([{ command, matches, respond, recordEnv }])`**: writes a fake executable per command (`ssh`, `docker`, `kubectl`, ...) into a temp `bin` directory and records every call. The first spec whose `matches` regex fits the joined argv answers with `respond` (`stdout`, `stderr`, `exitCode`). Pass the result as `runCli`'s `execStubs` option to put it first on `PATH`, read the calls with `calls()` or `callsTo(command)`, and call `teardown()` when done.
-- **`runCli(verb, flags, opts)`**: spawns `node src/cli.js <verb> <flags...>` via `spawnSync`. ANSI is stripped from stdout/stderr. Sets `HOME` to a per-process tmp and points `VIBECARBON_API_BASE` at a closed port by default, so a test never makes a silent production request. Returns `{ exitCode, stdout, stderr }`. **`runCliAsync`** is the same without blocking the event loop: use it whenever the test passes its own `apiBase`, because a server in the test process cannot answer while `spawnSync` runs.
+- **`runCli(verb, flags, opts)`**: spawns `node src/cli.js <verb> <flags...>` via `spawnSync`. ANSI is stripped from stdout/stderr. Sets `HOME` to a per-process tmp and points `CARBON8_API_BASE` at a closed port by default, so a test never makes a silent production request. Returns `{ exitCode, stdout, stderr }`. **`runCliAsync`** is the same without blocking the event loop: use it whenever the test passes its own `apiBase`, because a server in the test process cannot answer while `spawnSync` runs.
 - **`assertSuccess` / `assertExitWith` / `assertFileWritten` / `assertFileUnchanged` / `assertFileMissing`**: throw plain `Error` with the relevant slice of `RunResult` so failures are legible without digging through raw stdio.
 
 ## Cross-tier shared helpers
@@ -97,7 +97,7 @@ Five unit files once sent real requests to provider endpoints with fake credenti
 
 **Scenario identity is `provider/mode`.** Selection is the grammar in `tests/e2e/selection.ts`: `--provider <name|all>` picks whole providers, `--scenario <provider>/<mode>` picks individual scenarios (optionally refined by DNS provider, e.g. `hetzner/k8s-ha-cloudflare`), and `--except` takes the same tokens. A bare mode is not a token. It throws a `SelectionError` naming the valid forms. Env prefixes (`e1` to `e4`, `d1` to `d4`, `l1` to `l4`, `v1` to `v4`, `s1` to `s2`) are internal namespacing for resource names and DNS subdomains, never selection vocabulary.
 
-**The e2e harness has its own CLI home.** Every e2e run uses `~/.vibecarbon-e2e` as the CLI's per-user state directory, never the developer's `~/.vibecarbon`, so test projects stay out of the real project registry and test deploy logs out of the real log folder. Deploy logs and failure diagnostics land in `~/.vibecarbon-e2e/logs`. It is one fixed directory for all runs, not one per run: parallel runs share the uplink lock in it, and a kept rig (`--keep`, then `scripts/iter-step.js`) finds the same state on its next invocation. `tests/e2e/utils/e2e-home.js` sets `VIBECARBON_HOME` when it is imported, and the runner, `scripts/iter-step.js` and `scripts/sweep-hetzner.js` import it before anything else, because a few `src` modules build their path when they load. A `VIBECARBON_HOME` already in the environment wins. To run `vibecarbon` by hand against a kept rig, set `VIBECARBON_HOME=~/.vibecarbon-e2e` yourself.
+**The e2e harness has its own CLI home.** Every e2e run uses `~/.carbon8-e2e` as the CLI's per-user state directory, never the developer's `~/.carbon8`, so test projects stay out of the real project registry and test deploy logs out of the real log folder. Deploy logs and failure diagnostics land in `~/.carbon8-e2e/logs`. It is one fixed directory for all runs, not one per run: parallel runs share the uplink lock in it, and a kept rig (`--keep`, then `scripts/iter-step.js`) finds the same state on its next invocation. `tests/e2e/utils/e2e-home.js` sets `CARBON8_HOME` when it is imported, and the runner, `scripts/iter-step.js` and `scripts/sweep-hetzner.js` import it before anything else, because a few `src` modules build their path when they load. A `CARBON8_HOME` already in the environment wins. To run `carbon8` by hand against a kept rig, set `CARBON8_HOME=~/.carbon8-e2e` yourself.
 
 **Every provider is opt-in, equally.** There is no default provider: `pnpm test:e2e:batch` with no `--provider` throws, naming the known providers. Reach any of them with `--provider <id>` (its whole default selection), `--provider all`, or `--scenario <provider>/<mode>`.
 
@@ -107,7 +107,7 @@ Every provider declares all four modes. The default selection runs compose, k8s 
 
 **Every run is a stock deploy.** The baseline feature set (`testConfig.e2e.features` in `tests/config.ts`) is empty: every scenario, HA included, deploys the app and its database with no add-ons, not even observability, locally and on GitHub. `--features=observability,redis` deploys add-ons on top for a deliberate run. The add-on checks (Grafana and Prometheus, Redis, `addons_ready`, the HA standby add-on checks) run only there; on a stock run they are off or report `skip`, never `fail`. Nothing a run with add-ons measures is published or calibrated (next section). `tests/e2e/utils/feature-set.js` holds the rule.
 
-**Every verify step checks the state copy.** `checkStateCopy` (`tests/e2e/checks/state-copy.ts`, check name `state_copy_in_bucket`) reads `vibecarbon/<project>/state.json` from the bucket the scratch project's `stateStore` names and compares it byte for byte with the project's state file. It runs in the shared verification of verify-deploy, verify-restore, verify-failover and verify-failback, after the command the step verifies has ended and sent its changes. It never skips: no `stateStore`, no storage keys, no object and an unread object all fail, and a copy that differs fails with both revisions (`tests/unit/e2e/state-copy-check.test.ts`, and the hollow-pass census). The stale stack sweep (`tests/e2e/utils/sweep-run-stacks.ts`) removes the copy of a dead run's project once none of its stacks is kept; a clean final `destroy -purge` deletes it itself.
+**Every verify step checks the state copy.** `checkStateCopy` (`tests/e2e/checks/state-copy.ts`, check name `state_copy_in_bucket`) reads `carbon8/<project>/state.json` from the bucket the scratch project's `stateStore` names and compares it byte for byte with the project's state file. It runs in the shared verification of verify-deploy, verify-restore, verify-failover and verify-failback, after the command the step verifies has ended and sent its changes. It never skips: no `stateStore`, no storage keys, no object and an unread object all fail, and a copy that differs fails with both revisions (`tests/unit/e2e/state-copy-check.test.ts`, and the hollow-pass census). The stale stack sweep (`tests/e2e/utils/sweep-run-stacks.ts`) removes the copy of a dead run's project once none of its stacks is kept; a clean final `destroy -purge` deletes it itself.
 
 ### README performance table
 
@@ -209,7 +209,7 @@ secrets always; another provider's API + object-storage secrets only for a
 dispatch that selects that provider (or `provider: all`): its leg
 hard-aborts with a clear message if they're absent; Cloudflare only for
 cloudflare-DNS dispatches). Hetzner runs target the dedicated
-`vibecarbon-e2e` Hetzner project, which owns the `carbonstack.dev` zone.
+`carbon8-e2e` Hetzner project, which owns the `carbonstack.dev` zone.
 Cost per full Hetzner leg: ~3h runner time + ~$1–2 Hetzner spend.
 
 No scenario deploys in push mode (the image built by GitHub Actions), so the
@@ -368,7 +368,7 @@ Concretely, before the fix merges:
 | Declaring support (engine, platform, tier, region) | Name the CI leg / e2e scenario that executes the claim, or don't declare it |
 | Adding a fallback / degraded path | Summary marks the run degraded + unit test asserts the loud path |
 | Writing a new file into a user project | Pattern in `carbon/_gitignore` (shipped as `.gitignore`) + `REQUIRED_IGNORES` (gitignore-invariants), or intended-tracked; the upgrade "stays clean" test enforces behaviorally |
-| Adding a test under `carbon/tests/` | It reads only inside its project root, as a generated project has nothing above it: never this repo, `git`, or a path through `carbon/`. A check over the CLI's own source belongs in `tests/unit/`. `template-tests-in-project-census.test.ts` enforces from the source; the Template Tests job runs every tier in a project `vibecarbon create` made, outside the checkout |
+| Adding a test under `carbon/tests/` | It reads only inside its project root, as a generated project has nothing above it: never this repo, `git`, or a path through `carbon/`. A check over the CLI's own source belongs in `tests/unit/`. `template-tests-in-project-census.test.ts` enforces from the source; the Template Tests job runs every tier in a project `carbon8 create` made, outside the checkout |
 | Adding a prompt/picker | Options from an exported pure builder, unit-tested over the full catalog |
 | Adding a step gate / resumable state | Unit test pins that the gate digest covers every behavior-changing input |
 | Converging siblings on a shared helper | Add the registry row in `shared-helper-consumers.test.ts` |
@@ -392,7 +392,7 @@ vacuously is worse than none: it launders confidence.
   exact key under `backups/<project>/<env>/walg/wal_005/`. A second assertion pins that
   nothing lives under a role-namespaced prefix (`…/walg/primary|standby/`), the
   split that makes a promoted standby read an empty folder. Bucket/region/endpoint
-  come from the project's own `.vibecarbon/state.json` `backupS3` block and the client is
+  come from the project's own `.carbon8/state.json` `backupS3` block and the client is
   the product's `getObjectStorageProvider`, so Hetzner Object Storage and DO Spaces
   share one code path; credentials resolve through `Provider.OBJECT_STORAGE_ENV`.
   Missing credentials against an env that *records* a bucket are a **failure, not a
@@ -403,7 +403,7 @@ vacuously is worse than none: it launders confidence.
   Deliberately NOT folded into `warm-deploy`: that step is a curated perf-table
   column measuring the **no-op** convergence path, and making it mutating would
   silently redefine a published number and move the anomaly-guard baselines.
-  The step edits a bundled manifest (an additive key on the `vibecarbon-config`
+  The step edits a bundled manifest (an additive key on the `carbon8-config`
   ConfigMap) **and** an app source file (an additive Hono route on the health
   router), re-invokes `deploy` against the existing state, then asserts the
   manifest change via `kubectl … -o jsonpath` and the app change via one HTTPS GET

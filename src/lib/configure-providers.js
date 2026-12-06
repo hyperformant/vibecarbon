@@ -1,5 +1,5 @@
 /**
- * Providers section of `vibecarbon configure` (src/configure.js FEATURES[0]):
+ * Providers section of `carbon8 configure` (src/configure.js FEATURES[0]):
  * one grouped menu of every credential the CLI needs locally: Compute, then
  * DNS (Cloudflare), then a Docker Hub info row, grouped by `PROVIDER_MENU`
  * order and hint prefixes (clack has no grouped select). Compute entries come

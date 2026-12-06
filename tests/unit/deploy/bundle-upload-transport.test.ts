@@ -109,7 +109,7 @@ describe('setupServerFiles bundle-upload transport', () => {
   const run = () =>
     composePromise.then(({ setupServerFiles }) =>
       settled(
-        setupServerFiles('1.2.3.4', '/tmp/.vibecarbon/deploy_key_ci2', 'proj', {
+        setupServerFiles('1.2.3.4', '/tmp/.carbon8/deploy_key_ci2', 'proj', {
           bundlePath: bundleDir,
         }),
       ),

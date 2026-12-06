@@ -78,7 +78,7 @@ function basePullCause(err) {
   return (
     `${cause}. The node-runtime package must be public on GHCR, since servers ` +
     'pull it without credentials. For local work, build it on this machine by running ' +
-    'this in the vibecarbon repo:\n' +
+    'this in the carbon8 repo:\n' +
     '  pnpm node-runtime:build-local'
   );
 }
@@ -357,7 +357,7 @@ const myUid = () => (typeof process.getuid === 'function' ? process.getuid() : n
 
 /**
  * The private per-user directory every host-side delta work dir lives in:
- * `<base>/vibecarbon-<uid>` (base: the OS temp dir), created mode 0700. It is
+ * `<base>/carbon8-<uid>` (base: the OS temp dir), created mode 0700. It is
  * used only when lstat shows a real directory (not a symlink) owned by this
  * user with no group or other bits; anything else is refused, since another
  * local user could have planted it in a shared temp dir.
@@ -367,7 +367,7 @@ const myUid = () => (typeof process.getuid === 'function' ? process.getuid() : n
  */
 export function deltaWorkRoot({ base = tmpdir(), lstat = lstatSync } = {}) {
   const uid = myUid();
-  const root = join(base, `vibecarbon-${uid ?? 'user'}`);
+  const root = join(base, `carbon8-${uid ?? 'user'}`);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const st = lstat(root);
   // Never repaired in place: someone else may have made it. The operator

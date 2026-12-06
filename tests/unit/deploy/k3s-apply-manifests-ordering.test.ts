@@ -142,7 +142,7 @@ let certManagerWaitExit = 0;
 let registryAtBaseApply: string | null = null;
 // The rendered db/ (kustomization + any patch file) as `apply of base` saw it.
 let dbAtBaseApply: { kustomization: string; hostPortPatch: string | null } | null = null;
-// The rendered vibecarbon-tls Certificate as `kubectl kustomize <rendered
+// The rendered carbon8-tls Certificate as `kubectl kustomize <rendered
 // base>` saw it, parsed.
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
 let certificateAtBaseApply: any = null;
@@ -265,7 +265,7 @@ const DB_POD_WITH_ROLE_MOUNT = JSON.stringify({
     containers: [
       {
         name: 'db',
-        volumeMounts: [{ name: 'data', mountPath: '/var/lib/vibecarbon/role' }],
+        volumeMounts: [{ name: 'data', mountPath: '/var/lib/carbon8/role' }],
       },
     ],
   },
@@ -320,7 +320,7 @@ function installSpawnMock() {
           hostPortPatch: existsSync(patch) ? readFileSync(patch, 'utf-8') : null,
         };
       }
-      if (/vibecarbon-cert-manager-/.test(target)) {
+      if (/carbon8-cert-manager-/.test(target)) {
         certManagerKustomizationAtApply = readFileSync(join(target, 'kustomization.yaml'), 'utf-8');
       }
       const certificate = join(target, 'traefik', 'certificate.yaml');
@@ -359,9 +359,9 @@ function installSpawnMock() {
       cmd === 'kubectl' &&
       argv.includes('get') &&
       argv.includes('--ignore-not-found') &&
-      argv.includes('vibecarbon-observability')
+      argv.includes('carbon8-observability')
     ) {
-      const stdout = 'namespace/vibecarbon-observability\n';
+      const stdout = 'namespace/carbon8-observability\n';
       return fakeChild({ stdout, argv: full }) as unknown as ReturnType<typeof spawn>;
     }
     if (
@@ -528,13 +528,13 @@ function makeProjectDir({ withObservability = false, withRegistry = false } = {}
   if (withObservability) {
     // The isolated observability stack applies via `kubectl kustomize
     // k8s/base/observability` only when this dir exists (present after
-    // `vibecarbon add observability`). Creating it lets the standby test assert
+    // `carbon8 add observability`). Creating it lets the standby test assert
     // the apply is SKIPPED by the role gate (not merely absent for lack of a
     // dir), and the primary test assert it still runs.
     mkdirSync(join(dir, 'k8s', 'base', 'observability'), { recursive: true });
     writeFileSync(
       join(dir, 'k8s', 'base', 'observability', 'kustomization.yaml'),
-      'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nnamespace: vibecarbon-observability\n',
+      'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nnamespace: carbon8-observability\n',
     );
   }
   return dir;
@@ -824,7 +824,7 @@ describe('applyK3sManifests deploy-time optimizations', () => {
 
   const isRegistryPush = (a: string[]) => a[0] === 'registryPush';
   const isCertManagerInstall = (a: string[]) =>
-    a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /vibecarbon-cert-manager-/.test(x));
+    a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /carbon8-cert-manager-/.test(x));
 
   // The layer delta into the master's containerd needs only ssh and the base
   // pull, so it starts with the apply, before cert-manager; only its push
@@ -1030,7 +1030,7 @@ describe('applyK3sManifests deploy-time optimizations', () => {
     expect(waits[0]).toEqual([
       'kubectl',
       '-n',
-      'vibecarbon',
+      'carbon8',
       'rollout',
       'status',
       'deployment/local-registry',
@@ -1045,9 +1045,9 @@ describe('applyK3sManifests deploy-time optimizations', () => {
     const { applyK3sManifests } = await k3sPromise;
     registryRolloutExit = 1;
     eventsOut =
-      'vibecarbon   local-registry-7f9   FailedCreatePodSandBox   failed to get sandbox image ' +
-      '"vibecarbon-system.invalid/rancher/mirrored-pause:3.6": failed to pull image ' +
-      '"vibecarbon-system.invalid/rancher/mirrored-pause:3.6": 401 Unauthorized\n';
+      'carbon8   local-registry-7f9   FailedCreatePodSandBox   failed to get sandbox image ' +
+      '"carbon8-system.invalid/rancher/mirrored-pause:3.6": failed to pull image ' +
+      '"carbon8-system.invalid/rancher/mirrored-pause:3.6": 401 Unauthorized\n';
     const err = await applyK3sManifests(baseArgs(makeProjectDir())).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/local-registry rollout did not complete/);
@@ -1594,7 +1594,7 @@ describe('applyK3sManifests pilot-standby role', () => {
   // leaves alone); the autoscaler's, in kube-system and in no Flux tree, is a
   // plain patch.
   const zeroPatchArgv = (ns: string, name: string) =>
-    ns === 'vibecarbon'
+    ns === 'carbon8'
       ? ['kubectl', ...replicasPatchArgv({ namespace: ns, name, replicas: 0 })]
       : [
           'kubectl',
@@ -1615,7 +1615,7 @@ describe('applyK3sManifests pilot-standby role', () => {
     await applyK3sManifests({ ...baseArgs(projectDir), role: 'standby' });
 
     // App + CA Deployments patched to replicas:0 (declarative pilot-light zero).
-    expect(cmdCalls).toContainEqual(zeroPatchArgv('vibecarbon', 'app'));
+    expect(cmdCalls).toContainEqual(zeroPatchArgv('carbon8', 'app'));
     expect(cmdCalls).toContainEqual(zeroPatchArgv('kube-system', 'cluster-autoscaler'));
 
     // The CA zero-patch is still the LAST CA-related op: the
@@ -1678,7 +1678,7 @@ describe('applyK3sManifests pilot-standby role', () => {
         (a) =>
           a[0] === 'kubectl' &&
           a[1] === 'kustomize' &&
-          a.some((x) => /vibecarbon-cert-manager-/.test(String(x))),
+          a.some((x) => /carbon8-cert-manager-/.test(String(x))),
       ),
     ).toBe(true);
   });
@@ -1701,7 +1701,7 @@ describe('applyK3sManifests pilot-standby role', () => {
     for (const name of ['grafana', 'prometheus', 'loki']) {
       expect(cmdCalls).toContainEqual([
         'kubectl',
-        ...replicasPatchArgv({ namespace: 'vibecarbon-observability', name, replicas: 0 }),
+        ...replicasPatchArgv({ namespace: 'carbon8-observability', name, replicas: 0 }),
       ]);
     }
     expect(cmdCalls.some((a) => a.includes('scale') && a.includes('--all'))).toBe(false);
@@ -1719,7 +1719,7 @@ describe('applyK3sManifests pilot-standby role', () => {
     for (const name of ['grafana', 'prometheus', 'loki']) {
       expect(cmdCalls).toContainEqual([
         'kubectl',
-        ...replicasPatchArgv({ namespace: 'vibecarbon-observability', name, replicas: 0 }),
+        ...replicasPatchArgv({ namespace: 'carbon8-observability', name, replicas: 0 }),
       ]);
     }
   });
@@ -1730,8 +1730,7 @@ describe('applyK3sManifests pilot-standby role', () => {
     await applyK3sManifests({ ...baseArgs(projectDir), role: 'standby' });
     expect(
       cmdCalls.some(
-        (a) =>
-          a.includes('vibecarbon-observability') && (a.includes('scale') || a.includes('patch')),
+        (a) => a.includes('carbon8-observability') && (a.includes('scale') || a.includes('patch')),
       ),
     ).toBe(false);
   });
@@ -1742,7 +1741,7 @@ describe('applyK3sManifests pilot-standby role', () => {
 
     await applyK3sManifests({ ...baseArgs(projectDir), role: 'primary' });
 
-    expect(cmdCalls).not.toContainEqual(zeroPatchArgv('vibecarbon', 'app'));
+    expect(cmdCalls).not.toContainEqual(zeroPatchArgv('carbon8', 'app'));
     expect(cmdCalls).not.toContainEqual(zeroPatchArgv('kube-system', 'cluster-autoscaler'));
     // Same CA-rollout shape as the ordering test above: exactly one status wait.
     expect(caCalls((a) => a.includes('rollout') && a.includes('status')).length).toBe(1);
@@ -1770,7 +1769,7 @@ describe('applyK3sManifests pilot-standby role', () => {
     expect(cmdCalls.some(isObservabilityApply)).toBe(true);
   });
 
-  it('one certificate per name: a primary deploy with observability issues only vibecarbon-tls, and deletes nothing there', async () => {
+  it('one certificate per name: a primary deploy with observability issues only carbon8-tls, and deletes nothing there', async () => {
     // Traefik's store is global, so a second certificate for the app domain
     // would be served whenever Traefik picked it. The add-on issues none, and
     // the deploy patches and deletes no Certificate in its namespace.
@@ -1783,9 +1782,9 @@ describe('applyK3sManifests pilot-standby role', () => {
     });
 
     expect(cmdCalls.findIndex(isObservabilityApply)).toBeGreaterThan(-1);
-    expect(
-      cmdCalls.some((a) => a.includes('vibecarbon-observability') && a.includes('delete')),
-    ).toBe(false);
+    expect(cmdCalls.some((a) => a.includes('carbon8-observability') && a.includes('delete'))).toBe(
+      false,
+    );
     expect(cmdCalls.some((a) => a.includes('patch') && a.includes('certificate'))).toBe(false);
     expect(certificateAtBaseApply?.spec?.dnsNames).toEqual(['app.example.test']);
   });
@@ -1817,12 +1816,12 @@ describe('applyK3sManifests pilot-standby role', () => {
     });
 
     const body = certificateAtBaseApply;
-    if (!body) throw new Error('no rendered certificate/vibecarbon-tls at the base apply');
+    if (!body) throw new Error('no rendered certificate/carbon8-tls at the base apply');
     expect(body.spec.issuerRef).toEqual({
-      name: 'vibecarbon-standby-selfsigned',
+      name: 'carbon8-standby-selfsigned',
       kind: 'ClusterIssuer',
     });
-    expect(body.metadata.annotations['vibecarbon.dev/promote-issuer']).toBe('letsencrypt-prod');
+    expect(body.metadata.annotations['carbon8.dev/promote-issuer']).toBe('letsencrypt-prod');
   });
 
   it('single-ACME-issuer policy: a primary cert keeps the ACME issuerRef AND carries the annotation', async () => {
@@ -1835,12 +1834,12 @@ describe('applyK3sManifests pilot-standby role', () => {
     });
 
     const body = certificateAtBaseApply;
-    if (!body) throw new Error('no rendered certificate/vibecarbon-tls at the base apply');
+    if (!body) throw new Error('no rendered certificate/carbon8-tls at the base apply');
     expect(body.spec.issuerRef).toEqual({
       name: 'letsencrypt-prod',
       kind: 'ClusterIssuer',
     });
-    expect(body.metadata.annotations['vibecarbon.dev/promote-issuer']).toBe('letsencrypt-prod');
+    expect(body.metadata.annotations['carbon8.dev/promote-issuer']).toBe('letsencrypt-prod');
   });
 
   it('renders or patches exactly the Certificates the ACME watchdog is allowed to repair', async () => {
@@ -1869,7 +1868,7 @@ describe('applyK3sManifests pilot-standby role', () => {
 
     expect(new Set(deployKeys)).toEqual(new Set(DEPLOY_OWNED_CERTIFICATES));
     // No duplicates either — one render or patch per Certificate per deploy
-    // (the rendered vibecarbon-tls is no longer patched as well).
+    // (the rendered carbon8-tls is no longer patched as well).
     expect(deployKeys).toHaveLength(DEPLOY_OWNED_CERTIFICATES.length);
   });
 
@@ -1891,7 +1890,7 @@ describe('applyK3sManifests pilot-standby role', () => {
       (a) =>
         a[0] === 'kubectl' &&
         a[1] === 'kustomize' &&
-        a.some((s) => /vibecarbon-cert-manager-/.test(String(s))),
+        a.some((s) => /carbon8-cert-manager-/.test(String(s))),
     );
     const waitIdx = cmdCalls.findIndex(
       (a) => a.includes('wait') && a.includes('deploy/cert-manager-webhook'),
@@ -1936,7 +1935,7 @@ describe('applyK3sManifests restores the TLS Secret before applying the base', (
     operatorEnv: 'e2e',
   });
   const isLiveTlsRead = (a: string[]) =>
-    a[0] === 'kubectl' && a.includes('get') && a.includes('secret') && a.includes('vibecarbon-tls');
+    a[0] === 'kubectl' && a.includes('get') && a.includes('secret') && a.includes('carbon8-tls');
   const isBaseApply = (a: string[]) =>
     a[0] === 'kubectl' && a[1] === 'kustomize' && a.some((x) => /k8s-base/.test(String(x)));
 
@@ -1947,7 +1946,7 @@ describe('applyK3sManifests restores the TLS Secret before applying the base', (
       const read = cmdCalls.findIndex(isLiveTlsRead);
       const base = cmdCalls.findIndex(isBaseApply);
       const namespace = cmdCalls.findIndex(
-        (a) => a.includes('create') && a.includes('namespace') && a.includes('vibecarbon'),
+        (a) => a.includes('create') && a.includes('namespace') && a.includes('carbon8'),
       );
       expect(read).toBeGreaterThan(-1);
       expect(base).toBeGreaterThan(read);
@@ -1964,7 +1963,7 @@ describe('applyK3sManifests restores the TLS Secret before applying the base', (
         (a) => a[0] === 'kubectl' && a.includes('lease') && a.includes('cert-manager-controller'),
       );
       const install = cmdCalls.findIndex(
-        (a) => a[1] === 'kustomize' && a.some((s) => /vibecarbon-cert-manager-/.test(String(s))),
+        (a) => a[1] === 'kustomize' && a.some((s) => /carbon8-cert-manager-/.test(String(s))),
       );
       const read = cmdCalls.findIndex(isLiveTlsRead);
       const base = cmdCalls.findIndex(isBaseApply);
@@ -2082,14 +2081,14 @@ describe('readiness probes are wired in (mitigation-audit clusters 1+4 root fix)
     await applyK3sManifests(baseArgs(makeProjectDir()));
 
     expect(cmdCalls.some((a) => a[0] === 'kubectl' && a.includes('/readyz'))).toBe(false);
-    expect(stdinCalls.some((c) => c.data.includes('vibecarbon-readiness-probe'))).toBe(false);
+    expect(stdinCalls.some((c) => c.data.includes('carbon8-readiness-probe'))).toBe(false);
   });
 
   it('proves cert-manager admission round-trips AFTER the Available wait and BEFORE the issuers', async () => {
     const { applyK3sManifests } = await k3sPromise;
     await applyK3sManifests(baseArgs(makeProjectDir()));
 
-    const admissionProbe = stdinCalls.find((c) => c.data.includes('vibecarbon-admission-probe'));
+    const admissionProbe = stdinCalls.find((c) => c.data.includes('carbon8-admission-probe'));
     expect(admissionProbe, 'the cert-manager admission probe must run').toBeDefined();
     // The probe manifest traverses the real pipeline: a cert-manager.io
     // resource, applied server-side dry-run only.
@@ -2159,7 +2158,7 @@ describe('postgres accepting-gate precedes the first psql (cluster 5 root fix)',
 
 describe('applyK3sManifests — waits for the app to report its super admin', () => {
   // The app creates the super admin itself at startup from ADMIN_EMAIL /
-  // ADMIN_PASSWORD (delivered via vibecarbon-app-secrets). The deploy's job is
+  // ADMIN_PASSWORD (delivered via carbon8-app-secrets). The deploy's job is
   // to ship those keys and then not report success until the app says the
   // admin is ready, so the operator can always sign in to what was deployed.
   beforeEach(() => {
@@ -2205,7 +2204,7 @@ describe('applyK3sManifests — waits for the app to report its super admin', ()
       expect(err.message).toMatch(/database migration failed/);
       expect(err.message).toMatch(/app log tail/);
       // The rollout's own pod, not whichever pod deploy/app picks.
-      expect(err.message).toContain(`kubectl -n vibecarbon logs pod/${APP_POD} -c app`);
+      expect(err.message).toContain(`kubectl -n carbon8 logs pod/${APP_POD} -c app`);
     } finally {
       appProbeExit = 0;
       rolloutHangs = false;
@@ -2219,16 +2218,16 @@ describe('applyK3sManifests — waits for the app to report its super admin', ()
     expect(cmdCalls.some((a) => a.includes('-tAc'))).toBe(false);
   }, 15_000);
 
-  it('ships the session secret and the admin credentials in vibecarbon-app-secrets', async () => {
+  it('ships the session secret and the admin credentials in carbon8-app-secrets', async () => {
     const { applyK3sManifests } = await k3sPromise;
     await applyK3sManifests(baseArgs(makeProjectDir()));
 
     // Both go in one server-side apply: one document each.
     const docs = stdinCalls.flatMap((c) => c.data.split('\n---\n'));
-    const secret = docs.find((d) => d.includes('name: vibecarbon-app-secrets'));
-    expect(secret, 'vibecarbon-app-secrets apply missing').toBeDefined();
-    const infra = docs.find((d) => d.includes('name: vibecarbon-infra-secrets'));
-    expect(infra, 'vibecarbon-infra-secrets apply missing').toBeDefined();
+    const secret = docs.find((d) => d.includes('name: carbon8-app-secrets'));
+    expect(secret, 'carbon8-app-secrets apply missing').toBeDefined();
+    const infra = docs.find((d) => d.includes('name: carbon8-infra-secrets'));
+    expect(infra, 'carbon8-infra-secrets apply missing').toBeDefined();
     expect(infra).not.toMatch(/\bBETTER_AUTH_SECRET:/);
     for (const key of ['BETTER_AUTH_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']) {
       expect(secret, key).toMatch(new RegExp(`\\b${key}:`));
@@ -2359,8 +2358,8 @@ describe('a changed app Secret rolls deployment/app', () => {
     deliverGate = null;
     deliverError = null;
     secretVersionOut = {
-      'vibecarbon-app-secrets': '4101',
-      'vibecarbon-infra-secrets': '4102',
+      'carbon8-app-secrets': '4101',
+      'carbon8-infra-secrets': '4102',
     };
     installSpawnMock();
   });
@@ -2396,7 +2395,7 @@ describe('a changed app Secret rolls deployment/app', () => {
     const patches = appPatches();
     expect(patches).toHaveLength(1);
     const body = JSON.parse(String(patches[0][patches[0].indexOf('-p') + 1]));
-    expect(body.spec.template.metadata.annotations['vibecarbon.dev/app-secrets-sha']).toBe(
+    expect(body.spec.template.metadata.annotations['carbon8.dev/app-secrets-sha']).toBe(
       'app:4101,infra:4102',
     );
     expect(body.spec.template.spec.containers).toEqual([{ name: 'app', image: args.imageTag }]);
@@ -2416,8 +2415,8 @@ describe('a changed app Secret rolls deployment/app', () => {
     expect(secretApplySeqs.length).toBeGreaterThanOrEqual(2);
     const reads = rvReads();
     expect(reads.map((a) => a[a.indexOf('secret') + 1])).toEqual([
-      'vibecarbon-app-secrets',
-      'vibecarbon-infra-secrets',
+      'carbon8-app-secrets',
+      'carbon8-infra-secrets',
     ]);
     const firstRead = cmdCalls.indexOf(reads[0]);
     expect(firstRead).toBeGreaterThan(Math.max(...secretApplySeqs));
@@ -2426,20 +2425,20 @@ describe('a changed app Secret rolls deployment/app', () => {
 
   it('a bumped Secret version changes the annotation', async () => {
     const { applyK3sManifests } = await k3sPromise;
-    secretVersionOut['vibecarbon-infra-secrets'] = '9999';
+    secretVersionOut['carbon8-infra-secrets'] = '9999';
     await applyK3sManifests(baseArgs(makeProjectDir()));
     const p = appPatches()[0];
     const body = JSON.parse(String(p[p.indexOf('-p') + 1]));
-    expect(body.spec.template.metadata.annotations['vibecarbon.dev/app-secrets-sha']).toBe(
+    expect(body.spec.template.metadata.annotations['carbon8.dev/app-secrets-sha']).toBe(
       'app:4101,infra:9999',
     );
   });
 
   it('an unreadable resourceVersion fails the deploy and never patches', async () => {
     const { applyK3sManifests } = await k3sPromise;
-    secretVersionOut['vibecarbon-app-secrets'] = '';
+    secretVersionOut['carbon8-app-secrets'] = '';
     await expect(applyK3sManifests(baseArgs(makeProjectDir()))).rejects.toThrow(
-      /resourceVersion of Secret\/vibecarbon-app-secrets/,
+      /resourceVersion of Secret\/carbon8-app-secrets/,
     );
     expect(appPatches()).toHaveLength(0);
   });
@@ -2449,11 +2448,11 @@ describe('applyK3sManifests on a cluster Flux runs (gitops)', () => {
   // A rendered k8s/base as `kubectl kustomize` prints it: the app is Flux's,
   // the db, Traefik and the claims are the CLI's (the template's strips).
   const BUILD = [
-    'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: vibecarbon-config\n  namespace: vibecarbon\n',
-    'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n  namespace: vibecarbon\nspec:\n  template:\n    spec:\n      containers:\n        - name: app\n          image: ghcr.io/acme/proj:main\n',
-    'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\n  namespace: vibecarbon\n',
-    'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: traefik\n  namespace: vibecarbon\n',
-    'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: redis-data\n  namespace: vibecarbon\n',
+    'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: carbon8-config\n  namespace: carbon8\n',
+    'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n  namespace: carbon8\nspec:\n  template:\n    spec:\n      containers:\n        - name: app\n          image: ghcr.io/acme/proj:main\n',
+    'apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\n  namespace: carbon8\n',
+    'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: traefik\n  namespace: carbon8\n',
+    'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: redis-data\n  namespace: carbon8\n',
   ].join('---\n');
   const STRIPS = [
     { kind: 'StatefulSet', name: 'db' },
@@ -2508,7 +2507,7 @@ describe('applyK3sManifests on a cluster Flux runs (gitops)', () => {
     expect(input).toContain('kind: PersistentVolumeClaim');
     // Flux's objects, the app among them, are left to Flux.
     expect(input).not.toContain('name: app\n');
-    expect(input).not.toContain('vibecarbon-config');
+    expect(input).not.toContain('carbon8-config');
     expect(input).not.toContain('ghcr.io/acme/proj');
     expect(deliverImage).not.toHaveBeenCalled();
     // The app patch carries the Secret versions only, under the manager Flux
@@ -2603,7 +2602,7 @@ describe('applyK3sManifests records the wal-g role intent before the db exists',
 
   it('applies the db role ConfigMap, with the deploy role, BEFORE apply of base', async () => {
     const calls = await runApply({ role: 'standby' });
-    const cm = calls.findIndex((c) => c.input?.includes('name: vibecarbon-db-role'));
+    const cm = calls.findIndex((c) => c.input?.includes('name: carbon8-db-role'));
     const base = calls.findIndex(
       (c) => c.argv[1] === 'kustomize' && c.argv.some((a: string) => /k8s-base|\/base$/.test(a)),
     );
@@ -2615,7 +2614,7 @@ describe('applyK3sManifests records the wal-g role intent before the db exists',
   it('a single-cluster deploy (no role) records primary', async () => {
     const { applyK3sManifests } = await k3sPromise;
     await applyK3sManifests(baseArgs(makeProjectDir()));
-    const cm = stdinCalls.find((c) => c.data.includes('name: vibecarbon-db-role'));
+    const cm = stdinCalls.find((c) => c.data.includes('name: carbon8-db-role'));
     expect(cm?.data).toContain('VC_WALG_ROLE_INTENT: primary');
   });
 });
@@ -2692,15 +2691,15 @@ describe('applyK3sManifests never restarts Traefik under a live ACME challenge',
   const isChallengeRead = (a: string[]) =>
     a[0] === 'kubectl' && a.some((x) => x === 'challenges.acme.cert-manager.io');
   const isTraefikDelete = (a: string[]) =>
-    a[0] === 'kubectl' && a.includes('delete') && a.includes('app=vibecarbon-traefik');
+    a[0] === 'kubectl' && a.includes('delete') && a.includes('app=carbon8-traefik');
   const liveChallenge = JSON.stringify({
     items: [
       {
         kind: 'Challenge',
         metadata: {
-          name: 'vibecarbon-tls-1-1-2',
+          name: 'carbon8-tls-1-1-2',
           namespace: DEPLOY_OWNED_CERTIFICATES[0].split('/')[0],
-          ownerReferences: [{ kind: 'Order', name: 'vibecarbon-tls-1-1' }],
+          ownerReferences: [{ kind: 'Order', name: 'carbon8-tls-1-1' }],
         },
         spec: { dnsName: 'app.example.test', type: 'HTTP-01' },
         status: { state: 'pending', processing: true, presented: true },

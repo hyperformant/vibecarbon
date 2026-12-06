@@ -72,9 +72,6 @@ tests/results/.rig-*.json
 # Private keys (NEVER commit)
 *.key
 
-# Font cache for scripts/banner-generator.py — fetched on demand, never vendored
-.banner-fonts/
-
 # Knowledge graph written by the graphify skill (machine-local)
 graphify-out/
 

@@ -25,7 +25,7 @@ export const vultrPv = (name: string, handle: string, region = 'ewr') => ({
       },
     },
     persistentVolumeReclaimPolicy: 'Delete',
-    storageClassName: 'vultr-block-storage-vibecarbon',
+    storageClassName: 'vultr-block-storage-carbon8',
     volumeMode: 'Filesystem',
   },
   status: { phase: 'Bound' },

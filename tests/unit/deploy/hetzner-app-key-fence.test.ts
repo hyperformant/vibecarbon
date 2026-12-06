@@ -285,7 +285,7 @@ describe('applyHetznerFences', () => {
         targets: [{ bucket: 'proj-abc-state', deniedAccessKeyIds: ['AK_P'] }],
         ...fakeClock(),
       }),
-    ).rejects.toThrow(/proj-abc-state has a bucket policy vibecarbon did not write/);
+    ).rejects.toThrow(/proj-abc-state has a bucket policy carbon8 did not write/);
     expect(foreign.puts).toEqual([]);
   });
 
@@ -589,7 +589,7 @@ describe('each bucket is fenced in its own region (Task 5)', () => {
   }
 
   /**
-   * What `vibecarbon destroy <env>` leaves in the project file: the key
+   * What `carbon8 destroy <env>` leaves in the project file: the key
    * retired, and the environment's identity under destroyedEnvironments
    * (with `backupsPurged` and `appBucketPurged` after a -purge that removed
    * its backups and deleted its app bucket). `marked: false` is a -purge by
@@ -1586,7 +1586,7 @@ describe('configure storage -forget', () => {
     const dir = createTempDir('vc-forget-');
     const cwd = process.cwd();
     const cfg = { ...project(), retiredAppKeys: ['AK_OLD', 'AK_OTHER'] };
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(cfg));
+    writeFileSync(join(dir, '.carbon8.json'), JSON.stringify(cfg));
     writeFileSync(join(dir, 'docker-compose.yml'), 'services: {}\n');
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => {
       throw new Error('exit');

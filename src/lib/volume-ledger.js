@@ -1,5 +1,5 @@
 /**
- * LEAKED-VOLUME LEDGER — `~/.vibecarbon/leaked-volumes.json`
+ * LEAKED-VOLUME LEDGER: `~/.carbon8/leaked-volumes.json`
  *
  * The handoff between destroy (layer 1/2) and the standing sweep (layer 3).
  *
@@ -17,10 +17,10 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { vibecarbonHome } from './vibecarbon-home.js';
+import { carbon8Home } from './carbon8-home.js';
 
-/** Same `~/.vibecarbon` convention (and 0700 mode) as the project registry. */
-export function defaultLedgerPath(configDir = vibecarbonHome()) {
+/** Same `~/.carbon8` convention (and 0700 mode) as the project registry. */
+export function defaultLedgerPath(configDir = carbon8Home()) {
   return join(configDir, 'leaked-volumes.json');
 }
 

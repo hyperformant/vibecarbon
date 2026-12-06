@@ -16,7 +16,7 @@ import { writeVcCompose } from '../../_shared/vc-compose-stub.js';
 // container keeps its endpoint config pointing at the dead network ID and can
 // never start again: "Error response from daemon: network <id> not found".
 // A crashed deploy then leaves the whole stack down, and every retry hits the
-// same wall (vibecarbon-web prod outage, 2026-07-18).
+// same wall (carbon8-web prod outage, 2026-07-18).
 //
 // Fix: before `up`, reconcile.sh removes project containers that reference a
 // network ID that no longer exists. Such containers are unstartable by

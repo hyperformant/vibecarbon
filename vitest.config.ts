@@ -31,7 +31,7 @@ export default defineConfig({
     // Coverage configuration.
     // Informational only — coverage is a report, not a CI gate (there is no
     // --coverage in the release pipeline). `include` targets the real CLI
-    // source; the previous list named three files (create-vibecarbon.js,
+    // source; the previous list named three files (create-carbon8.js,
     // create-env.js, destroy-env.js) that were deleted in a refactor, so the
     // report measured nothing and the thresholds passed vacuously. If a gate
     // is wanted later, add realistic thresholds here and wire `--coverage`
@@ -99,7 +99,7 @@ export default defineConfig({
             'tests/integration/docker/**',
           ],
           // 240s for tests and hooks: a worker's first realProject() runs a
-          // real `vibecarbon create` (slow under full-suite load on cold
+          // real `carbon8 create` (slow under full-suite load on cold
           // caches; later calls clone). ensureCached's exec stops at 60 s
           // (_harness/real-project.ts); the rest covers the test's own CLI runs.
           testTimeout: 240_000,

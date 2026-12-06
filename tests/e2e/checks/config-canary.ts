@@ -1,13 +1,13 @@
 /**
  * Configure-key propagation canary.
  *
- * Proves end-to-end that a key written by `vibecarbon configure` (here a
+ * Proves end-to-end that a key written by `carbon8 configure` (here a
  * billing secret) actually reaches the running app container/pod — across
  * compose and k8s, with or without CI. The harness seeds
  * STRIPE_SECRET_KEY=<CANARY> into .env.local right after `create`; this check
  * execs into the app and asserts `printenv` echoes it back.
  *
- * Without this, the deploy layer can seed vibecarbon-secrets perfectly while a
+ * Without this, the deploy layer can seed carbon8-secrets perfectly while a
  * missing `envFrom`/`env_file` leaves the app blind to the value — the exact
  * class of silent regression this whole change set closes.
  *
@@ -142,7 +142,7 @@ export async function runConfigCanaryChecks(
       target: 'app',
       cmd: isCompose
         ? `docker exec ${projectName}-app printenv STRIPE_SECRET_KEY 2>/dev/null || true`
-        : `kubectl -n vibecarbon exec deploy/app -- printenv STRIPE_SECRET_KEY 2>/dev/null || true`,
+        : `kubectl -n carbon8 exec deploy/app -- printenv STRIPE_SECRET_KEY 2>/dev/null || true`,
     },
     {
       checkName: 'config_oauth_app_propagation',
@@ -151,7 +151,7 @@ export async function runConfigCanaryChecks(
       target: 'app',
       cmd: isCompose
         ? `docker exec ${projectName}-app printenv GOOGLE_CLIENT_ID 2>/dev/null || true`
-        : `kubectl -n vibecarbon exec deploy/app -- printenv GOOGLE_CLIENT_ID 2>/dev/null || true`,
+        : `kubectl -n carbon8 exec deploy/app -- printenv GOOGLE_CLIENT_ID 2>/dev/null || true`,
     },
   ];
 

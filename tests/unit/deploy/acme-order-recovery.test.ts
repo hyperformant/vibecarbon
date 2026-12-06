@@ -29,7 +29,7 @@ const FINALIZE_ERROR =
 
 function certificate(
   name: string,
-  { namespace = 'vibecarbon', ready = false }: { namespace?: string; ready?: boolean } = {},
+  { namespace = 'carbon8', ready = false }: { namespace?: string; ready?: boolean } = {},
 ) {
   return {
     kind: 'Certificate',
@@ -53,7 +53,7 @@ function certificateRequest(
   name: string,
   owner: string,
   {
-    namespace = 'vibecarbon',
+    namespace = 'carbon8',
     reason = 'Failed',
     status = 'False',
     revision = 1,
@@ -79,7 +79,7 @@ function order(
   name: string,
   owner: string,
   {
-    namespace = 'vibecarbon',
+    namespace = 'carbon8',
     state = 'errored',
     reason = FINALIZE_ERROR,
   }: { namespace?: string; state?: string; reason?: string } = {},
@@ -94,9 +94,9 @@ function order(
 /** The exact resource triple observed on e3 the night this was written. */
 function e3Fixture() {
   return [
-    certificate('vibecarbon-tls'),
-    certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls'),
-    order('vibecarbon-tls-1-3540367894', 'vibecarbon-tls-1'),
+    certificate('carbon8-tls'),
+    certificateRequest('carbon8-tls-1', 'carbon8-tls'),
+    order('carbon8-tls-1-3540367894', 'carbon8-tls-1'),
   ];
 }
 
@@ -106,10 +106,10 @@ describe('findTerminalAcmeFailures', () => {
 
     expect(findings).toEqual([
       {
-        namespace: 'vibecarbon',
-        certificate: 'vibecarbon-tls',
-        request: 'vibecarbon-tls-1',
-        order: 'vibecarbon-tls-1-3540367894',
+        namespace: 'carbon8',
+        certificate: 'carbon8-tls',
+        request: 'carbon8-tls-1',
+        order: 'carbon8-tls-1-3540367894',
         state: 'errored',
         reason: FINALIZE_ERROR,
       },
@@ -118,9 +118,9 @@ describe('findTerminalAcmeFailures', () => {
 
   it.each(TERMINAL_ORDER_STATES)('treats order state %s as terminal', (state) => {
     const findings = findTerminalAcmeFailures([
-      certificate('vibecarbon-tls'),
-      certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls', { reason: 'Pending' }),
-      order('vibecarbon-tls-1-abc', 'vibecarbon-tls-1', { state }),
+      certificate('carbon8-tls'),
+      certificateRequest('carbon8-tls-1', 'carbon8-tls', { reason: 'Pending' }),
+      order('carbon8-tls-1-abc', 'carbon8-tls-1', { state }),
     ]);
     expect(findings).toHaveLength(1);
     expect(findings[0].state).toBe(state);
@@ -130,9 +130,9 @@ describe('findTerminalAcmeFailures', () => {
     'leaves live order state %s alone',
     (state) => {
       const findings = findTerminalAcmeFailures([
-        certificate('vibecarbon-tls'),
-        certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls', { reason: 'Pending' }),
-        order('vibecarbon-tls-1-abc', 'vibecarbon-tls-1', { state }),
+        certificate('carbon8-tls'),
+        certificateRequest('carbon8-tls-1', 'carbon8-tls', { reason: 'Pending' }),
+        order('carbon8-tls-1-abc', 'carbon8-tls-1', { state }),
       ]);
       expect(findings).toEqual([]);
     },
@@ -142,8 +142,8 @@ describe('findTerminalAcmeFailures', () => {
     'reports a %s CertificateRequest even with no Order yet',
     (reason) => {
       const findings = findTerminalAcmeFailures([
-        certificate('vibecarbon-tls'),
-        certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls', { reason }),
+        certificate('carbon8-tls'),
+        certificateRequest('carbon8-tls-1', 'carbon8-tls', { reason }),
       ]);
       expect(findings).toHaveLength(1);
       expect(findings[0].order).toBeNull();
@@ -152,9 +152,9 @@ describe('findTerminalAcmeFailures', () => {
 
   it('never reports a Certificate that is already Ready, stale errored order and all', () => {
     const findings = findTerminalAcmeFailures([
-      certificate('vibecarbon-tls', { ready: true }),
-      certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls'),
-      order('vibecarbon-tls-1-3540367894', 'vibecarbon-tls-1'),
+      certificate('carbon8-tls', { ready: true }),
+      certificateRequest('carbon8-tls-1', 'carbon8-tls'),
+      order('carbon8-tls-1-3540367894', 'carbon8-tls-1'),
     ]);
     expect(findings).toEqual([]);
   });
@@ -164,7 +164,7 @@ describe('findTerminalAcmeFailures', () => {
     // same naming scheme as the app's.
     const findings = findTerminalAcmeFailures([
       certificate('other-tls', { namespace: 'other' }),
-      certificateRequest('other-tls-1', 'other-tls', { namespace: 'vibecarbon' }),
+      certificateRequest('other-tls-1', 'other-tls', { namespace: 'carbon8' }),
     ]);
     expect(findings).toEqual([]);
   });
@@ -177,7 +177,7 @@ describe('findTerminalAcmeFailures', () => {
       order('other-tls-1-999', 'other-tls-1', { namespace: 'other' }),
     ]);
     expect(findings.map((f) => `${f.namespace}/${f.certificate}`)).toEqual([
-      'vibecarbon/vibecarbon-tls',
+      'carbon8/carbon8-tls',
       'other/other-tls',
     ]);
   });
@@ -192,10 +192,10 @@ describe('findTerminalAcmeFailures', () => {
 
 describe('recoverTerminalAcmeFailure', () => {
   const finding = {
-    namespace: 'vibecarbon',
-    certificate: 'vibecarbon-tls',
-    request: 'vibecarbon-tls-1',
-    order: 'vibecarbon-tls-1-3540367894',
+    namespace: 'carbon8',
+    certificate: 'carbon8-tls',
+    request: 'carbon8-tls-1',
+    order: 'carbon8-tls-1-3540367894',
     state: 'errored',
     reason: FINALIZE_ERROR,
   };
@@ -206,10 +206,10 @@ describe('recoverTerminalAcmeFailure', () => {
 
     expect(ran[0]).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'delete',
       'certificaterequest',
-      'vibecarbon-tls-1',
+      'carbon8-tls-1',
       '--ignore-not-found',
     ]);
 
@@ -219,10 +219,10 @@ describe('recoverTerminalAcmeFailure', () => {
     const patch = ran[1];
     expect(patch.slice(0, 7)).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'patch',
       'certificate',
-      'vibecarbon-tls',
+      'carbon8-tls',
       '--type=merge',
       '--subresource=status',
     ]);
@@ -293,7 +293,7 @@ describe('createAcmeIssuanceWatchdog', () => {
   }
 
   it('does nothing while issuance is healthy', async () => {
-    const runKubectl = kubectlReturning([certificate('vibecarbon-tls', { ready: true })]);
+    const runKubectl = kubectlReturning([certificate('carbon8-tls', { ready: true })]);
     const poll = createAcmeIssuanceWatchdog({ runKubectl });
     expect(await poll()).toEqual({ action: 'none' });
     expect(runKubectl).toHaveBeenCalledTimes(1);
@@ -319,9 +319,9 @@ describe('createAcmeIssuanceWatchdog', () => {
 
     const verdict = await poll();
     expect(verdict.action).toBe('abort');
-    expect(verdict.reason).toContain('vibecarbon/vibecarbon-tls');
+    expect(verdict.reason).toContain('carbon8/carbon8-tls');
     expect(verdict.reason).toContain('after 2 recovery attempts');
-    expect(verdict.reason).toContain('vibecarbon-tls-1-3540367894');
+    expect(verdict.reason).toContain('carbon8-tls-1-3540367894');
     // The operator-actionable part: the ACME problem document, surfaced
     // instead of "fetch failed (118 attempts)".
     expect(verdict.reason).toContain('orderNotReady');
@@ -344,7 +344,7 @@ describe('createAcmeIssuanceWatchdog', () => {
     const poll = createAcmeIssuanceWatchdog({ runKubectl });
 
     expect((await poll()).action).toBe('recovered');
-    items = [certificate('vibecarbon-tls', { ready: true })];
+    items = [certificate('carbon8-tls', { ready: true })];
     expect(await poll()).toEqual({ action: 'none' });
   });
 
@@ -394,7 +394,7 @@ describe('createAcmeIssuanceWatchdog', () => {
       .filter((argv) => argv[0] !== 'get');
     expect(mutations.length).toBeGreaterThan(0);
     for (const argv of mutations) {
-      expect(argv[1]).toBe('vibecarbon');
+      expect(argv[1]).toBe('carbon8');
       expect(argv.join(' ')).not.toContain('ingress-nginx');
     }
   });
@@ -420,7 +420,7 @@ describe('createAcmeIssuanceWatchdog', () => {
   });
 
   it('the allowlist is exactly the one Certificate this deploy creates', () => {
-    expect([...DEPLOY_OWNED_CERTIFICATES]).toEqual(['vibecarbon/vibecarbon-tls']);
+    expect([...DEPLOY_OWNED_CERTIFICATES]).toEqual(['carbon8/carbon8-tls']);
     expect(DEPLOY_OWNED_CERTIFICATES).toContain(PROBED_APEX_CERTIFICATE);
   });
 
@@ -457,16 +457,16 @@ describe('createAcmeIssuanceWatchdog', () => {
  * delete. The LE problem below is illustrative; the run's was never captured.
  */
 describe('the watchdog names why the order failed, before it deletes anything', () => {
-  const ORDER = 'vibecarbon-tls-1-4255483814';
+  const ORDER = 'carbon8-tls-1-4255483814';
   const LE_REASON =
     'Error accepting authorization: acme: authorization error for ci4.example.test: 403 ' +
     'urn:ietf:params:acme:error:unauthorized: Invalid response from http://ci4.example.test/.well-known/acme-challenge/t: 404';
 
   function invalidChain({ challengeReason = LE_REASON }: { challengeReason?: string | null } = {}) {
     return [
-      certificate('vibecarbon-tls'),
-      certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls'),
-      order(ORDER, 'vibecarbon-tls-1', { state: 'invalid', reason: '' }),
+      certificate('carbon8-tls'),
+      certificateRequest('carbon8-tls-1', 'carbon8-tls'),
+      order(ORDER, 'carbon8-tls-1', { state: 'invalid', reason: '' }),
       ...(challengeReason === null
         ? []
         : [
@@ -474,7 +474,7 @@ describe('the watchdog names why the order failed, before it deletes anything', 
               kind: 'Challenge',
               metadata: {
                 name: `${ORDER}-3698937788`,
-                namespace: 'vibecarbon',
+                namespace: 'carbon8',
                 ownerReferences: [{ kind: 'Order', name: ORDER, controller: true }],
               },
               spec: { dnsName: 'ci4.example.test', type: 'HTTP-01' },
@@ -618,12 +618,12 @@ describe('the watchdog names why the order failed, before it deletes anything', 
 
   it('a request that failed before it had an Order names its own message', async () => {
     const { timeline, runKubectl, log } = recorder([
-      certificate('vibecarbon-tls'),
-      certificateRequest('vibecarbon-tls-1', 'vibecarbon-tls', { reason: 'Denied' }),
+      certificate('carbon8-tls'),
+      certificateRequest('carbon8-tls-1', 'carbon8-tls', { reason: 'Denied' }),
     ]);
     await createAcmeIssuanceWatchdog({ runKubectl, log })();
     expect(timeline).toContain(
-      'log [acme-watchdog] request vibecarbon-tls-1 failed: Failed to wait for order resource: Denied',
+      'log [acme-watchdog] request carbon8-tls-1 failed: Failed to wait for order resource: Denied',
     );
   });
 });

@@ -6,7 +6,7 @@ import {
 } from '../../../src/lib/walg/restore-marker.js';
 
 /**
- * One key list for the k8s restore marker, shared by `vibecarbon restore`'s
+ * One key list for the k8s restore marker, shared by `carbon8 restore`'s
  * patch and the deploy's Secret writer (buildInfraSecretData), so the Secret
  * cannot drift from what the walg-restore init container reads.
  */

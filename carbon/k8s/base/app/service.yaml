@@ -3,7 +3,7 @@ kind: Service
 metadata:
   name: app
   labels:
-    app: vibecarbon-app
+    app: carbon8-app
     component: application
 spec:
   type: ClusterIP
@@ -13,4 +13,4 @@ spec:
       protocol: TCP
       name: http
   selector:
-    app: vibecarbon-app
+    app: carbon8-app

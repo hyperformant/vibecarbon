@@ -18,7 +18,7 @@ const read = (name: string) =>
 
 // `start_interval` needs Docker Engine 25 or newer. Compose 2.18 rejects the
 // key by schema and Compose 2.24-2.29 on Engine 24 refuse to start, so the base
-// file (used by local `vibecarbon up`) must not carry it. Every server loads the
+// file (used by local `carbon8 up`) must not carry it. Every server loads the
 // prod file (src/lib/deploy/bundle.js), which sets it.
 describe('db healthcheck start_interval', () => {
   const base = read('docker-compose.yml').services.db.healthcheck ?? {};

@@ -29,7 +29,7 @@ const { prePullImages } = await import('../../../src/lib/deploy/k8s/k3s.js');
 const { setupComposeBackupCron } = await import('../../../src/lib/deploy/compose/index.js');
 const { readFileSync } = await import('node:fs');
 
-const MARK = 'vibecarbon-host-reporter.path';
+const MARK = 'carbon8-host-reporter.path';
 const INSTALLER = readFileSync(HOST_REPORTER_SNIPPET, 'utf-8');
 const workers = bootScriptFiles().filter((f) => f.endsWith('worker-init.sh'));
 

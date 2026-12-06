@@ -183,7 +183,7 @@ describe('scale re-patches the cluster autoscaler only once the API server answe
     const line = warned.find((w) => w.startsWith('Could not update the cluster autoscaler'));
     expect(line).toBeDefined();
     expect(line).toContain('makes new workers with the old ones');
-    expect(line).toContain('`vibecarbon deploy prod`');
+    expect(line).toContain('`carbon8 deploy prod`');
   });
 });
 

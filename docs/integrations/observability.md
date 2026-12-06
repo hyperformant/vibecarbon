@@ -1,6 +1,6 @@
 # Observability Integration
 
-This guide covers the optional observability stack for Vibecarbon: **Prometheus**, **Grafana**, and **Loki**.
+This guide covers the optional observability stack for Carbon8: **Prometheus**, **Grafana**, and **Loki**.
 
 ## Overview
 
@@ -21,7 +21,7 @@ The observability stack provides:
 Run the following CLI command to add the observability stack:
 
 ```bash
-vibecarbon add observability
+carbon8 add observability
 ```
 
 ### Local Development
@@ -48,7 +48,7 @@ Access Grafana at: **https://grafana.yourdomain.com**
 
 ### Kubernetes (k8s / k8s-ha tiers)
 
-`vibecarbon add observability` also installs the Kubernetes manifests into
+`carbon8 add observability` also installs the Kubernetes manifests into
 `k8s/base/observability/` and adds an `observability/` entry to
 `k8s/base/kustomization.yaml`. The k8s deploy applies the base kustomization
 (`kubectl apply -k k8s/base`), so the stack (Prometheus, Grafana, Loki, and
@@ -58,7 +58,7 @@ flags.
 On Kubernetes, Grafana is exposed at **`https://<domain>/admin/grafana`** behind
 the Traefik `admin-auth` middleware (super-admin SSO). Prometheus (`:9090`) and
 Loki (`:3100`) stay in-cluster (ClusterIP). To remove it, run
-`vibecarbon remove observability`, which deletes the manifests and the
+`carbon8 remove observability`, which deletes the manifests and the
 kustomization entry.
 
 ## Accessing Grafana
@@ -73,7 +73,7 @@ Grafana is protected by the unified admin SSO system using Traefik ForwardAuth.
 
 ### First-Time Setup
 
-When you create a project with `vibecarbon create`, you provide an admin email and password. The app creates that account at startup with `role = 'super_admin'`.
+When you create a project with `carbon8 create`, you provide an admin email and password. The app creates that account at startup with `role = 'super_admin'`.
 
 If you try to access Grafana without being logged in, you'll be redirected to the login page.
 
@@ -81,7 +81,7 @@ If you try to access Grafana without being logged in, you'll be redirected to th
 
 Grafana (and other admin services) require the `super_admin` role. To grant another user access:
 ```sql
--- over `vibecarbon shell`, or psql against the local dev db
+-- over `carbon8 shell`, or psql against the local dev db
 UPDATE "user" SET role = 'super_admin' WHERE email = 'newadmin@example.com';
 ```
 
@@ -89,7 +89,7 @@ UPDATE "user" SET role = 'super_admin' WHERE email = 'newadmin@example.com';
 
 Three dashboards are provisioned automatically:
 
-### 1. Vibecarbon Overview
+### 1. Carbon8 Overview
 - Service health status (up/down)
 - Database connections
 - Recent logs from all services
@@ -231,7 +231,7 @@ View Prometheus targets:
 
 Verify services are on the same Docker network:
 ```bash
-docker network inspect vibecarbon-network
+docker network inspect carbon8-network
 ```
 
 Test connectivity from Grafana container:

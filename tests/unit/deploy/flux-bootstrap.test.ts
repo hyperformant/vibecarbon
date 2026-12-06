@@ -44,7 +44,7 @@ const { FLUX_CLUSTER_FILE } = await import(
   '../../../src/lib/deploy/k8s/unrendered-placeholders.js'
 );
 
-const kubeconfigPath = '/project/.vibecarbon/kubeconfig-prod';
+const kubeconfigPath = '/project/.carbon8/kubeconfig-prod';
 const env = { KUBECONFIG: kubeconfigPath } as NodeJS.ProcessEnv;
 const PROBE = [
   '-n',
@@ -56,14 +56,9 @@ const PROBE = [
   '-o',
   'jsonpath={.metadata.name} {.metadata.labels.app\\.kubernetes\\.io/version}',
 ];
-const SERVER_SIDE = [
-  'apply',
-  '--server-side',
-  '--force-conflicts',
-  '--field-manager=vibecarbon-cli',
-];
-const GIT = 'gitrepository/vibecarbon';
-const BASE = 'kustomization/vibecarbon-base';
+const SERVER_SIDE = ['apply', '--server-side', '--force-conflicts', '--field-manager=carbon8-cli'];
+const GIT = 'gitrepository/carbon8';
+const BASE = 'kustomization/carbon8-base';
 const HINT = `look closer with KUBECONFIG=${kubeconfigPath} kubectl -n flux-system get gitrepository,kustomization`;
 
 /** What runKubectlWithRetry throws for a kubectl that exited 1 with this stderr. */
@@ -174,7 +169,7 @@ describe('installFluxIfAbsent', () => {
 });
 
 describe('applyFluxRoot', () => {
-  it('applies the one cluster file server-side as vibecarbon-cli, and makes no other call', async () => {
+  it('applies the one cluster file server-side as carbon8-cli, and makes no other call', async () => {
     await applyFluxRoot({ env, projectDir: '/project' });
     expect(argsOf()).toEqual([[...SERVER_SIDE, '-f', join('/project', FLUX_CLUSTER_FILE)]]);
     expect(k.calls[0].env).toBe(env);
@@ -355,14 +350,14 @@ describe('awaitFluxReconcile', () => {
   it('a base the cluster rejects fails with what the Kustomization says', async () => {
     k.answer = flux({
       [GIT]: 'True\nstored artifact',
-      [BASE]: 'False\nStatefulSet/vibecarbon/db dry-run failed: field is immutable',
+      [BASE]: 'False\nStatefulSet/carbon8/db dry-run failed: field is immutable',
     });
     const err = await reconcile().then(
       () => null,
       (e: Error) => e,
     );
     expect(err?.message).toContain(
-      'Kustomization: StatefulSet/vibecarbon/db dry-run failed: field is immutable',
+      'Kustomization: StatefulSet/carbon8/db dry-run failed: field is immutable',
     );
     expect(err?.message).toContain(HINT);
   });
@@ -372,7 +367,7 @@ describe('awaitFluxReconcile', () => {
       if (args[2] === 'wait') {
         throw kubectlFailed(
           args,
-          'error: timed out waiting for the condition on gitrepositories/vibecarbon',
+          'error: timed out waiting for the condition on gitrepositories/carbon8',
         );
       }
       if (args[2] === 'get' && args.includes(BASE)) {
@@ -425,7 +420,7 @@ describe('awaitFluxReconcile', () => {
       if (args[2] === 'wait') {
         throw kubectlFailed(
           args,
-          'error: timed out waiting for the condition on gitrepositories/vibecarbon',
+          'error: timed out waiting for the condition on gitrepositories/carbon8',
         );
       }
       if (args[2] === 'get') return 'GitRepository: \nKustomization: \n';
@@ -436,7 +431,7 @@ describe('awaitFluxReconcile', () => {
       (e: Error) => e,
     );
     expect(err?.message).toContain(
-      'error: timed out waiting for the condition on gitrepositories/vibecarbon',
+      'error: timed out waiting for the condition on gitrepositories/carbon8',
     );
   });
 

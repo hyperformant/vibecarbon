@@ -1,6 +1,6 @@
 /**
- * Census: every path `vibecarbon upgrade` may add to a project is a path
- * `vibecarbon create` puts in a fresh one, so the two agree on what a
+ * Census: every path `carbon8 upgrade` may add to a project is a path
+ * `carbon8 create` puts in a fresh one, so the two agree on what a
  * project holds.
  *
  * Proof run 3 (2026-12-01) ran upgrade on a project create had just made and
@@ -11,8 +11,8 @@
  * never set up.
  *
  * The template's files are checked here against a project create made
- * (realProject is one `vibecarbon create`, cached and copied). An add-on's
- * files are upgrade's only by the map `vibecarbon add` copied them by
+ * (realProject is one `carbon8 create`, cached and copied). An add-on's
+ * files are upgrade's only by the map `carbon8 add` copied them by
  * (addonUpgradeEntries reads the same manifest), so they agree by
  * construction.
  */
@@ -65,10 +65,10 @@ describe('upgrade adds only what create puts in a fresh project', () => {
   });
 
   it('a project whose manifest says CI/CD is on gets back a build workflow it lost', () => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     writeFileSync(configPath, `${JSON.stringify({ ...config, cicdEnabled: true }, null, 2)}\n`);
-    const build = join(project, '.github/workflows/vibecarbon-build.yml');
+    const build = join(project, '.github/workflows/carbon8-build.yml');
     expect(existsSync(build)).toBe(false);
     assertSuccess(runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 }));
     expect(readFileSync(build, 'utf-8')).toContain('deploy-branch:');
@@ -81,7 +81,7 @@ describe('upgrade adds only what create puts in a fresh project', () => {
     const added = filesUnder(project).filter((rel) => !before.has(rel) && shipped.has(rel));
     expect(added).toEqual([]);
     expect(existsSync(join(project, 'cloud-init'))).toBe(false);
-    expect(existsSync(join(project, '.github/workflows/vibecarbon-build.yml'))).toBe(false);
+    expect(existsSync(join(project, '.github/workflows/carbon8-build.yml'))).toBe(false);
   });
 
   it('cloud-init/ copies an earlier upgrade left stay as they are, never deleted', () => {

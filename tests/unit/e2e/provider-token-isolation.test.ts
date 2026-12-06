@@ -35,7 +35,7 @@ describe('verifyDnsFlip token routing', () => {
   beforeEach(() => {
     dir = createTempDir('dnsflip-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         environments: {
           e4: {

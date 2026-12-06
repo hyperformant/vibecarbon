@@ -29,7 +29,7 @@ const REGION_TYPES = [
 
 // An EU region catalog: Hetzner really does offer the ARM line in
 // fsn1/hel1/nbg1, so this is what the builders receive there. Nothing the CLI
-// presents may contain these — vibecarbon is amd64-only.
+// presents may contain these — carbon8 is amd64-only.
 const ARM_TYPES = [
   { name: 'cax11', vcpu: 2, ram: 4, disk: 40, cpuType: 'shared', architecture: 'arm' },
   { name: 'cax21', vcpu: 4, ram: 8, disk: 80, cpuType: 'shared', architecture: 'arm' },

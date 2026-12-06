@@ -84,7 +84,7 @@ k3s_install server \
   --disable=servicelb \
   --disable gateway-api-crd \
   --disable-cloud-controller \
-  --system-default-registry "vibecarbon-system.invalid" \
+  --system-default-registry "carbon8-system.invalid" \
   --kubelet-arg="cloud-provider=external" \
   --kubelet-arg="provider-id=digitalocean://$DROPLET_ID" \
   --write-kubeconfig-mode=600
@@ -94,7 +94,7 @@ k3s_install server \
 
 _m x
 
-# Marker for vibecarbon's deployK3s waiter -- set AFTER the CCM/CSI
+# Marker for carbon8's deployK3s waiter -- set AFTER the CCM/CSI
 # install below completes (see end of script). Keeps the early-readiness
 # signal distinct from "fully provisioned and ready for app install."
 #
@@ -193,7 +193,7 @@ fi
 
 echo "k3s master installation complete!"
 
-# Final marker: vibecarbon's deployK3s waiter polls for /tmp/k3s-ready
+# Final marker: carbon8's deployK3s waiter polls for /tmp/k3s-ready
 # before fetching kubeconfig + applying app manifests. Written here so the
 # marker only fires after k3s + CCM + CSI are all in place -- i.e., the
 # cluster is ready for the token and real workloads, not just "k3s daemon

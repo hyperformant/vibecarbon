@@ -174,7 +174,7 @@ describe('services status: discovered containers', () => {
 // The admin pages learn which add-ons are on from `enabledAddons`, at request
 // time: one app image serves every environment, so the build knows none of
 // them. Enabled is the environment's own setting (<NAME>_ENABLED, written by
-// `vibecarbon add`), whatever the add-on's health and wherever Docker can or
+// `carbon8 add`), whatever the add-on's health and wherever Docker can or
 // cannot be asked.
 describe('services status: enabled add-ons', () => {
   async function status(env: Record<string, string>, fetchImpl?: typeof fetch) {
@@ -208,7 +208,7 @@ describe('services status: enabled add-ons', () => {
     expect(body.services.find((r) => r.container === 'grafana')?.status).toBe('unhealthy');
   });
 
-  it('names each add-on by the name `vibecarbon add` knows it by', async () => {
+  it('names each add-on by the name `carbon8 add` knows it by', async () => {
     const all = {
       REDIS_ENABLED: 'true',
       N8N_ENABLED: 'true',
@@ -245,14 +245,14 @@ describe('services status: the environment this app runs in', () => {
   });
 
   it('names the environment the deploy gave it', async () => {
-    expect((await answer({ VIBECARBON_ENV: 'staging' })).environment).toBe('staging');
-    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', VIBECARBON_ENV: 'qa' };
+    expect((await answer({ CARBON8_ENV: 'staging' })).environment).toBe('staging');
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', CARBON8_ENV: 'qa' };
     expect((await answer(k8s)).environment).toBe('qa');
   });
 
   it('falls back to development on a dev host and production in a cluster', async () => {
-    expect((await answer({ VIBECARBON_ENV: '' })).environment).toBe('development');
-    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', VIBECARBON_ENV: '' };
+    expect((await answer({ CARBON8_ENV: '' })).environment).toBe('development');
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1', CARBON8_ENV: '' };
     expect((await answer(k8s)).environment).toBe('production');
   });
 });

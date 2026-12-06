@@ -41,7 +41,7 @@ function traefikRestartSites(source: string): number[] {
   const sites: number[] = [];
   lines.forEach((line, i) => {
     const near = lines.slice(Math.max(0, i - 8), i + 1).join('\n');
-    const selector = /app=vibecarbon-traefik/.test(line);
+    const selector = /app=carbon8-traefik/.test(line);
     const deletes = /(['"\s])delete(['"\s])/.test(near) && /(['"\s])pods?(['"\s])/.test(near);
     const rolloutRestart =
       /rollout['",\s]+restart/.test(line) && /(deployment|deploy)\/traefik\b/.test(line);
@@ -106,11 +106,11 @@ describe('the detectors bite', () => {
     '    await runKubectlWithRetry(',
     '      [',
     "        '-n',",
-    "        'vibecarbon',",
+    "        'carbon8',",
     "        'delete',",
     "        'pod',",
     "        '-l',",
-    "        'app=vibecarbon-traefik',",
+    "        'app=carbon8-traefik',",
     '      ],',
     '    );',
   ].join('\n');
@@ -121,7 +121,7 @@ describe('the detectors bite', () => {
 
   it('finds a shell rollout restart of the Traefik Deployment', () => {
     expect(
-      traefikRestartSites('kubectl -n vibecarbon rollout restart deployment/traefik\n'),
+      traefikRestartSites('kubectl -n carbon8 rollout restart deployment/traefik\n'),
     ).toHaveLength(1);
   });
 
@@ -134,7 +134,7 @@ describe('the detectors bite', () => {
   it('ignores a rollout status wait and a comment that names the restart', () => {
     expect(
       traefikRestartSites(
-        "// kubectl delete pod -l app=vibecarbon-traefik\nrun(['rollout', 'status', 'deployment/traefik']);\n",
+        "// kubectl delete pod -l app=carbon8-traefik\nrun(['rollout', 'status', 'deployment/traefik']);\n",
       ),
     ).toEqual([]);
   });

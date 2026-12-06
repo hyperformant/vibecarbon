@@ -1,11 +1,11 @@
 ---
 name: running-tests
-description: Use when running vibecarbon's test suite, picking between unit, integration, or e2e, filtering an integration subtree (cli/docker/template/modules), running the pre-push gate, or diagnosing a vitest failure. Triggers on phrases like `pnpm test`, `test:unit`, `test:integration`, `test:cli`, `test:template`, `test:docker`, `test:modules`, `test:prepush`, "run the tests", "rerun a single test file", "why is integration slow", "ETIMEDOUT in vitest", "should this be a unit or integration test". For real-infra e2e specifics (REAL_INFRA, `--scenario`, `--keep`, kept-rig iteration), defer to the [[running-e2e-matrix]] skill, this one only orients on which tier to run.
+description: Use when running carbon8's test suite, picking between unit, integration, or e2e, filtering an integration subtree (cli/docker/template/modules), running the pre-push gate, or diagnosing a vitest failure. Triggers on phrases like `pnpm test`, `test:unit`, `test:integration`, `test:cli`, `test:template`, `test:docker`, `test:modules`, `test:prepush`, "run the tests", "rerun a single test file", "why is integration slow", "ETIMEDOUT in vitest", "should this be a unit or integration test". For real-infra e2e specifics (REAL_INFRA, `--scenario`, `--keep`, kept-rig iteration), defer to the [[running-e2e-matrix]] skill, this one only orients on which tier to run.
 ---
 
-# Running Vibecarbon Tests
+# Running Carbon8 Tests
 
-Vibecarbon has four test tiers; only the first three are addressed here. Pick the narrowest tier that exercises the regression you're worried about — running broader is wasted wall-clock, running narrower misses real bugs.
+Carbon8 has four test tiers; only the first three are addressed here. Pick the narrowest tier that exercises the regression you're worried about — running broader is wasted wall-clock, running narrower misses real bugs.
 
 | Tier | Definition | Wall-clock | Command |
 |---|---|---|---|
@@ -53,16 +53,16 @@ pnpm test:integration tests/integration/cli/deploy/deploy.test.ts -t "prints hel
 Integration tests use a shared CLI harness at `tests/integration/_harness/`. Read these source files before writing or modifying an integration test — they're the source of truth for the harness's behavior:
 
 - `tests/integration/_harness/index.ts` — public exports.
-- `tests/integration/_harness/real-project.ts` — `realProject()` materializes a real `vibecarbon create` output (cloned from a per-process cache on the second call onward).
+- `tests/integration/_harness/real-project.ts` — `realProject()` materializes a real `carbon8 create` output (cloned from a per-process cache on the second call onward).
 - `tests/integration/_harness/exec-stubs.ts` — `installExecStubs([{ command, matches, respond }])` writes fake executables (`ssh`, `docker`, `kubectl`, ...) into a temp `bin` directory and records every call. Pass the result as `runCli`'s `execStubs` option; read `calls()` / `callsTo(command)`; call `teardown()` when done.
-- `tests/integration/_harness/run-cli.ts` — `runCli(verb, flags, opts)` spawns `node src/cli.js`, strips ANSI, returns `{ exitCode, stdout, stderr }` (`runCliAsync` is the non-blocking form, required when the test passes its own `apiBase`). Sets `HOME` to a per-process tmp dir so the CLI never reads or writes the developer's real `~/.vibecarbon`, and points telemetry and the update check at a closed port unless `apiBase` is given.
+- `tests/integration/_harness/run-cli.ts` — `runCli(verb, flags, opts)` spawns `node src/cli.js`, strips ANSI, returns `{ exitCode, stdout, stderr }` (`runCliAsync` is the non-blocking form, required when the test passes its own `apiBase`). Sets `HOME` to a per-process tmp dir so the CLI never reads or writes the developer's real `~/.carbon8`, and points telemetry and the update check at a closed port unless `apiBase` is given.
 - `tests/integration/_harness/assertions.ts` — `assertSuccess`, `assertExitWith`, `assertFileWritten`, `assertFileUnchanged`, `assertFileMissing`. Throw plain `Error` with a relevant slice of the run result.
 
 The CLI runs as a child process, so nothing in the test process can stub its `fetch`. Stub the commands it shells out to with `installExecStubs`; a command you leave unstubbed (e.g. `pulumi`, `docker`, `kubectl`) is the real binary.
 
 ## Common failure modes
 
-**ETIMEDOUT in integration.** The integration tier has `testTimeout` and `hookTimeout` both pinned at **240s** because `realProject()` runs a real `vibecarbon create` on the first call per worker (~7s in isolation; up to ~3 min under full-suite parallel load while caches warm). All three layers — vitest test, vitest hook, and `execFileSync` inside `ensureCached()` — are now aligned at 240s. If you see ETIMEDOUT under 240s, something else is hanging — read the failing test's stderr, don't bump the timeout.
+**ETIMEDOUT in integration.** The integration tier has `testTimeout` and `hookTimeout` both pinned at **240s** because `realProject()` runs a real `carbon8 create` on the first call per worker (~7s in isolation; up to ~3 min under full-suite parallel load while caches warm). All three layers — vitest test, vitest hook, and `execFileSync` inside `ensureCached()` — are now aligned at 240s. If you see ETIMEDOUT under 240s, something else is hanging — read the failing test's stderr, don't bump the timeout.
 
 **Test hangs and doesn't exit.** Usually a child process the test spawned didn't get its stdio closed. The fix is to replace `process.exit()` in CLI subprocesses with `'exit'` event + kill process group, otherwise orphan stdio holds the runner open. If a CLI verb you're testing hangs in `runCli`, check that its exit path closes stdio.
 

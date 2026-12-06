@@ -134,10 +134,10 @@ describe('k8s: only the migrate init container reads the owner password', () => 
       e.valueFrom?.secretKeyRef ? [{ env: e.name, ...e.valueFrom.secretKeyRef }] : [],
     );
 
-  it('the app container never reads vibecarbon-infra-secrets', () => {
-    expect(refs(app).filter((r) => r.name === 'vibecarbon-infra-secrets')).toEqual([]);
+  it('the app container never reads carbon8-infra-secrets', () => {
+    expect(refs(app).filter((r) => r.name === 'carbon8-infra-secrets')).toEqual([]);
     expect(
-      (app.envFrom ?? []).filter((e) => e.secretRef?.name === 'vibecarbon-infra-secrets'),
+      (app.envFrom ?? []).filter((e) => e.secretRef?.name === 'carbon8-infra-secrets'),
     ).toEqual([]);
   });
 
@@ -145,7 +145,7 @@ describe('k8s: only the migrate init container reads the owner password', () => 
     expect(app.env?.find((e) => e.name === 'DB_USER')?.value).toBe('app_service');
     expect(refs(app).find((r) => r.env === 'DB_PASSWORD')).toEqual({
       env: 'DB_PASSWORD',
-      name: 'vibecarbon-app-secrets',
+      name: 'carbon8-app-secrets',
       key: 'APP_DB_PASSWORD',
     });
   });
@@ -157,8 +157,8 @@ describe('k8s: only the migrate init container reads the owner password', () => 
     expect(migrate?.env?.find((e) => e.name === 'DB_USER')?.value).toBe('postgres');
     expect(refs(migrate as K8sContainer)).toEqual(
       expect.arrayContaining([
-        { env: 'DB_PASSWORD', name: 'vibecarbon-infra-secrets', key: 'DB_PASSWORD' },
-        { env: 'APP_DB_PASSWORD', name: 'vibecarbon-app-secrets', key: 'APP_DB_PASSWORD' },
+        { env: 'DB_PASSWORD', name: 'carbon8-infra-secrets', key: 'DB_PASSWORD' },
+        { env: 'APP_DB_PASSWORD', name: 'carbon8-app-secrets', key: 'APP_DB_PASSWORD' },
       ]),
     );
     // Nothing whole: the init container reads the two keys it needs.

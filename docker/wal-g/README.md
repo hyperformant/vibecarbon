@@ -1,7 +1,7 @@
 # wal-g (static)
 
 Static wal-g `pg` binary, built from the pinned upstream source tag with
-`CGO_ENABLED=0` (lz4-only: no brotli/libsodium/lzo, which is all vibecarbon's
+`CGO_ENABLED=0` (lz4-only: no brotli/libsodium/lzo, which is all carbon8's
 backup config uses), so it runs on any libc. Published to
 `ghcr.io/hyperformant/wal-g`, tagged with the wal-g version (e.g. `3.0.9`),
 multi-arch (amd64 + arm64, because the db image that copies it is multi-arch).

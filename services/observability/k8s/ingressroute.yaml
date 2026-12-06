@@ -1,12 +1,12 @@
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: vibecarbon-grafana
+  name: carbon8-grafana
   # No metadata.namespace: the kustomization's namespace transformer places this
-  # in vibecarbon-observability. It MUST be co-located with the grafana Service
+  # in carbon8-observability. It MUST be co-located with the grafana Service
   # (same namespace) — Traefik watches all namespaces but has no
-  # allowCrossNamespace, so an IngressRoute in `vibecarbon` could not target a
-  # Service in vibecarbon-observability. The referenced middlewares below are
+  # allowCrossNamespace, so an IngressRoute in `carbon8` could not target a
+  # Service in carbon8-observability. The referenced middlewares below are
   # likewise local to this namespace for the same reason.
 spec:
   entryPoints:
@@ -21,14 +21,14 @@ spec:
         - name: grafana
           port: 3000
       middlewares:
-        # Local (vibecarbon-observability) copies — see middleware.yaml. Unqualified
+        # Local (carbon8-observability) copies — see middleware.yaml. Unqualified
         # refs resolve to this IngressRoute's namespace.
         - name: admin-auth
         - name: security-headers
   # One certificate per name. `tls: {}` names no secret: Traefik's certificate
   # store is global across namespaces and picks the certificate by SNI alone,
-  # so this route is served vibecarbon-tls, which the app's IngressRoute (in
-  # the vibecarbon namespace) loads into the store. A second Certificate here
+  # so this route is served carbon8-tls, which the app's IngressRoute (in
+  # the carbon8 namespace) loads into the store. A second Certificate here
   # for the same domain would let Traefik serve either one (see
   # src/lib/deploy/k8s/one-certificate.js).
   tls: {}

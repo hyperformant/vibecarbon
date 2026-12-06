@@ -1,6 +1,6 @@
 /**
  * One keep predicate for the environment's entry and its stack state: destroy
- * keeps both exactly when a re-run of `vibecarbon destroy <env>` can still
+ * keeps both exactly when a re-run of `carbon8 destroy <env>` can still
  * find and remove something. ENTRY_KEEP_BY_CLASS (src/destroy.js) is the one
  * table, and entryKeptReason reads it for every reader. Before it, a refused
  * DNS delete kept the stack and dropped the entry, so nothing could destroy
@@ -489,7 +489,7 @@ describe('a destroy step that throws', () => {
       const lines = ctx.results.leaks.entries as Entry[];
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ resourceClass: 'destroy-step', resource: step.name });
-      const rerun = /vibecarbon destroy prod` again once/.test(lines[0].hint ?? '');
+      const rerun = /carbon8 destroy prod` again once/.test(lines[0].hint ?? '');
       expect(rerun).toBe(keepsEntry(lines[0]));
       expect(lines[0].hint).not.toContain('—');
     },
@@ -506,7 +506,7 @@ describe('a destroy step that throws', () => {
         await effects[effect](ctx, {});
         const [line] = ctx.results.leaks.entries as Entry[];
         expect(line.resource).toBe(step);
-        const command = purge ? 'vibecarbon destroy prod -purge' : 'vibecarbon destroy prod';
+        const command = purge ? 'carbon8 destroy prod -purge' : 'carbon8 destroy prod';
         expect(line.hint, `${step} ${purge}`).toContain(`\`${command}\` again`);
       }
     }
@@ -558,7 +558,7 @@ function composeEnv(tier: 'compose' | 'compose-ha') {
   };
 }
 
-/** One `vibecarbon destroy prod` of a compose tier, through its real plan. */
+/** One `carbon8 destroy prod` of a compose tier, through its real plan. */
 async function destroyOnce(tier: 'compose' | 'compose-ha') {
   const disk = store.state.disk as Config;
   const envConfig = disk.environments.prod;
@@ -595,7 +595,7 @@ async function destroyOnce(tier: 'compose' | 'compose-ha') {
     args: {},
     results,
     providerToken: 'tok',
-    cwd: '/nonexistent-vibecarbon-entry-keep',
+    cwd: '/nonexistent-carbon8-entry-keep',
     spinner,
     tracker: { spinner: () => spinner, finish: () => ({ formatted: '1s' }) },
     isK8s: false,
@@ -627,7 +627,7 @@ describe('through the destroy plan', () => {
     expect(leaks.map((e) => e.resourceClass)).toEqual(['dns-record']);
     // A by-hand step, never a re-run: the entry is gone.
     expect(leaks[0].hint).toContain('Delete *.app.example.test in your Cloudflare DNS settings');
-    expect(allText()).not.toMatch(/vibecarbon destroy prod/);
+    expect(allText()).not.toMatch(/carbon8 destroy prod/);
     expect(allText()).not.toMatch(/stack state kept/i);
     expect(run.exitCode).toBe(2);
   });
@@ -703,7 +703,7 @@ describe('through the destroy plan', () => {
         unreleasedReservedIps: [] as string[],
       },
       providerToken: 'tok',
-      cwd: '/nonexistent-vibecarbon-entry-keep',
+      cwd: '/nonexistent-carbon8-entry-keep',
       spinner,
       tracker: { spinner: () => spinner },
       isK8s: true,
@@ -737,7 +737,7 @@ describe('through the destroy plan', () => {
     expect(run.exitCode).toBe(2);
     expect(run.entryKept).toBe(false);
     expect(run.removedStacks).toEqual(['prod']);
-    expect(allText()).not.toMatch(/vibecarbon destroy prod/);
+    expect(allText()).not.toMatch(/carbon8 destroy prod/);
   });
 
   it('compose: a server delete that fails keeps both; the re-run once it is gone removes both', async () => {

@@ -87,7 +87,7 @@ export async function detectProjectState(cwd = process.cwd(), deps = {}) {
   }
 
   // The state passphrase is in every project's .env.local from `create` on
-  // (lib/state-passphrase.js): vibecarbon made it, so it says nothing about
+  // (lib/state-passphrase.js): carbon8 made it, so it says nothing about
   // credentials the user saved.
   const providers = operatorKeys().some((key) => {
     if (key === STATE_PASSPHRASE_KEY) return false;

@@ -1,6 +1,6 @@
 /**
- * `vibecarbon diagnose [env] [section]`: dump a cluster's state to
- * ~/.vibecarbon/diag-<env>-<ts>.txt and a summary to stdout.
+ * `carbon8 diagnose [env] [section]`: dump a cluster's state to
+ * ~/.carbon8/diag-<env>-<ts>.txt and a summary to stdout.
  *
  * k8s sections: nodes (kubectl, k3s status and journal, ip addr, dmesg),
  * pods (non-Running described, crashloop logs), tls (cert-manager resources
@@ -15,6 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { carbon8Home } from './lib/carbon8-home.js';
 import { parseFlagsOrExit } from './lib/cli/parse-flags.js';
 import {
   AmbiguousPrimaryError,
@@ -35,7 +36,6 @@ import { assertInProjectDir } from './lib/project-guard.js';
 import { providerFor, providerIdFor, resolveProviderToken } from './lib/providers/index.js';
 import { shEscape } from './lib/shell.js';
 import { sshKeyPathFor, sshRun } from './lib/ssh.js';
-import { vibecarbonHome } from './lib/vibecarbon-home.js';
 
 /**
  * One-line note printed (and saved to the report) when `hcloud` is
@@ -61,10 +61,10 @@ const ALL_VALID_SECTIONS = [...SECTIONS, ...OPTIONAL_SECTIONS];
 /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string, examples?: Array<{ command: string, description?: string }> }} */
 export const SPEC = {
   name: 'diagnose',
-  summary: 'Dump cluster state (nodes, pods, Flux, network) to ~/.vibecarbon/diag-*',
+  summary: 'Dump cluster state (nodes, pods, Flux, network) to ~/.carbon8/diag-*',
   description: [
     'Streams sections to stdout AND writes the full report to:',
-    '  ~/.vibecarbon/diag-<env>-<timestamp>.txt',
+    '  ~/.carbon8/diag-<env>-<timestamp>.txt',
     '',
     'On a k8s-ha pair it reads both clusters, the same sections on each, and',
     'labels every section with the cluster, its side and its role.',
@@ -86,17 +86,17 @@ export const SPEC = {
     { name: 'v', boolean: true, description: 'Show version' },
   ],
   examples: [
-    { command: 'vibecarbon diagnose e3', description: 'full dump (excludes heavy egress probe)' },
-    { command: 'vibecarbon diagnose e3 network', description: 'CoreDNS + CCM + DNS probe' },
+    { command: 'carbon8 diagnose e3', description: 'full dump (excludes heavy egress probe)' },
+    { command: 'carbon8 diagnose e3 network', description: 'CoreDNS + CCM + DNS probe' },
     {
-      command: 'vibecarbon diagnose e3 tls',
+      command: 'carbon8 diagnose e3 tls',
       description: 'why a certificate is pending: cert-manager objects + controller log',
     },
     {
-      command: 'vibecarbon diagnose e3 egress',
+      command: 'carbon8 diagnose e3 egress',
       description: 'netshoot DNS + MTU + route battery',
     },
-    { command: 'vibecarbon diagnose e3 flux', description: 'just Flux state' },
+    { command: 'carbon8 diagnose e3 flux', description: 'just Flux state' },
   ],
 };
 
@@ -488,7 +488,7 @@ function diagnoseNetwork(report, env, kubeconfig, Provider) {
  *
  * Heavy enough (~30s netshoot pull, ~60s battery) that it's excluded from
  * `diagnose all`. Run explicitly when network is suspect:
- *   vibecarbon diagnose <env> egress
+ *   carbon8 diagnose <env> egress
  */
 function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provider) {
   report.section('EGRESS (DNS + pod-network battery)');
@@ -497,7 +497,7 @@ function diagnoseEgress(report, env, kubeconfig, sshKey, controlplaneIp, Provide
   // an injected env var (Hetzner's HCLOUD_NETWORK: if empty the
   // route-controller is silently disabled, see hcloud-cloud-controller-manager
   // #115/#630), the subsection label names that var so its presence is easy
-  // to eyeball in the dump. vibecarbon's Hetzner CCM runs without it (the
+  // to eyeball in the dump. carbon8's Hetzner CCM runs without it (the
   // manifest without networks support, and kube-system/hcloud holds the token
   // alone; carbon/k8s/base/traefik/network-policy.yaml says why), so absent is
   // the expected answer there. A provider with
@@ -1034,7 +1034,7 @@ export async function run(args) {
   const { positional, handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs first so an accidental `vibecarbon diagnose` from
+  // Project guard runs first so an accidental `carbon8 diagnose` from
   // a parent directory emits the canonical message instead of stumbling
   // through kubectl probes against a missing kubeconfig.
   assertInProjectDir();
@@ -1094,7 +1094,7 @@ export async function run(args) {
     .filter(Boolean);
 
   // Written as it is collected, so stopping early keeps what it has.
-  const diagDir = vibecarbonHome();
+  const diagDir = carbon8Home();
   if (!existsSync(diagDir)) mkdirSync(diagDir, { recursive: true });
   const ts = new Date().toISOString();
   const outFile = join(diagDir, `diag-${envName}-${ts.replace(/[:.]/g, '-')}.txt`);
@@ -1103,7 +1103,7 @@ export async function run(args) {
   // Header so the saved report is self-describing. Tier-aware: compose reports
   // its server IPs + compose SSH key; k8s reports kubeconfig + control-plane IP.
   const header = [
-    '# vibecarbon diagnose',
+    '# carbon8 diagnose',
     `# env:        ${envName}`,
     `# tier:       ${tier}`,
     `# timestamp:  ${ts}`,

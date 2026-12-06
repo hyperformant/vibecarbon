@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: traefik
   labels:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
     component: ingress
   # The CLI's deploy owns this Deployment: {{TRAEFIK_IMAGE}} is rendered from
   # the version set, and Flux drops it from its build (flux/clusters/*).
@@ -20,11 +20,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: vibecarbon-traefik
+      app: carbon8-traefik
   template:
     metadata:
       labels:
-        app: vibecarbon-traefik
+        app: carbon8-traefik
         component: ingress
     spec:
       serviceAccountName: traefik
@@ -134,7 +134,7 @@ kind: ServiceAccount
 metadata:
   name: traefik
   labels:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -208,4 +208,4 @@ roleRef:
 subjects:
 - kind: ServiceAccount
   name: traefik
-  namespace: vibecarbon
+  namespace: carbon8

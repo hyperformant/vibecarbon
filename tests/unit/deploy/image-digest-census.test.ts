@@ -64,11 +64,11 @@ const ALLOWLIST: Record<string, string> = {
   'ghcr.io/{{GITHUB_OWNER}}/{{PROJECT_NAME}}:main': 'project-built app image',
   '${APP_IMAGE:-ghcr.io/{{GITHUB_OWNER}}/{{PROJECT_NAME}}:latest}': 'project-built app image',
   'newTag: main': 'project-built app image (kustomize override)',
-  // vibecarbon's db image: built from docker/postgres-walg by
+  // carbon8's db image: built from docker/postgres-walg by
   // publish-db-image.yml AFTER the commit that names the tag merges. The tag
   // is revisioned (-r<N>, moved whenever an input changes, enforced by
   // db-image-fingerprint.test.ts), so a tag names one build.
-  '${DB_IMAGE:?DB_IMAGE missing, run vibecarbon upgrade to write it to .env}:${DB_IMAGE_TAG:?DB_IMAGE_TAG missing, run vibecarbon upgrade to write it to .env}':
+  '${DB_IMAGE:?DB_IMAGE missing, run carbon8 upgrade to write it to .env}:${DB_IMAGE_TAG:?DB_IMAGE_TAG missing, run carbon8 upgrade to write it to .env}':
     'db image, published by this repo after merge',
   '{{DB_IMAGE}}:{{DB_IMAGE_TAG}}': 'db image, published by this repo after merge',
   [dbImageRef()]: 'db image, published by this repo after merge',
@@ -85,9 +85,9 @@ const ALLOWLIST: Record<string, string> = {
       .filter((token) => token.endsWith('_IMAGE'))
       .map((token) => [`{{${token}}}`, 'version set, filled at deploy']),
   ),
-  '${TRAEFIK_IMAGE:?TRAEFIK_IMAGE missing, run vibecarbon upgrade to write it to .env}':
+  '${TRAEFIK_IMAGE:?TRAEFIK_IMAGE missing, run carbon8 upgrade to write it to .env}':
     'version set, written to .env at deploy',
-  '${DOCKER_SOCKET_PROXY_IMAGE:?DOCKER_SOCKET_PROXY_IMAGE missing, run vibecarbon upgrade to write it to .env}':
+  '${DOCKER_SOCKET_PROXY_IMAGE:?DOCKER_SOCKET_PROXY_IMAGE missing, run carbon8 upgrade to write it to .env}':
     'version set, written to .env at deploy',
   // The node runtime base the app image builds FROM: built from
   // docker/node-runtime by publish-node-runtime-image.yml AFTER the commit

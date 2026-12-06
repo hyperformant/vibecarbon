@@ -137,7 +137,7 @@ describe('KUBECTL_TRANSIENT_PATTERN', () => {
     // no pattern knew the `broken pipe` spelling. Verbatim capture:
     const stderr =
       'Error from server (InternalError): error when creating ' +
-      '"/tmp/vibecarbon-e2e-56f929b0/citest-k8s/k8s/infra/cert-manager-resources": ' +
+      '"/tmp/carbon8-e2e-56f929b0/citest-k8s/k8s/infra/cert-manager-resources": ' +
       'Internal error occurred: failed calling webhook "webhook.cert-manager.io": ' +
       'failed to call webhook: Post "https://cert-manager-webhook.cert-manager.svc:443/validate?timeout=30s": ' +
       'write tcp 127.0.0.1:39360->127.0.0.1:6443: write: broken pipe';
@@ -170,7 +170,7 @@ describe('KUBECTL_TRANSIENT_PATTERN', () => {
 
 describe('runKubectlWithRetry', () => {
   it('runs kubectl once when the first attempt succeeds', async () => {
-    const child = ok('namespace/vibecarbon created\n');
+    const child = ok('namespace/carbon8 created\n');
     spawnMock.mockReturnValueOnce(child);
     await settled(runKubectlWithRetry(['apply', '-f', '-'], { env: {}, input: 'yaml' }));
     expect(spawnMock).toHaveBeenCalledTimes(1);
@@ -296,7 +296,7 @@ describe('applyKustomization', () => {
   });
 
   it('applies on the master, sending the rendered manifests over stdin', async () => {
-    const applied = ok('namespace/vibecarbon created');
+    const applied = ok('namespace/carbon8 created');
     spawnMock.mockReturnValueOnce(ok(rendered)).mockReturnValueOnce(applied);
     await applyKustomization('/tmp/rendered-base', { env, master, description: 'base' });
     const apply = callOf(1);

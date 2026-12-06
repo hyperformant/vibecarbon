@@ -1,5 +1,5 @@
 /**
- * Vibecarbon marketing homepage.
+ * Carbon8 marketing homepage.
  *
  * Route: /
  */
@@ -18,10 +18,10 @@ import { StackSection } from '../components/StackSection';
 import { ScrollSection } from '../components/scroll/ScrollSection';
 import { ScrollytellingProvider } from '../components/scroll/ScrollytellingProvider';
 import VendorMatrix from '../components/sections/vendor-matrix';
-import { VibecarbonFooter } from '../components/VibecarbonFooter';
+import { Carbon8Footer } from '../components/Carbon8Footer';
 import { WorkflowSection } from '../components/WorkflowSection';
 
-function VibecarbonCTAFooter() {
+function Carbon8CTAFooter() {
   const { t } = useTranslation();
   return (
     <>
@@ -34,12 +34,12 @@ function VibecarbonCTAFooter() {
 
         <NewsletterSignup className="justify-center max-w-md mx-auto" />
       </CTAFooter>
-      <VibecarbonFooter />
+      <Carbon8Footer />
     </>
   );
 }
 
-export default function VibecarbonHome() {
+export default function Carbon8Home() {
   return (
     <ScrollytellingProvider>
       <div className="relative min-h-screen">
@@ -77,7 +77,7 @@ export default function VibecarbonHome() {
             <FAQSection />
           </ScrollSection>
 
-          <VibecarbonCTAFooter />
+          <Carbon8CTAFooter />
         </div>
       </div>
     </ScrollytellingProvider>

@@ -1,9 +1,9 @@
 ---
 name: running-e2e-matrix
-description: Use when running vibecarbon's real-infra e2e tests (compose, compose-ha, k8s, k8s-ha; Hetzner, DigitalOcean, Linode, Vultr or Scaleway), iterating on a failing scenario, or diagnosing a deploy/verify/scale/restore/failover failure. Keywords — pnpm test:e2e:batch, test:e2e, REAL_INFRA, --scenario, --provider, --keep, iter-step, E2E_RETRY_FLAKES, vibecarbon deploy failure, "transient" Hetzner error.
+description: Use when running carbon8's real-infra e2e tests (compose, compose-ha, k8s, k8s-ha; Hetzner, DigitalOcean, Linode, Vultr or Scaleway), iterating on a failing scenario, or diagnosing a deploy/verify/scale/restore/failover failure. Keywords — pnpm test:e2e:batch, test:e2e, REAL_INFRA, --scenario, --provider, --keep, iter-step, E2E_RETRY_FLAKES, carbon8 deploy failure, "transient" Hetzner error.
 ---
 
-# Running the Vibecarbon E2E Matrix
+# Running the Carbon8 E2E Matrix
 
 The e2e matrix is the only test suite that provisions real cloud infrastructure end-to-end, on every provider the CLI supports (Hetzner, DigitalOcean, Linode, Vultr, Scaleway). It runs the full deploy → verify → scale → backup → destroy → restore → (failover) → final-destroy lifecycle for each scenario. A full matrix is ~3 hr; a single scenario is ~30–60 min.
 
@@ -53,7 +53,7 @@ Every e2e deploy opens SSH (22) and the k8s API (6443) to one address: the publi
 - **Why:** a customer's firewall admits only their operator CIDR. With port 22 open to the world, a recycled Linode IP that something on the internet keeps hitting reset sshd's key exchange outside any restart (runs 44623637422 and 44653733007, `docs/mitigations.yml` `ssh-transport-blips`). Scoped to the runner, e2e sees what a customer sees.
 - **In CI** (`CI=true` plus `-y`) the CLI never detects the address itself (`shouldAutoDetectOperatorIp`): the first deploy seeds `operatorCidrs` from `ALLOWED_SSH_IPS` and every later command keeps that list. A runner whose public address changed mid-run black-holes :22 for the rest of the run; `tests/e2e/utils/ssh-reachability.ts` names that diagnosis.
 - **On a laptop** every `-y` command also detects the address and, when it is new, adds it and patches the live firewall (`ensureOperatorIpAccess` / `applyToFirewall`, all five providers). That is what lets `iter-step.js` iterate a rig another machine deployed, or one from before your address changed.
-- **`status` never touches the allowlist.** From a new address its remote health reads come back unavailable until another step (or `vibecarbon access add <cidr>` in the rig's project dir) adds you.
+- **`status` never touches the allowlist.** From a new address its remote health reads come back unavailable until another step (or `carbon8 access add <cidr>` in the rig's project dir) adds you.
 - **Every check reaches the servers from the runner.** No e2e step dials a server's public :22 or :6443 from anywhere else, and the servers never dial each other's: k3s joins use the master's private IP, and HA replication and the standby's image copy ride WireGuard (udp/51821, admitted per peer).
 
 ## The kept-rig iteration loop (Pattern 2)
@@ -85,9 +85,9 @@ node scripts/iter-step.js hetzner/k8s-ha destroy -purge
 Long runs (20+ min) need proactive check-ins, not silent waits.
 
 - For each running scenario, schedule **4 ScheduleWakeup checkpoints** evenly spaced across its expected duration (k8s-ha ~55 min, compose-ha ~50 min, k8s ~40 min, compose ~35 min). At each wake-up, tail every in-flight log and report stage + any failures.
-- Per-scenario runner logs: `<tempDir>/<provider>-<mode>-<dnsProvider>.log` where `<tempDir>` = `$TMPDIR/vibecarbon-e2e-<runId>`.
-- Per-deploy CLI logs (the deploy CLI's own tee): `~/.vibecarbon-e2e/logs/<env>-<ts>.log`. These survive the run and are the first thing to read when a deploy/restore/failover step fails.
-- The e2e CLI home is `~/.vibecarbon-e2e`, never the developer's `~/.vibecarbon`: the runner, `iter-step.js` and `sweep-hetzner.js` set `VIBECARBON_HOME` to it (`tests/e2e/utils/e2e-home.js`), and a preset `VIBECARBON_HOME` wins. One fixed directory for all runs, so parallel runs share the uplink lock and a kept rig finds its state again. To run `vibecarbon` by hand in a kept rig's project dir, prefix it with `VIBECARBON_HOME=~/.vibecarbon-e2e`.
+- Per-scenario runner logs: `<tempDir>/<provider>-<mode>-<dnsProvider>.log` where `<tempDir>` = `$TMPDIR/carbon8-e2e-<runId>`.
+- Per-deploy CLI logs (the deploy CLI's own tee): `~/.carbon8-e2e/logs/<env>-<ts>.log`. These survive the run and are the first thing to read when a deploy/restore/failover step fails.
+- The e2e CLI home is `~/.carbon8-e2e`, never the developer's `~/.carbon8`: the runner, `iter-step.js` and `sweep-hetzner.js` set `CARBON8_HOME` to it (`tests/e2e/utils/e2e-home.js`), and a preset `CARBON8_HOME` wins. One fixed directory for all runs, so parallel runs share the uplink lock and a kept rig finds its state again. To run `carbon8` by hand in a kept rig's project dir, prefix it with `CARBON8_HOME=~/.carbon8-e2e`.
 - Per-step results land in `tests/results/e2e.db` (SQLite). `pnpm test:e2e:report` shows trends across runs.
 - ScheduleWakeup only queues one wake-up at a time — re-schedule the next one when each fires. Stop when all monitored scenarios reach a terminal status.
 
@@ -96,7 +96,7 @@ Long runs (20+ min) need proactive check-ins, not silent waits.
 This is the discipline that makes the matrix stabilize.
 
 1. **Iterate on the single failing scenario, not the full matrix.** Save the full matrix for end-of-cycle confidence checks.
-2. **Distinguish "more observability" from "real fix".** Adding diagnostics to a failing step does NOT fix the deploy. Read existing logs first (`<tempDir>/<provider>-<mode>-<dnsProvider>.log` and `~/.vibecarbon-e2e/logs/<env>-<ts>.log`) to see if the diagnostics already point at root cause before adding more.
+2. **Distinguish "more observability" from "real fix".** Adding diagnostics to a failing step does NOT fix the deploy. Read existing logs first (`<tempDir>/<provider>-<mode>-<dnsProvider>.log` and `~/.carbon8-e2e/logs/<env>-<ts>.log`) to see if the diagnostics already point at root cause before adding more.
 3. **Every "transient" / "flaky" / "Hetzner-side" error gets RCA.** Pull the actual deploy log, identify the precise failure (last successful op, last log line, hung subprocess), and ask: is anything in our code able to prevent or recover from this (timeout, retry, pre-init, idempotent cleanup)? If yes, ship the fix. Only after exhausting "is anything in our code wrong?" can you label it as truly external — and even then, document with citations (Hetzner status page, vendor docs).
 4. **Never propose e2e shortcuts customers can't reuse.** Snapshot baselines, pre-baked images, registry caches scoped to the test rig — all rejected. E2E must reproduce the customer cold-start path or it stops catching production regressions.
 5. **Own everything.** No "not ours / pre-existing" framing. Dirty files, lint errors, failing siblings — investigate and address or flag, don't wave them off.
@@ -114,7 +114,7 @@ This is the discipline that makes the matrix stabilize.
 
 - Standby db pod wedged `Init` with kubelet looping `MountVolume.MountDevice failed ... mkfs.ext4 ... does not exist and no size was specified` (DO only): the DO-CSI stale-VolumeAttachment class — k8s says attached, DO's API says attached to nothing (`droplet_ids: []`). Nothing repairs it automatically: the reseed now runs in place and never detaches the volume (#309), and `watchDbAttach` (replication.js) only fails the db rollout wait early with `StaleVolumeAttachmentError` once the signature has held for two minutes. To recover by hand, delete the VolumeAttachments referencing the db PVs (a pod bounce does NOT heal it) and expect Ready ~150s later. Mitigations.yml: `do-csi-stale-volumeattachment`.
 - `expected non-nil error with nil state during Create of ... ReservedIp` on DO (runner-classified `[infra]`): TF-bridge transient; the create usually SUCCEEDED at DO, orphaning an unassigned reserved IP no backstop can attribute — check `/v2/reserved_ips` by hand after the failure. `E2E_RETRY_FLAKES=1` is the sanctioned lever; observed as a bounded window (two consecutive hits 2026-08-28 ~19:0xZ, gone an hour later).
-- `ssl_valid` FAILING with "certificate not trusted ... Served: subject=TRAEFIK DEFAULT CERT" (since 2026-08-28): this is the STRICT check working, not a harness bug — an untrusted cert at a verify step is a real product defect (before this, verify-failover passed twice on exactly that). A standby-role cluster serving the `vibecarbon-standby-selfsigned` cert when probed DIRECTLY is by design; the DOMAIN must always serve a trusted chain.
+- `ssl_valid` FAILING with "certificate not trusted ... Served: subject=TRAEFIK DEFAULT CERT" (since 2026-08-28): this is the STRICT check working, not a harness bug — an untrusted cert at a verify step is a real product defect (before this, verify-failover passed twice on exactly that). A standby-role cluster serving the `carbon8-standby-selfsigned` cert when probed DIRECTLY is by design; the DOMAIN must always serve a trusted chain.
 
 ## Common red flags
 

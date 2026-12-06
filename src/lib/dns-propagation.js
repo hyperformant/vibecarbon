@@ -12,7 +12,7 @@ import { PUBLIC_DNS_SERVERS, publicResolver, resolvePublicA } from './deploy/pub
  * start, and if Let's Encrypt sees stale or absent records it gives up and
  * serves its self-signed default cert (cold deploy, 2026-05-19).
  *
- * @param {string} domain - The hostname to check (e.g. "vibecarbon.com")
+ * @param {string} domain - The hostname to check (e.g. "carbon8.dev")
  * @param {string} expectedIp - The IP we expect the record to point to
  * @param {number} [timeoutMs=120_000] - Total budget in ms
  * @param {object} [deps]

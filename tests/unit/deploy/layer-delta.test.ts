@@ -50,7 +50,7 @@ const CONFIG_JSON = JSON.stringify({
   rootfs: { type: 'layers', diff_ids: DIFF_IDS },
 });
 const CONFIG_BLOB = `blobs/sha256/${sha(CONFIG_JSON)}`;
-const TAG = 'vibecarbon-local/app:abc123-20261021000000';
+const TAG = 'carbon8-local/app:abc123-20261021000000';
 
 function writeFixture(dir: string) {
   mkdirSync(join(dir, 'blobs/sha256'), { recursive: true });
@@ -183,9 +183,7 @@ describe('listTargetLayers', () => {
 describe('normalizeImageRef', () => {
   it('names an image the way ctr import names it from RepoTags', () => {
     expect(normalizeImageRef('10.0.1.1:5000/app:abc')).toBe('10.0.1.1:5000/app:abc');
-    expect(normalizeImageRef('vibecarbon-local/app:abc')).toBe(
-      'docker.io/vibecarbon-local/app:abc',
-    );
+    expect(normalizeImageRef('carbon8-local/app:abc')).toBe('docker.io/carbon8-local/app:abc');
     expect(normalizeImageRef('app:abc')).toBe('docker.io/library/app:abc');
     expect(normalizeImageRef('localhost/app')).toBe('localhost/app:latest');
   });
@@ -195,10 +193,10 @@ describe('deliverySshArgs', () => {
   it('pins the per-env known_hosts and carries the shared transport opts, like the sideload did', () => {
     const args = deliverySshArgs({
       sshTarget: 'root@203.0.113.7',
-      sshKey: '/p/.vibecarbon/deploy_key_prod',
+      sshKey: '/p/.carbon8/deploy_key_prod',
     });
-    expect(args.slice(0, 2)).toEqual(['-i', '/p/.vibecarbon/deploy_key_prod']);
-    expect(args).toContain('UserKnownHostsFile=/p/.vibecarbon/known_hosts_prod');
+    expect(args.slice(0, 2)).toEqual(['-i', '/p/.carbon8/deploy_key_prod']);
+    expect(args).toContain('UserKnownHostsFile=/p/.carbon8/known_hosts_prod');
     expect(args).toContain('GlobalKnownHostsFile=/dev/null');
     expect(args).toContain('StrictHostKeyChecking=accept-new');
     // OpenSSH keeps the first value per option: 30 s must precede the shared 10 s.
@@ -252,7 +250,7 @@ describe('deliverImage', () => {
   const args = {
     tag: TAG,
     sshTarget: 'root@203.0.113.7',
-    sshKey: '/p/.vibecarbon/deploy_key_prod',
+    sshKey: '/p/.carbon8/deploy_key_prod',
     runtime: 'docker' as const,
   };
 
@@ -663,7 +661,7 @@ describe('deliverImage', () => {
       const lines = (err as Error).message.split('\n');
       expect(lines[0]).toContain(`image delivery failed: base image pull failed: ${cause}`);
       expect(lines[0]).toContain('must be public on GHCR');
-      expect(lines[0]).toMatch(/running this in the vibecarbon repo:$/);
+      expect(lines[0]).toMatch(/running this in the carbon8 repo:$/);
       expect(lines.at(-1)?.trim()).toBe('pnpm node-runtime:build-local');
     }
   });

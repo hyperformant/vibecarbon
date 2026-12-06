@@ -3,7 +3,7 @@
 The k8s Traefik Deployment has `strategy: Recreate`, like the registry and the
 replication gateway. A project gets it through its own
 `k8s/base/traefik/deployment.yaml`: a new project at create, an existing one
-from `vibecarbon upgrade`.
+from `carbon8 upgrade`.
 
 **Why:** Traefik holds hostPort 80 and 443, which fit one pod. Under the
 default rolling update a changed pod template (a new image from the version
@@ -21,7 +21,7 @@ with no error; fixed to fixed, 3 of 3.
 
 **Do not undo:** do not give a Deployment that binds a host port a rolling
 update, with or without a surge setting. A project that has not run
-`vibecarbon upgrade` since this change still has the old file and the old
+`carbon8 upgrade` since this change still has the old file and the old
 behavior: the deploy applies the project's copy and does not rewrite it.
 
 **Guard:** `tests/unit/template/host-port-recreate-census.test.ts` (every

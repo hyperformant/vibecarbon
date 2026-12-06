@@ -29,22 +29,22 @@ describe('e2eCliEnv', () => {
   it('supplies the defaults every e2e CLI child needs', () => {
     const env = e2eCliEnv({}, {}, { runnerCidr });
     // Perf markers parsed by metrics/reporter.ts.
-    expect(env.VIBECARBON_PERF).toBe('1');
+    expect(env.CARBON8_PERF).toBe('1');
     // -y deploys need an operator CIDR list: the runner's own address.
     expect(env.ALLOWED_SSH_IPS).toBe(runnerCidr);
     // Telemetry goes to a closed port, whatever the shell exported.
-    expect(env.VIBECARBON_API_BASE).toBe('http://127.0.0.1:9');
+    expect(env.CARBON8_API_BASE).toBe('http://127.0.0.1:9');
     expect(
-      e2eCliEnv({}, { VIBECARBON_API_BASE: 'https://example.com' } as NodeJS.ProcessEnv, {
+      e2eCliEnv({}, { CARBON8_API_BASE: 'https://example.com' } as NodeJS.ProcessEnv, {
         runnerCidr,
-      }).VIBECARBON_API_BASE,
+      }).CARBON8_API_BASE,
     ).toBe('http://127.0.0.1:9');
   });
 
   it('lets the real environment override a default, and a per-call value override both', () => {
-    const base = { VIBECARBON_PERF: '0' } as NodeJS.ProcessEnv;
-    expect(e2eCliEnv({}, base, { runnerCidr }).VIBECARBON_PERF).toBe('0');
-    expect(e2eCliEnv({ VIBECARBON_PERF: '1' }, base, { runnerCidr }).VIBECARBON_PERF).toBe('1');
+    const base = { CARBON8_PERF: '0' } as NodeJS.ProcessEnv;
+    expect(e2eCliEnv({}, base, { runnerCidr }).CARBON8_PERF).toBe('0');
+    expect(e2eCliEnv({ CARBON8_PERF: '1' }, base, { runnerCidr }).CARBON8_PERF).toBe('1');
   });
 
   it('mirrors the runner by aliasing HETZNER_API_TOKEN to the provider CLI var', () => {
@@ -137,7 +137,7 @@ describe('runner ↔ iter-step parity (drift guards)', () => {
     // The literals below are the copy that drifted. They belong in
     // tests/e2e/utils/e2e-env.js and nowhere else.
     expect(iterStep).not.toMatch(/ALLOWED_SSH_IPS:\s*'0\.0\.0\.0\/0/);
-    expect(iterStep).not.toMatch(/VIBECARBON_PERF:\s*'1'/);
+    expect(iterStep).not.toMatch(/CARBON8_PERF:\s*'1'/);
   });
 
   it('the ACME staging pin lives only in the shared module', () => {

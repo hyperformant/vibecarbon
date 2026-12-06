@@ -10,10 +10,10 @@ both the Docker Compose and Kubernetes deploy modes.
 | `docker-compose.observability.yml` (+ `.prod.yml`, `.override.yml`) | Compose overlay for Prometheus, Grafana, Loki, Alloy, postgres-exporter |
 | `volumes/prometheus/`, `volumes/loki/`, `volumes/alloy/`, `volumes/grafana/` | Scrape config, log pipeline, datasources, and dashboards (prod + dev variants) |
 | `volumes/db/observability-init.sh` | Creates the least-privilege `observability_ro` Postgres role (see [Security](#security)) |
-| `k8s/base/observability/` | Kubernetes manifests + a kustomization, applied as a SEPARATE unit into the `vibecarbon-observability` namespace (NOT wired into `k8s/base/kustomization.yaml` — see [Security](#security)) |
+| `k8s/base/observability/` | Kubernetes manifests + a kustomization, applied as a SEPARATE unit into the `carbon8-observability` namespace (NOT wired into `k8s/base/kustomization.yaml` — see [Security](#security)) |
 
 The `observability/` entry is added to `k8s/base/kustomization.yaml`, so a
-`kubectl apply -k k8s/base` (run by `vibecarbon deploy` on the k8s tiers) brings
+`kubectl apply -k k8s/base` (run by `carbon8 deploy` on the k8s tiers) brings
 the stack up alongside the app.
 
 ## Access
@@ -26,7 +26,7 @@ the stack up alongside the app.
   ForwardAuth requirement is dropped, but since anonymous auth is off (see
   [Security](#security)) you sign in with the Grafana admin credentials
   (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
-- **Kubernetes:** the stack runs in the `vibecarbon-observability` namespace.
+- **Kubernetes:** the stack runs in the `carbon8-observability` namespace.
   Grafana is exposed at `/admin/grafana` behind the Traefik `admin-auth`
   middleware (super-admin SSO). Prometheus (`:9090`) and Loki (`:3100`) stay
   in-cluster. See [Security](#security) for the namespace isolation.
@@ -40,20 +40,20 @@ the stack up alongside the app.
   so it cannot be spoofed through the proxy.
 - **Header trust boundary.** `GF_AUTH_PROXY_WHITELIST` restricts which source IPs
   may present the identity header. In compose, Traefik is pinned to a static IP
-  (`${DEV_SUBNET_PREFIX:-172.30.0}.10` on `vibecarbon-network` — whitelist,
+  (`${DEV_SUBNET_PREFIX:-172.30.0}.10` on `carbon8-network` — whitelist,
   static IP, and the base subnet all derive from the same variable) so the
   whitelist is exact. In k8s it is the pod CIDR as defense-in-depth; the real
   control is the NetworkPolicy.
 - **Namespace isolation (k8s).** Grafana, Prometheus and Loki run in a dedicated
-  `vibecarbon-observability` namespace with default-deny ingress, so only Traefik
+  `carbon8-observability` namespace with default-deny ingress, so only Traefik
   and the app (for `/api/health`) can reach `grafana:3000` — not the other
-  workloads in the `vibecarbon` namespace (n8n/metabase/storage/…). Grafana gets a
+  workloads in the `carbon8` namespace (n8n/metabase/storage/…). Grafana gets a
   SCOPED secret/config (only `ADMIN_EMAIL`/`ADMIN_PASSWORD`/`SITE_URL`; no
   DB or storage creds cross the boundary). **Residual risk:** only a COMPROMISED
   app pod could still forge the header (its health poll is a required path) —
   bounded, since that pod already holds the app's database role and storage key. **This applies to the
   CLI/direct k3s deploy path only.** The stack is applied there as a separate
-  kustomization (never under `k8s/base`, whose `namespace: vibecarbon` transformer
+  kustomization (never under `k8s/base`, whose `namespace: carbon8` transformer
   would undo the isolation). On the **gitops/Flux** path observability is NOT
   deployed at all yet — it is kept out of `k8s/base` (which is all Flux reconciles)
   to avoid ever shipping it un-isolated, and its Flux wiring is a tracked follow-up.
@@ -68,13 +68,13 @@ the stack up alongside the app.
   generated `OBSERVABILITY_DB_PASSWORD`. **Caveat:** like every
   `docker-entrypoint-initdb.d` script, it runs only when the database is first
   initialized — adding observability to a project with an existing db volume
-  requires `vibecarbon reset` (or manual role creation) before the exporter and
+  requires `carbon8 reset` (or manual role creation) before the exporter and
   datasource can authenticate. On k8s there is no postgres-exporter and the
   PostgreSQL datasource is omitted (the shipped dashboards use only
   Prometheus/Loki).
 
 ## Removing
 
-`vibecarbon remove observability` deletes the installed configs and the
+`carbon8 remove observability` deletes the installed configs and the
 kustomization entry. Persisted volume data (Grafana DB, Prometheus/Loki storage)
 is left in place.

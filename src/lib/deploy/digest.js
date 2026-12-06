@@ -50,7 +50,7 @@ export function digestDir(dir) {
  * Deterministic digest of an EXPLICIT set of root-relative paths (files or
  * directories). Use it instead of `digestDir` when a step consumes a subset of
  * a larger tree: the whole project dir includes
- * `.vibecarbon/deploy-state-<env>.json`, which every deploy rewrites, so the
+ * `.carbon8/deploy-state-<env>.json`, which every deploy rewrites, so the
  * gate would never skip. Paths are de-duplicated and sorted; a missing path
  * hashes as a stable "absent" marker, so appearing or vanishing busts the gate.
  *

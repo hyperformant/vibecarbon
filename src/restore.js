@@ -1,7 +1,7 @@
 /**
- * Vibecarbon Restore Command
+ * Carbon8 Restore Command
  *
- * Interactive-by-default. Bare `vibecarbon restore` walks the operator
+ * Interactive-by-default. Bare `carbon8 restore` walks the operator
  * through env selection → source selection → confirm → restore.
  * Positional and flag seeds skip the corresponding prompt. `-l` lists
  * available backups for an env without restoring (the read-only path
@@ -12,7 +12,7 @@
  * upload-and-restore; otherwise validate as an S3 backup name and
  * restore from S3.
  *
- * Form rule: vibecarbon uses single-dash flags only — see
+ * Form rule: carbon8 uses single-dash flags only. See
  * memory:feedback_cli_single_dash_flags.
  */
 
@@ -173,18 +173,18 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon restore', description: 'prompts for env and restore point' },
-    { command: 'vibecarbon restore prod -l', description: 'list available backups for prod' },
+    { command: 'carbon8 restore', description: 'prompts for env and restore point' },
+    { command: 'carbon8 restore prod -l', description: 'list available backups for prod' },
     {
-      command: 'vibecarbon restore prod -y -source latest -confirm prod',
+      command: 'carbon8 restore prod -y -source latest -confirm prod',
       description: 'restore the most-recent backup, non-interactively (prod needs -confirm)',
     },
     {
-      command: 'vibecarbon restore prod -source 2026-06-22T14:30:00Z',
+      command: 'carbon8 restore prod -source 2026-06-22T14:30:00Z',
       description: 'point-in-time recovery to a specific moment (wal-g WAL replay)',
     },
     {
-      command: 'vibecarbon restore prod -lineage 7699032860122738725 -source latest',
+      command: 'carbon8 restore prod -lineage 7699032860122738725 -source latest',
       description: "restore the backups a destroyed environment's database left",
     },
   ],
@@ -206,7 +206,7 @@ async function scaleDownApp(ip, sshKeyPath) {
       'status',
       'deployment/app',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '--timeout=60s',
     ]);
   } catch {
@@ -329,7 +329,7 @@ export async function run(args, deps = {}) {
   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // restore` from a parent directory emits the canonical message.
   const projectConfig = assertInProjectDir();
 
@@ -454,7 +454,7 @@ export async function run(args, deps = {}) {
   }
   if (backups.length === 0) {
     p.log.error(`No base backups found in ${location}: there is nothing to restore.`);
-    p.log.info(`Create one with: ${c.info(`vibecarbon backup ${envName}`)}`);
+    p.log.info(`Create one with: ${c.info(`carbon8 backup ${envName}`)}`);
     process.exit(1);
   }
 
@@ -656,8 +656,8 @@ function recordRestoredLineage(envName, lineage) {
     });
   } catch (err) {
     p.log.warn(
-      `could not record backup lineage ${lineage} in .vibecarbon/state.json ` +
-        `(${String(err?.message ?? err).split('\n')[0]}); the next vibecarbon deploy records it`,
+      `could not record backup lineage ${lineage} in .carbon8/state.json ` +
+        `(${String(err?.message ?? err).split('\n')[0]}); the next carbon8 deploy records it`,
     );
   }
 }
@@ -758,7 +758,7 @@ export async function assertComposeRestoreTargets({
     if ((await probeRoleBind({ ip, sshKeyPath, projectName })) === false) {
       throw new Error(
         `Restore refused: the db on ${ip} predates the live wal-g role (no ${WALG_ROLE_DIR} bind ` +
-          `on ${projectName}-db); run \`vibecarbon deploy ${envName}\` once (one db restart), ` +
+          `on ${projectName}-db); run \`carbon8 deploy ${envName}\` once (one db restart), ` +
           'then retry. Nothing was changed.',
       );
     }
@@ -786,7 +786,7 @@ export async function assertK8sRestoreTargets({
   serverIp,
   sshKeyPath,
   readPrimaryDbPod = () =>
-    sshKubectl(serverIp, sshKeyPath, ['-n', 'vibecarbon', 'get', 'pod', DB_POD, '-o', 'json'], {
+    sshKubectl(serverIp, sshKeyPath, ['-n', 'carbon8', 'get', 'pod', DB_POD, '-o', 'json'], {
       timeout: 30_000,
     }),
   assertStandbyReseedCapable = () => {
@@ -807,7 +807,7 @@ export async function assertK8sRestoreTargets({
   if (primaryPod && !podMountsWalgRoleDir(primaryPod)) {
     throw new Error(
       `Restore refused: the db on ${serverIp} predates the live wal-g role (no ${WALG_ROLE_DIR} ` +
-        `mount on ${DB_POD}); run \`vibecarbon deploy ${envName}\` once (one db restart), then retry. ` +
+        `mount on ${DB_POD}); run \`carbon8 deploy ${envName}\` once (one db restart), then retry. ` +
         'Nothing was changed.',
     );
   }
@@ -908,7 +908,7 @@ export async function runComposeRestore({
     recoveryConf,
     requiredBytes: base.uncompressedBytes ?? base.sizeBytes,
     assertWritable,
-    rerun: `vibecarbon restore ${envName}`,
+    rerun: `carbon8 restore ${envName}`,
   });
   s.stop('Database restored');
 
@@ -942,7 +942,7 @@ export async function runComposeRestore({
   // C2: on a failed-over env (roles swapped against the stacks, or a failover
   // after the last deploy) the standby is rebuilt by role, and that is the
   // deploy's reconverge (compose/ha-role-swap.js): restore never re-seeds there,
-  // it says why and names `vibecarbon deploy`. A failover still in flight never
+  // it says why and names `carbon8 deploy`. A failover still in flight never
   // gets here: the restore refuses up front.
   if (tierOrNull(envConfig) === 'compose-ha') {
     const primary = resolvePrimary(envConfig, { env: envName })?.entry;
@@ -954,7 +954,7 @@ export async function runComposeRestore({
       markStandbyUnproven({ environment: envName });
       p.log.warn(
         'Primary restored and serving. Skipping the standby re-seed here: this pair has ' +
-          'failed over at some point, so its standby is rebuilt by `vibecarbon deploy`, which ' +
+          'failed over at some point, so its standby is rebuilt by `carbon8 deploy`, which ' +
           'resolves the nodes by role. ' +
           composeHaStandbyResyncHint({ projectName, environment: envName, envConfig }),
       );
@@ -999,7 +999,7 @@ export async function runComposeRestore({
 
   if (basePushError) throw basePushError;
   p.log.success('Restore completed successfully');
-  p.log.info(`Verify with: ${c.info(`vibecarbon status ${envName}`)}`);
+  p.log.info(`Verify with: ${c.info(`carbon8 status ${envName}`)}`);
 }
 
 /**
@@ -1046,7 +1046,7 @@ async function pushFirstBase(s, push) {
 
 // k8s restore is wal-g-native: postgres + wal-g live in the db pod, which
 // archives WAL + base backups to S3. Restore = set the restore marker on
-// vibecarbon-infra-secrets (RESTORE_BACKUP, the base resolved here, plus the
+// carbon8-infra-secrets (RESTORE_BACKUP, the base resolved here, plus the
 // rendered recovery config) → bounce the db StatefulSet so its walg-restore
 // init container fetches that backup into a staging dir and swaps it in →
 // wait for promotion and prove the result writable → clear the marker and
@@ -1201,7 +1201,7 @@ export async function runK8sRestore({
         'restart',
         `statefulset/${DB_STATEFULSET}`,
         '-n',
-        'vibecarbon',
+        'carbon8',
       ]);
       // The bounce re-attaches the db volume on the same node: a stale
       // attachment stops the wait early, by name (watchDbAttach).
@@ -1215,7 +1215,7 @@ export async function runK8sRestore({
               'status',
               `statefulset/${DB_STATEFULSET}`,
               '-n',
-              'vibecarbon',
+              'carbon8',
               `--timeout=${rolloutTimeoutS}s`,
             ],
             { timeout: (rolloutTimeoutS + 30) * 1000, signal },
@@ -1237,9 +1237,9 @@ export async function runK8sRestore({
         `the db pod did not come back from the restore of ${base.name} within ${rolloutTimeoutS}s: ` +
           `${err instanceof Error ? err.message : String(err)}. The restore marker stays set, so the pod ` +
           `retries the restore on its next start. See why on ${serverIp}:`,
-        `  kubectl logs ${DB_POD} -c walg-restore -n vibecarbon`,
+        `  kubectl logs ${DB_POD} -c walg-restore -n carbon8`,
         'Then rerun:',
-        `  vibecarbon restore ${envName}`,
+        `  carbon8 restore ${envName}`,
       ].join('\n'),
     );
   }
@@ -1249,7 +1249,7 @@ export async function runK8sRestore({
   // 4b. Rebuild planner statistics before the app comes back. A base backup
   //     carries none: until autovacuum runs, n_live_tup reads 0 for every
   //     table and the first queries plan blind — which looks exactly like
-  //     data loss to whoever verifies the restore (vibecarbon-web
+  //     data loss to whoever verifies the restore (carbon8-web
   //     2026-09-15; same step in restoreCompose). Best-effort: the restore
   //     itself has already succeeded.
   await perfAsync('restore.analyze', async () => {
@@ -1273,7 +1273,7 @@ export async function runK8sRestore({
   //    and the previous cluster stay, the app stays down.
   const proof = await assertWritable();
   if (!PROVEN_WRITABLE_STATES.includes(proof)) {
-    const inDb = `kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} --`;
+    const inDb = `kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} --`;
     throw new Error(
       [
         `could not prove the restored database writable (write fence ${proof ?? 'unread'}), so the restore`,
@@ -1282,7 +1282,7 @@ export async function runK8sRestore({
         `  ${inDb} psql -U postgres -At -c 'SHOW default_transaction_read_only'`,
         `Then finish on ${serverIp}, one command at a time:`,
         `  ${inDb} sh -c '${RETIRE_PREVIOUS_SH}'`,
-        `  kubectl -n vibecarbon patch secret vibecarbon-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`,
+        `  kubectl -n carbon8 patch secret carbon8-infra-secrets --type=merge -p '${JSON.stringify({ stringData: restoreMarkerStringData(null) })}'`,
         `  ${inDb} sh -c '${REMOVE_DISCARD_SH}'`,
         `  ${replicasCommand({ name: 'app', replicas: APP_REPLICAS })}`,
       ].join('\n'),
@@ -1349,7 +1349,7 @@ export async function runK8sRestore({
             'database node could not be resolved from config, ' +
             'so the standby could NOT be ' +
             `re-seeded and now has a DIVERGED timeline. DR is not guaranteed. Resync with ` +
-            `\`vibecarbon deploy ${envName}\` (re-runs the verified replication setup).`,
+            `\`carbon8 deploy ${envName}\` (re-runs the verified replication setup).`,
         );
       }
 
@@ -1368,7 +1368,7 @@ export async function runK8sRestore({
           `HA restore: the primary was restored, but recreating the replication slot ` +
             `FAILED: ${err.message}\nWithout the slot the standby cannot be re-seeded and ` +
             `has a DIVERGED timeline, DR is not guaranteed. Resync with ` +
-            `\`vibecarbon deploy ${envName}\`.`,
+            `\`carbon8 deploy ${envName}\`.`,
         );
       }
       s.stop('Replication slot present on restored primary');
@@ -1398,14 +1398,14 @@ export async function runK8sRestore({
           throw new Error(
             `HA restore: the primary was restored and is serving, but the standby re-seed was ` +
               `refused: ${err.message}\nNothing on the standby moved. Once that earlier stage has ` +
-              `finished, re-seed the standby with \`vibecarbon deploy ${envName}\` (do not rerun the ` +
+              `finished, re-seed the standby with \`carbon8 deploy ${envName}\` (do not rerun the ` +
               'restore: it would restore the primary again).',
           );
         }
         throw new Error(
           `HA restore: the primary was restored and is serving, but re-seeding the standby ` +
             `FAILED: ${err.message}\nThe standby has a DIVERGED timeline and is NOT replicating, ` +
-            `DR is not guaranteed. Resync with \`vibecarbon deploy ${envName}\`.`,
+            `DR is not guaranteed. Resync with \`carbon8 deploy ${envName}\`.`,
         );
       }
       if (reseedResult === 'skipped') {
@@ -1414,7 +1414,7 @@ export async function runK8sRestore({
           'HA restore: the standby could NOT reach the restored primary to re-seed ' +
             '(cross-cluster connectivity). The standby has a DIVERGED timeline and is NOT ' +
             `replicating, DR is not guaranteed. Verify the replication firewall/network, then ` +
-            `resync with \`vibecarbon deploy ${envName}\`.`,
+            `resync with \`carbon8 deploy ${envName}\`.`,
         );
       }
       s.stop('Standby re-seeded from restored primary');
@@ -1434,7 +1434,7 @@ export async function runK8sRestore({
           `HA restore: the standby was re-seeded but streaming replication is NOT confirmed ` +
             `(last pg_stat_replication.state=${
               lastState ? JSON.stringify(lastState) : 'no replica connected'
-            }). DR is not guaranteed. Resync with \`vibecarbon deploy ${envName}\`.`,
+            }). DR is not guaranteed. Resync with \`carbon8 deploy ${envName}\`.`,
         );
       }
       s.stop('Standby streaming from restored primary: DR restored');
@@ -1449,7 +1449,7 @@ export async function runK8sRestore({
   }
 
   if (basePushError) throw basePushError;
-  p.log.info(`Verify with: ${c.info(`vibecarbon status ${envName}`)}`);
+  p.log.info(`Verify with: ${c.info(`carbon8 status ${envName}`)}`);
 }
 
 // ============================================================================

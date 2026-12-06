@@ -185,7 +185,7 @@ describe('removePulumiStackState effect', () => {
     });
     expect(keepsEntry(line)).toBe(true);
     expect(line.hint).toContain('Set HETZNER_ACCESS_KEY and HETZNER_SECRET_KEY');
-    expect(line.hint).toContain('`vibecarbon destroy civ1` again');
+    expect(line.hint).toContain('`carbon8 destroy civ1` again');
   });
 
   it('records an unverified pulumi-stack entry when a removal throws (a retained stale stack fails the next re-deploy)', async () => {
@@ -206,7 +206,7 @@ describe('removePulumiStackState effect', () => {
     const noKeys = makeCtx({ args: { purgeBackups: true } });
     await runEffect(noKeys);
     expect(noKeys.results.leaks.entries[0].hint).toContain(
-      'then run `vibecarbon destroy civ1 -purge` again to remove it',
+      'then run `carbon8 destroy civ1 -purge` again to remove it',
     );
 
     vi.stubEnv('HETZNER_ACCESS_KEY', 'test-access');
@@ -215,7 +215,7 @@ describe('removePulumiStackState effect', () => {
     const failed = makeCtx({ args: { purgeBackups: true } });
     await runEffect(failed);
     expect(failed.results.leaks.entries[0].hint).toContain(
-      'Run `vibecarbon destroy civ1 -purge` again to remove it',
+      'Run `carbon8 destroy civ1 -purge` again to remove it',
     );
   });
 

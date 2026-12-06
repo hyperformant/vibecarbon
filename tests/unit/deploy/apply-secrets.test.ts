@@ -35,23 +35,19 @@ const VALUE = 'vctest-value-that-must-never-print-0123456789';
 
 const SECRETS = [
   {
-    namespace: 'vibecarbon',
-    name: 'vibecarbon-app-secrets',
-    manifest: secretManifest('vibecarbon-app-secrets', { BETTER_AUTH_SECRET: VALUE }),
+    namespace: 'carbon8',
+    name: 'carbon8-app-secrets',
+    manifest: secretManifest('carbon8-app-secrets', { BETTER_AUTH_SECRET: VALUE }),
   },
   {
-    namespace: 'vibecarbon',
-    name: 'vibecarbon-infra-secrets',
-    manifest: secretManifest('vibecarbon-infra-secrets', { POSTGRES_PASSWORD: VALUE }),
+    namespace: 'carbon8',
+    name: 'carbon8-infra-secrets',
+    manifest: secretManifest('carbon8-infra-secrets', { POSTGRES_PASSWORD: VALUE }),
   },
   {
-    namespace: 'vibecarbon-observability',
+    namespace: 'carbon8-observability',
     name: 'grafana-secrets',
-    manifest: secretManifest(
-      'grafana-secrets',
-      { ADMIN_PASSWORD: VALUE },
-      'vibecarbon-observability',
-    ),
+    manifest: secretManifest('grafana-secrets', { ADMIN_PASSWORD: VALUE }, 'carbon8-observability'),
   },
 ];
 

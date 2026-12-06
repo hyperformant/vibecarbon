@@ -1,7 +1,7 @@
 /**
  * Unit tests for lib/tracker.js — step timing + persistent per-command logs.
  * Every deploy-side command threads a tracker; a regression here silently
- * breaks the timing tables and the ~/.vibecarbon step logs operators use for
+ * breaks the timing tables and the ~/.carbon8 step logs operators use for
  * post-mortems, so the recording semantics get pinned.
  */
 
@@ -95,7 +95,7 @@ describe('createTracker', () => {
     const { elapsed, formatted, logPath } = tracker.finish();
     expect(elapsed).toBeGreaterThan(0);
     expect(formatted).toMatch(/^\d+s$|^\d+m \d+s$/);
-    expect(logPath).toContain(join('.vibecarbon', 'logs'));
+    expect(logPath).toContain(join('.carbon8', 'logs'));
     expect(logPath).toContain('deploy-prod-');
     // Settle the async log stream before afterEach removes the temp dir.
     await readLogWhenFlushed(logPath as string, 'Finished:');
@@ -111,7 +111,7 @@ describe('createTracker', () => {
     const { logPath } = tracker.finish();
 
     const log = await readLogWhenFlushed(logPath as string, 'Finished:');
-    expect(log).toContain('=== vibecarbon backup ===');
+    expect(log).toContain('=== carbon8 backup ===');
     expect(log).toContain('environment: stage');
     expect(log).toContain('START  reading backups');
     expect(log).toContain('DONE   backups read');
@@ -173,7 +173,7 @@ describe('createTracker', () => {
   });
 
   it('survives an unwritable log location (logPath null, no throw)', () => {
-    // Point cwd at a location where .vibecarbon/logs cannot be created.
+    // Point cwd at a location where .carbon8/logs cannot be created.
     process.chdir('/');
     const tracker = createTracker('status');
     const s = tracker.spinner();

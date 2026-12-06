@@ -120,7 +120,7 @@ describe('compose-HA deploy: the lineage check before the reseed (final review I
   const seed = (ha: Record<string, unknown>) => {
     dir = createTempDir('vc-lineage-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({ projectName: 'myapp', environments: { prod: { ha } } }),
     );
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
@@ -154,7 +154,7 @@ describe('compose-HA deploy: the lineage check before the reseed (final review I
     h.lineage['203.0.113.20'] = 'ready=0\nlineage=\n';
     const err = await run().catch((e) => e);
     expect(String(err?.message)).toMatch(
-      /rebuild its db on the STANDBY server \(never the primary\) with `docker rm -f myapp-db` then `docker volume rm myapp_db_data` and then `vibecarbon deploy prod` seeds it from the primary \(docs\/technical\.md, "Rebuilding a compose-ha standby whose db cannot start"\)/,
+      /rebuild its db on the STANDBY server \(never the primary\) with `docker rm -f myapp-db` then `docker volume rm myapp_db_data` and then `carbon8 deploy prod` seeds it from the primary \(docs\/technical\.md, "Rebuilding a compose-ha standby whose db cannot start"\)/,
     );
     expect(h.reseed).not.toHaveBeenCalled();
   });
@@ -162,7 +162,7 @@ describe('compose-HA deploy: the lineage check before the reseed (final review I
   it('an unrecorded promotion still refuses, before the reseed', async () => {
     seed({ enabled: true });
     await expect(run()).rejects.toThrow(
-      /standby 203\.0\.113\.20 looks promoted outside vibecarbon[\s\S]*timeline 3[\s\S]*timeline 2[\s\S]*Nothing was staged or stopped/,
+      /standby 203\.0\.113\.20 looks promoted outside carbon8[\s\S]*timeline 3[\s\S]*timeline 2[\s\S]*Nothing was staged or stopped/,
     );
     expect(h.reseed).not.toHaveBeenCalled();
   });
@@ -172,7 +172,7 @@ describe('compose-HA deploy: the lineage check before the reseed (final review I
       enabled: true,
       discardableStandby: { ...RECORD, systemIdentifier: '7000000000000000009' },
     });
-    await expect(run()).rejects.toThrow(/looks promoted outside vibecarbon/);
+    await expect(run()).rejects.toThrow(/looks promoted outside carbon8/);
     expect(h.reseed).not.toHaveBeenCalled();
     expect(haOnDisk().discardableStandby).toBeTruthy();
   });

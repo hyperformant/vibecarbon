@@ -19,8 +19,8 @@ const { DeployKeyMissingError, recordsServers, requireDeployKey } = await import
 /** A project dir, with the deploy key's halves written as asked. */
 function project({ privateKey = false, publicKey = false } = {}) {
   const dir = createTempDir('deploy-key-');
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
-  const keyPath = join(dir, '.vibecarbon', 'deploy_key_prod');
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
+  const keyPath = join(dir, '.carbon8', 'deploy_key_prod');
   if (privateKey) writeFileSync(keyPath, 'PRIVATE', { mode: 0o600 });
   if (publicKey) writeFileSync(`${keyPath}.pub`, 'ssh-ed25519 AAAA test');
   return { dir, keyPath };
@@ -78,8 +78,8 @@ describe('requireDeployKey', () => {
 
   it('an env with servers and no key here stops, naming the file, where it lives, and the rerun', () => {
     const message = refusal();
-    expect(message).toContain('.vibecarbon/deploy_key_prod');
-    expect(message).toContain('.vibecarbon/deploy_key_prod.pub');
+    expect(message).toContain('.carbon8/deploy_key_prod');
+    expect(message).toContain('.carbon8/deploy_key_prod.pub');
     expect(message).toMatch(/machine that deployed prod/);
     expect(message).toContain('would replace them and lose the data on them');
     expect(message).not.toContain('—');
@@ -88,8 +88,8 @@ describe('requireDeployKey', () => {
   it('names the way out when the key is gone for good or the servers are: a destroy, which works without the key, removes what still runs, and keeps the backups', () => {
     const lines = refusal().split('\n');
     // Each command on its own line, nothing after it, so each copies whole.
-    expect(lines).toContain('  vibecarbon deploy prod');
-    expect(lines.at(-1)).toBe('  vibecarbon destroy prod -force');
+    expect(lines).toContain('  carbon8 deploy prod');
+    expect(lines.at(-1)).toBe('  carbon8 destroy prod -force');
     const prose = lines.filter((l) => !l.startsWith('  ')).join(' ');
     expect(prose).toMatch(/If that key is gone for good, or those servers no longer exist/);
     expect(prose).toMatch(/Destroy works without the key/);
@@ -125,13 +125,13 @@ describe('requireDeployKey', () => {
         keyPath: onlyPublic.keyPath,
         cwd: onlyPublic.dir,
       }),
-    ).toThrow(/\.vibecarbon\/deploy_key_prod is missing/);
+    ).toThrow(/\.carbon8\/deploy_key_prod is missing/);
   });
 
   it('an HA stack name is named by its environment, as the operator types it', () => {
     const { dir, keyPath } = project();
     expect(() =>
       requireDeployKey({ environment: 'prod-primary', envConfig: k8sHaEnv, keyPath, cwd: dir }),
-    ).toThrow(/\n {2}vibecarbon deploy prod\n[\s\S]*\n {2}vibecarbon destroy prod -force$/);
+    ).toThrow(/\n {2}carbon8 deploy prod\n[\s\S]*\n {2}carbon8 destroy prod -force$/);
   });
 });

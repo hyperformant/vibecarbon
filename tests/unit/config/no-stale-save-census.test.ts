@@ -10,7 +10,7 @@ import {
 import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 
 /**
- * Census: every write to .vibecarbon.json is one locked read-modify-write
+ * Census: every write to .carbon8.json is one locked read-modify-write
  * through updateProjectConfig, and no mutator writes back stale state
  * (backup/restore integrity M6).
  *
@@ -129,7 +129,7 @@ const lines = (pattern: RegExp, exempt: string[] = []) =>
         .map(({ line, n }) => `${rel}:${n}: ${line.trim()}`),
     );
 
-describe('.vibecarbon.json has one writer', () => {
+describe('.carbon8.json has one writer', () => {
   it('no module outside lib/config.js calls or imports saveProjectConfig', () => {
     expect(
       lines(/\bsaveProjectConfig\b/, [CONFIG]),
@@ -141,7 +141,7 @@ describe('.vibecarbon.json has one writer', () => {
   it('lib/config.js keeps saveProjectConfig internal and exports CONFIG_FILE', () => {
     const config = sources.find(({ rel }) => rel === CONFIG)?.text ?? '';
     expect(config).not.toMatch(/export\s+function\s+saveProjectConfig\b/);
-    expect(config).toContain("export const CONFIG_FILE = '.vibecarbon.json';");
+    expect(config).toContain("export const CONFIG_FILE = '.carbon8.json';");
   });
 
   it('the manifest half writes through updateProjectConfig too (no saveManifest)', () => {
@@ -185,12 +185,12 @@ describe('the census catches the shapes it exists for', () => {
 
   it('a hand-built path to the file, in either style', () => {
     expect(
-      literalOffenders(src("fs.writeFileSync(join(process.cwd(), '.vibecarbon.json'), x);")),
+      literalOffenders(src("fs.writeFileSync(join(process.cwd(), '.carbon8.json'), x);")),
     ).toHaveLength(1);
-    expect(
-      literalOffenders(src(['const p = `$', '{cwd}/.vibecarbon.json`;'].join(''))),
-    ).toHaveLength(1);
-    expect(literalOffenders(src("p.log.info('edit .vibecarbon.json and rerun');"))).toEqual([]);
+    expect(literalOffenders(src(['const p = `$', '{cwd}/.carbon8.json`;'].join('')))).toHaveLength(
+      1,
+    );
+    expect(literalOffenders(src("p.log.info('edit .carbon8.json and rerun');"))).toEqual([]);
   });
 
   it('a write through a path variable in a module that names CONFIG_FILE', () => {

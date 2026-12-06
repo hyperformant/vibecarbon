@@ -187,7 +187,7 @@ describe('terminology census', () => {
   });
 
   it('no doc mentions VITE_ENABLED_LANGUAGES — the mechanism no longer exists in code', () => {
-    // Language selection moved to `vibecarbon configure globalization`
+    // Language selection moved to `carbon8 configure globalization`
     // (2026-08-13); no build-time env var gates locales any more. Because the
     // name is absent from the code paths that could implement it, ANY doc hit
     // is drift by construction — there is nothing it could correctly be
@@ -224,7 +224,7 @@ describe('terminology census', () => {
     expect(
       offenders,
       `These docs still describe VITE_ENABLED_LANGUAGES: ${offenders.join(', ')}. ` +
-        'Point them at `vibecarbon configure globalization` instead.',
+        'Point them at `carbon8 configure globalization` instead.',
     ).toEqual([]);
   });
 
@@ -260,7 +260,7 @@ describe('terminology census', () => {
   });
 
   it('carries no retired tier names, FSL / Fair Source, or per-project price language', () => {
-    // Vibecarbon is MIT with no tiers and no subscription. Every doc surface,
+    // Carbon8 is MIT with no tiers and no subscription. Every doc surface,
     // the generated project's own docs and the whole template locale stay
     // clear of the retired model. (The app's own billing strings in the
     // locale describe the user's customers, so the price pattern is scoped
@@ -323,7 +323,7 @@ describe('terminology census', () => {
   it('self-repo raw.githubusercontent.com asset URLs name the current org, never a stale one', () => {
     for (const rel of SURFACES) {
       expect(readRepoFile(rel), rel).not.toMatch(
-        /raw\.githubusercontent\.com\/(?!hyperformant\/)[^/]+\/vibecarbon/i,
+        /raw\.githubusercontent\.com\/(?!hyperformant\/)[^/]+\/carbon8/i,
       );
     }
   });
@@ -495,36 +495,13 @@ describe('terminology census', () => {
     ).toEqual([]);
   });
 
-  it("banner-generator.py's COPY block names no provider and no banned framing; README's banner alt matches the script's ALT string", () => {
-    const bannerText = readRepoFile('scripts', 'banner-generator.py');
-    const start = bannerText.indexOf(
-      '# ---------------------------------------------------------------- copy',
-    );
-    const end = bannerText.indexOf(
-      '# ---------------------------------------------------------------- theme tokens',
-    );
-    expect(start).toBeGreaterThan(0);
-    expect(end).toBeGreaterThan(start);
-    const copyBlock = bannerText.slice(start, end);
-
-    expect(copyBlock).not.toMatch(/Hetzner|DigitalOcean|Linode|Vultr|Scaleway/i);
-    expect(copyBlock).not.toMatch(
-      /open[- ]source|\bDiamond\b|reference[- ]provider|servers? you own|two cloud|hyperscaler|answers to you|scaled at cost|visible all the way down|GDPR|SOC ?2|HIPAA|PCI[- ]DSS|ISO ?27001|CCPA/i,
-    );
-
-    // ALT is a parenthesized Python string literal (possibly concatenated
-    // across lines); extract and join the pieces the same way Python's
-    // implicit concatenation would, then compare against README's alt text.
-    const altAssignment = bannerText.match(/ALT = \(([\s\S]*?)\)/);
-    expect(altAssignment).not.toBeNull();
-    const scriptAlt = [...(altAssignment as RegExpMatchArray)[1].matchAll(/"([^"]*)"/g)]
-      .map((m) => m[1])
-      .join('');
-    const readmeAltMatch = readRepoFile('README.md').match(
-      /src="[^"]*banner-light\.svg" alt="([^"]*)"/,
-    );
-    expect(readmeAltMatch).not.toBeNull();
-    expect((readmeAltMatch as RegExpMatchArray)[1]).toBe(scriptAlt);
+  it("the README banners are the app's logo lockups, byte for byte, under the product's name", () => {
+    for (const theme of ['light', 'dark']) {
+      expect(readRepoFile('docs', 'assets', `banner-${theme}.svg`), theme).toBe(
+        readRepoFile('carbon', 'src', 'client', 'assets', `logo-${theme}.svg`),
+      );
+    }
+    expect(readRepoFile('README.md')).toMatch(/src="[^"]*banner-light\.svg" alt="Carbon8"/);
   });
 
   it("every locale's landing.hero.subheading is exactly 2 sentences", () => {

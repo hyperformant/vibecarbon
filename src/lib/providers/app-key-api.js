@@ -5,7 +5,7 @@
 
 /**
  * The key's label: names the bucket it was minted for, so an operator can
- * tell vibecarbon's app keys apart in the console. Cut to the provider's
+ * tell carbon8's app keys apart in the console. Cut to the provider's
  * label limit.
  * @param {string} bucket
  * @param {number} max

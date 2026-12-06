@@ -5,9 +5,9 @@ import { readRepoFile } from '../../_shared/source-files.js';
 
 /**
  * The database has no public port. Operators reach it through
- * `vibecarbon shell` / SSH, and compose-ha replication runs over WireGuard
+ * `carbon8 shell` / SSH, and compose-ha replication runs over WireGuard
  * (5433, never a provider firewall rule here). So no compose firewall may
- * open 5432 or 6543, and `vibecarbon access` rewrites only SSH and the k8s
+ * open 5432 or 6543, and `carbon8 access` rewrites only SSH and the k8s
  * API.
  *
  * The rules are checked as the programs build them, not as source text:

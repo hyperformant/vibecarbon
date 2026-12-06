@@ -1,6 +1,6 @@
 /**
  * The app reads the host's restart state from `/host-status/state.json`, a file
- * the host reporter writes at `/run/vibecarbon-host/state.json`.
+ * the host reporter writes at `/run/carbon8-host/state.json`.
  *
  * Like the wal-g role bind (compose-role-bind.test.ts), the bind is the
  * DIRECTORY, read-only: the reporter replaces the file atomically (a new
@@ -42,7 +42,7 @@ const COMPOSE_FILES = [
 describe('compose prod overlay: the host status bind', () => {
   it('the app gets the host state directory, read-only, with no Z', () => {
     expect(load('carbon/docker-compose.prod.yml').services.app.volumes).toEqual([
-      '/run/vibecarbon-host:/host-status:ro',
+      '/run/carbon8-host:/host-status:ro',
     ]);
   });
 

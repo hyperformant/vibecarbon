@@ -41,14 +41,14 @@ describe('db init containers reach no peer', () => {
 
   it('no manifest under carbon/k8s/base references the seed ConfigMap', () => {
     const hits = sourceFiles(BASE).filter((f) =>
-      readFileSync(f, 'utf-8').includes('vibecarbon-seed-standby'),
+      readFileSync(f, 'utf-8').includes('carbon8-seed-standby'),
     );
     expect(hits).toEqual([]);
   });
 
   it('no deploy source renders or applies the seed ConfigMap', () => {
     const hits = sourceFiles(join(REPO_ROOT, 'src')).filter(
-      (f) => f.endsWith('.js') && readFileSync(f, 'utf-8').includes('vibecarbon-seed-standby'),
+      (f) => f.endsWith('.js') && readFileSync(f, 'utf-8').includes('carbon8-seed-standby'),
     );
     expect(hits).toEqual([]);
   });

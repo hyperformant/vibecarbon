@@ -152,7 +152,7 @@ export function assertPulumiSupportsWorkerJoinTrigger(tier, installed) {
  * test) and registered as RUNTIME_DETECTION in the operator-env census.
  */
 const SKIP_CONFIG_SHAPES_HINT =
-  'Set VIBECARBON_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format.';
+  'Set CARBON8_SKIP_CONFIG_SHAPES=1 to downgrade shape problems to warnings if a provider changed its token format.';
 
 /**
  * What `checkOperatorConfig` accepts as `env`: one bag, or the ordered array
@@ -199,7 +199,7 @@ export function operatorCheckEnvs(cwd, env = process.env) {
  * `operatorCheckEnvs` array. A caller before an interactive prompt passes
  * `presence: false`.
  *
- * Under `VIBECARBON_SKIP_CONFIG_SHAPES=1` shape problems only `console.warn`
+ * Under `CARBON8_SKIP_CONFIG_SHAPES=1` shape problems only `console.warn`
  * (this module stays free of @clack/prompts); presence problems still throw.
  *
  * @param {Iterable<string>} scopes - config-registry.js scopes to validate.
@@ -213,7 +213,7 @@ export function assertOperatorConfig(
   let { problems } = checkOperatorConfig(scopes, { env, presence, keys });
   if (problems.length === 0) return;
 
-  if (process.env.VIBECARBON_SKIP_CONFIG_SHAPES === '1') {
+  if (process.env.CARBON8_SKIP_CONFIG_SHAPES === '1') {
     // `checkOperatorConfig` messages are exactly `<KEY> is not set` or
     // `<KEY> looks wrong: …` (see readOperatorVar/validateOperatorValue) —
     // the latter is the shape class this hatch downgrades.
@@ -222,7 +222,7 @@ export function assertOperatorConfig(
     if (shape.length > 0) {
       console.warn(
         [
-          'Configuration shape problems ignored (VIBECARBON_SKIP_CONFIG_SHAPES=1):',
+          'Configuration shape problems ignored (CARBON8_SKIP_CONFIG_SHAPES=1):',
           ...shape.map((p) => `  - ${p}`),
         ].join('\n'),
       );
@@ -331,7 +331,7 @@ export function checkDeployPrerequisites(
 }
 
 /**
- * Why this project cannot be deployed until `vibecarbon upgrade` restores
+ * Why this project cannot be deployed until `carbon8 upgrade` restores
  * its files, or null when it can: it lacks a file the deploy cannot run
  * without. docker-compose.yml, which every project ships whatever its deploy
  * mode: the bundle copies only the files it finds, so a compose deploy
@@ -352,8 +352,8 @@ export function projectUpgradeProblem(cwd, { read = readFileOrNull, tier = null 
   const missing = needed.find((rel) => read(join(cwd, rel)) === null);
   if (!missing) return null;
   return (
-    `This project has no ${missing}, which every vibecarbon project ships. ` +
-    'Run `vibecarbon upgrade` first to restore the project files, then deploy again.'
+    `This project has no ${missing}, which every carbon8 project ships. ` +
+    'Run `carbon8 upgrade` first to restore the project files, then deploy again.'
   );
 }
 

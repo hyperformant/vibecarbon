@@ -1,5 +1,5 @@
 /**
- * Pure planning helpers for `vibecarbon scale` (k8s / k8s-ha).
+ * Pure planning helpers for `carbon8 scale` (k8s / k8s-ha).
  *
  * These functions carry NO side effects — no clack prompts, no SSH, no fetch,
  * no Pulumi. They translate parsed flags and resolved config into the plain
@@ -15,7 +15,7 @@ import { DEFAULT_WORKER_MAX, DEFAULT_WORKER_MIN } from './deploy/utils.js';
 
 /**
  * The per-role server types an existing k8s environment runs, from
- * .vibecarbon.json: each role's own type, else the unified `serverType`, else
+ * .carbon8.json: each role's own type, else the unified `serverType`, else
  * the provider's default. `scale` and `convergeClusterInfra` both reuse these
  * for every role a run does not override, so the formula lives once here.
  *
@@ -32,7 +32,7 @@ function currentRoleTypes(Provider, envConfig) {
   };
 }
 
-/** Short override key (scale's newValues) → the .vibecarbon.json key it replaces. */
+/** Short override key (scale's newValues) → the .carbon8.json key it replaces. */
 const ROLE_TYPE_KEYS = /** @type {const} */ ([
   ['masterType', 'masterServerType'],
   ['dbType', 'dbServerType'],
@@ -42,8 +42,8 @@ const ROLE_TYPE_KEYS = /** @type {const} */ ([
 /**
  * Refuse an ARM type persisted for any role `overrides` does not replace,
  * with the same guard message a flag gets. Persisted types passed the deploy
- * guard, but a hand edit of .vibecarbon.json afterwards would otherwise reach
- * Pulumi unchecked. vibecarbon is x86-64 only; see src/lib/deploy/platform.js.
+ * guard, but a hand edit of .carbon8.json afterwards would otherwise reach
+ * Pulumi unchecked. carbon8 is x86-64 only; see src/lib/deploy/platform.js.
  * Throws the provider's guard error; callers in an interactive flow print it
  * with p.log.error and exit 1.
  *
@@ -58,7 +58,7 @@ export function assertPersistedRoleTypes(Provider, envConfig, overrides = {}) {
     if (overrides[short] != null) continue;
     Provider.assertAmd64ServerType(
       current[short],
-      `.vibecarbon/state.json ${envConfig[long] ? long : 'serverType'}`,
+      `.carbon8/state.json ${envConfig[long] ? long : 'serverType'}`,
     );
   }
   return current;

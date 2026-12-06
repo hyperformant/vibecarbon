@@ -3,7 +3,7 @@ kind: Service
 metadata:
   name: prometheus
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 spec:
   type: ClusterIP
@@ -13,4 +13,4 @@ spec:
       protocol: TCP
       name: http
   selector:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus

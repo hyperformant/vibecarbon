@@ -1,8 +1,8 @@
 /**
- * vibecarbon reset
+ * carbon8 reset
  *
  * Wrapper around `<pm> dev:reset` that auto-detects the project's package manager.
- * Removes containers, volumes, and locally-built images. Run `vibecarbon up` afterward to restart.
+ * Removes containers, volumes, and locally-built images. Run `carbon8 up` afterward to restart.
  */
 
 import * as p from '@clack/prompts';
@@ -20,7 +20,7 @@ export const SPEC = {
   description: [
     "Detects the project's package manager and runs the dev:reset script,",
     'which removes containers, Docker volumes, and locally-built images.',
-    'Run `vibecarbon up` afterward to restart.',
+    'Run `carbon8 up` afterward to restart.',
     '',
     'WARNING: All local database data will be lost.',
   ].join('\n'),
@@ -37,8 +37,8 @@ export async function run(args = []) {
 
   const yes = !!values.y;
 
-  // Project guard runs first so an accidental `vibecarbon reset` from a
-  // parent directory emits the canonical "not in a Vibecarbon project"
+  // Project guard runs first so an accidental `carbon8 reset` from a
+  // parent directory emits the canonical "not in a Carbon8 project"
   // message instead of a confusing package.json error.
   assertInProjectDir();
 

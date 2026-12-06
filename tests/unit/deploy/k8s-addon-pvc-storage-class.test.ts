@@ -9,7 +9,7 @@ import {
 import { REPO_ROOT, readRepoFile, sourceFiles } from '../../_shared/source-files.js';
 import { adoptTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
-// renderK8sBase renders the vibecarbon-tls Certificate from these.
+// renderK8sBase renders the carbon8-tls Certificate from these.
 const TEST_TLS = {
   dnsNames: ['app.example.test'],
   issuerName: 'letsencrypt-prod',

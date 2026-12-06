@@ -4,7 +4,7 @@ kind: Middleware
 metadata:
   name: security-headers
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   headers:
     browserXssFilter: true
@@ -27,7 +27,7 @@ kind: Middleware
 metadata:
   name: strip-proxy-headers
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   headers:
     customRequestHeaders:
@@ -47,7 +47,7 @@ kind: Middleware
 metadata:
   name: internal-only
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   ipAllowList:
     sourceRange:
@@ -59,7 +59,7 @@ kind: Middleware
 metadata:
   name: redirect-https
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   redirectScheme:
     scheme: https
@@ -70,7 +70,7 @@ kind: Middleware
 metadata:
   name: strip-admin-n8n-prefix
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   stripPrefix:
     prefixes:
@@ -81,7 +81,7 @@ kind: Middleware
 metadata:
   name: strip-admin-metabase-prefix
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   stripPrefix:
     prefixes:
@@ -92,7 +92,7 @@ kind: Middleware
 metadata:
   name: strip-admin-traefik-prefix
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   stripPrefix:
     prefixes:
@@ -105,7 +105,7 @@ kind: Middleware
 metadata:
   name: admin-auth
   labels:
-    app: vibecarbon
+    app: carbon8
 spec:
   forwardAuth:
     address: http://app:3000/api/_internal/verify-role?role=super_admin

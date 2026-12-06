@@ -3,7 +3,7 @@
  * (see tests/e2e/checks/cloud-firewall.ts's module doc for the fwtest RCA
  * this closes). Exercises found/not-found/attached/unattached/error paths
  * against a mocked provider (no real Hetzner/DigitalOcean calls), plus the
- * `.vibecarbon.json` server-name resolution that handles both the compose
+ * `.carbon8.json` server-name resolution that handles both the compose
  * (role-labeled `name` + separate `providerServerName`) and compose-ha
  * (already-real `name`) persisted shapes.
  */
@@ -173,7 +173,7 @@ describe('resolveComposeFirewallServers', () => {
   });
 
   const write = (obj: unknown) =>
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(obj), 'utf-8');
+    writeFileSync(join(dir, '.carbon8.json'), JSON.stringify(obj), 'utf-8');
 
   it('prefers providerServerName over the role-labeled name (compose single-server shape)', () => {
     write({

@@ -403,7 +403,7 @@ describe.skipIf(!dbTestsEnabled)('auth (real database)', () => {
         )
       ).rows[0];
 
-    // /api/health's adminReady (what `vibecarbon deploy` waits for).
+    // /api/health's adminReady (what `carbon8 deploy` waits for).
     it('reports the admin ready only when it can sign in', () => {
       expect(adminStatusAfter('created')).toBe('ready');
       expect(adminStatusAfter('promoted')).toBe('ready');

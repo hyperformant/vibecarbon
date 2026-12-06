@@ -20,7 +20,7 @@ import { serverCreatePattern } from '../../e2e/utils/deploy-time.js';
  *
  * Without it the bridged provider's own default applies (hcloud 90m,
  * DigitalOcean and Vultr 60m), and on 2026-10-20 a Hetzner create stuck at
- * progress 0 held `vibecarbon deploy` for more than 70 minutes with no output.
+ * progress 0 held `carbon8 deploy` for more than 70 minutes with no output.
  * See src/lib/iac/create-timeout.js for the bound and its evidence.
  *
  * Checked as the programs build their resources, not as source text: each

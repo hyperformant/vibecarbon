@@ -3,22 +3,22 @@ kind: ServiceAccount
 metadata:
   name: backup-sa
   labels:
-    app: vibecarbon-backup
+    app: carbon8-backup
     component: backup
 ---
 # The backup CronJob runs `kubectl exec` into the db pod to invoke
 # wal-g backup-push (wal-g needs local PGDATA access). That requires
-# pods/exec in the vibecarbon namespace. `pods` get/list is needed so
+# pods/exec in the carbon8 namespace. `pods` get/list is needed so
 # `kubectl exec statefulset/...` can resolve the pod. `secrets` get on the
-# vibecarbon-tls Secret alone lets the job save the TLS certificate beside the
+# carbon8-tls Secret alone lets the job save the TLS certificate beside the
 # base backup (the TLS snapshot step in cronjob.yaml); no other Secret.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: backup-exec
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
-    app: vibecarbon-backup
+    app: carbon8-backup
     component: backup
 rules:
   - apiGroups: [""]
@@ -33,20 +33,20 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get"]
-    resourceNames: ["vibecarbon-tls"]
+    resourceNames: ["carbon8-tls"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: backup-exec
-  namespace: vibecarbon
+  namespace: carbon8
   labels:
-    app: vibecarbon-backup
+    app: carbon8-backup
     component: backup
 subjects:
   - kind: ServiceAccount
     name: backup-sa
-    namespace: vibecarbon
+    namespace: carbon8
 roleRef:
   kind: Role
   name: backup-exec

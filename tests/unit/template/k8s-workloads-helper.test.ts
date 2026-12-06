@@ -266,8 +266,8 @@ describe('admin-auth asks the app for a super_admin, at the app itself', () => {
 
   it.each([
     'http://app:3000/api/_internal/verify-role?role=super_admin',
-    'http://app.vibecarbon:3000/api/_internal/verify-role?role=super_admin',
-    'http://app.vibecarbon.svc.cluster.local:3000/api/_internal/verify-role?role=super_admin',
+    'http://app.carbon8:3000/api/_internal/verify-role?role=super_admin',
+    'http://app.carbon8.svc.cluster.local:3000/api/_internal/verify-role?role=super_admin',
   ])('passes %s', (address) => {
     expect(adminAuthProblems(middleware(address))).toEqual([]);
   });

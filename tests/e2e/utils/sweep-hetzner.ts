@@ -63,7 +63,7 @@ async function defaultObjectStorageByRegion(
 }
 
 /**
- * Sweep for orphaned cloud resources that `vibecarbon destroy` may have missed.
+ * Sweep for orphaned cloud resources that `carbon8 destroy` may have missed.
  *
  * Catches three categories of leaks:
  * 1. Scale "-new" servers: created during blue-green migration, lost if scale fails
@@ -448,7 +448,7 @@ export async function sweepOrphanedHetznerResources(
   // 2c. Delete Floating IPs whose name matches this test project. Hetzner
   // caps a project at 10 floating IPs by default — exactly the number a
   // single matrix run consumes (1 k8s + 2 k8s-ha) over 3-4 runs. When
-  // Pulumi destroy can't run (failed deploy → no env in .vibecarbon.json
+  // Pulumi destroy can't run (failed deploy → no env in .carbon8.json
   // → no s3Config in projectConfig → orphan-detection finds nothing,
   // observed 2026-04-26 matrix runs #2 + #3), the FIP outlives the
   // servers and the next deploy fails with `Floating IP limit exceeded`.
@@ -581,7 +581,7 @@ export async function sweepOrphanedHetznerResources(
     console.warn(`${tag} [sweep] S3 cleanup failed: ${e instanceof Error ? e.message : e}`);
   }
 
-  // Regression banner. Sweep is the safety net behind `vibecarbon destroy`;
+  // Regression banner. Sweep is the safety net behind `carbon8 destroy`;
   // every non-zero category is destroy silently no-op'ing on that resource
   // type (PR 1BD shipped after this signal stayed buried for 5+ runs).
   // Single warn-level line so subagents grepping `grep -E '\[sweep\] REGRESSION'`
@@ -607,7 +607,7 @@ export async function sweepOrphanedHetznerResources(
       `ssh-keys=${counts.sshKeys}`,
     ].join(', ');
     console.warn(
-      `${tag} [sweep] REGRESSION: destroy left ${totalOrphans} orphan resource(s) (${breakdown}). vibecarbon destroy did not free these — fix the corresponding destroy code path.`,
+      `${tag} [sweep] REGRESSION: destroy left ${totalOrphans} orphan resource(s) (${breakdown}). carbon8 destroy did not free these — fix the corresponding destroy code path.`,
     );
   } else if (enumFailed) {
     // counts==0 but enumeration failed at least once — we did NOT verify.

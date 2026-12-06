@@ -4,8 +4,8 @@
  *
  * (The k8s CronJob once hardcoded its schedule and retention, so the flags
  * worked on compose only.) The committed k8s/base is shared by every
- * environment, so the CronJob is deploy-owned: Flux's vibecarbon-base drops
- * it, retention lives in a per-cluster vibecarbon-backup-settings ConfigMap,
+ * environment, so the CronJob is deploy-owned: Flux's carbon8-base drops
+ * it, retention lives in a per-cluster carbon8-backup-settings ConfigMap,
  * and render-backup-settings.mjs fills both in.
  *
  * - the walk (tests/unit/helpers/runtime-reach-walk.ts) proves each field is
@@ -136,12 +136,12 @@ describe('the configured backup renders into both runtimes, per environment', ()
     expect(pick(staging)).toEqual({
       schedule: '0 */6 * * *',
       days: '14',
-      cm: 'vibecarbon-backup-settings',
+      cm: 'carbon8-backup-settings',
     });
     expect(pick(prod)).toEqual({
       schedule: '30 4 * * *',
       days: '90',
-      cm: 'vibecarbon-backup-settings',
+      cm: 'carbon8-backup-settings',
     });
   });
 
@@ -182,7 +182,7 @@ describe('the configured backup renders into both runtimes, per environment', ()
     const ref = c.env.find((e) => e.name === 'BACKUP_RETENTION_DAYS') as {
       valueFrom: { configMapKeyRef: { name: string } };
     };
-    expect(ref.valueFrom.configMapKeyRef.name).toBe('vibecarbon-backup-settings');
+    expect(ref.valueFrom.configMapKeyRef.name).toBe('carbon8-backup-settings');
     expect(c.command.join('\n')).not.toMatch(/BACKUP_RETENTION_DAYS:-[0-9]/);
   });
 
@@ -250,7 +250,7 @@ describe('Flux cannot revert a deploy-owned backup', () => {
   // the kustomize build in tests/unit/deploy/flux-base-placeholder-census.test.ts.
   it('the cluster file and the production overlay delete the CronJob from Flux builds', () => {
     for (const f of [
-      'carbon/k8s/flux/clusters/primary/vibecarbon.yaml',
+      'carbon/k8s/flux/clusters/primary/carbon8.yaml',
       'carbon/k8s/overlays/production/kustomization.yaml',
     ]) {
       expect(readFileSync(f, 'utf8'), f).toMatch(
@@ -261,9 +261,9 @@ describe('Flux cannot revert a deploy-owned backup', () => {
 });
 
 // The k8s TLS snapshot prefix (tls-cert-reuse Task 3) rides in the same
-// deploy-owned ConfigMap, for the same reason: vibecarbon-config is
+// deploy-owned ConfigMap, for the same reason: carbon8-config is
 // Flux-reconciled from git, so a key there would be reset on every reconcile.
-describe('the TLS snapshot prefix rides in vibecarbon-backup-settings', () => {
+describe('the TLS snapshot prefix rides in carbon8-backup-settings', () => {
   const settings = resolveBackupSettings(FIXTURE);
   const data = (yaml: string) => (loadYaml(yaml) as { data: Record<string, string> }).data;
 

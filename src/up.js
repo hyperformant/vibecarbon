@@ -1,5 +1,5 @@
 /**
- * vibecarbon up
+ * carbon8 up
  *
  * Wrapper around `<pm> dev:start` that auto-detects the project's package manager.
  * Detects port conflicts and automatically applies a port offset before starting.
@@ -19,7 +19,7 @@ import { checkDbVolumeVersion } from './lib/db-volume-version.js';
 import { devS3Endpoint, devS3Port } from './lib/dev-s3.js';
 import { formatDotenvLine, parseDotenv } from './lib/dotenv.js';
 import { localComposeEnv, resolveDbImage } from './lib/images.js';
-import { formatStackPath, listVibecarbonStacks } from './lib/local-stacks.js';
+import { formatStackPath, listCarbon8Stacks } from './lib/local-stacks.js';
 import { reclaimOrphanPorts } from './lib/orphan.js';
 import { warnAboutOrphanStacks } from './lib/orphan-stack-notice.js';
 import { detectPackageManager } from './lib/project.js';
@@ -176,7 +176,7 @@ export function setPortOffset(offset, cwd) {
     content = content.replace(regex, () => line);
   } else {
     const prefix = content.trimEnd();
-    content = `${prefix ? `${prefix}\n\n` : ''}# Port offset (set by vibecarbon up to avoid conflicts)\n${line}\n`;
+    content = `${prefix ? `${prefix}\n\n` : ''}# Port offset (set by carbon8 up to avoid conflicts)\n${line}\n`;
   }
 
   // Client-visible twin: vite only exposes VITE_-prefixed vars, and the admin
@@ -239,7 +239,7 @@ function setSubnetPrefix(prefix, cwd) {
     content = content.replace(regex, () => line);
   } else {
     const body = content.trimEnd();
-    content = `${body ? `${body}\n\n` : ''}# Network subnet prefix (set by vibecarbon up to avoid Docker pool overlaps)\n${line}\n`;
+    content = `${body ? `${body}\n\n` : ''}# Network subnet prefix (set by carbon8 up to avoid Docker pool overlaps)\n${line}\n`;
   }
 
   writeFileSync(envPath, content, { mode: 0o600 });
@@ -261,7 +261,7 @@ export function setComposeProjectName(name, cwd) {
     content = content.replace(regex, () => line);
   } else {
     const body = content.trimEnd();
-    content = `${body ? `${body}\n\n` : ''}# Local Docker stack name (pinned by vibecarbon up so renaming the folder keeps your data)\n${line}\n`;
+    content = `${body ? `${body}\n\n` : ''}# Local Docker stack name (pinned by carbon8 up so renaming the folder keeps your data)\n${line}\n`;
   }
 
   writeFileSync(envPath, content, { mode: 0o600 });
@@ -324,7 +324,7 @@ export function assertComposeFloor({ read = readComposeVersion } = {}) {
       tool: 'compose',
       found,
       floor,
-      fix: 'Update Docker Desktop, or the docker-compose-plugin package on Linux, then run `vibecarbon up` again.',
+      fix: 'Update Docker Desktop, or the docker-compose-plugin package on Linux, then run `carbon8 up` again.',
     }),
   );
   process.exit(1);
@@ -342,7 +342,7 @@ export function reportDbVolumeMismatch(result) {
     `Docker volume ${volume} holds PostgreSQL ${dataMajor} data${date}, and this project runs PostgreSQL ${imageMajor}, which cannot open it.`,
   );
   p.log.info(
-    `If you do not need that data, run \`vibecarbon down\`, then \`docker volume rm ${volume}\`. That deletes it for good.`,
+    `If you do not need that data, run \`carbon8 down\`, then \`docker volume rm ${volume}\`. That deletes it for good.`,
   );
   p.log.info('To keep it, give this project its own name: set COMPOSE_PROJECT_NAME in .env.');
   process.exit(1);
@@ -352,8 +352,8 @@ export async function run(args = []) {
   const { handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs first so an accidental `vibecarbon up` from a
-  // parent directory fails with the canonical "not in a Vibecarbon
+  // Project guard runs first so an accidental `carbon8 up` from a
+  // parent directory fails with the canonical "not in a Carbon8
   // project" message instead of a confusing package.json error.
   assertInProjectDir();
 
@@ -364,7 +364,7 @@ export async function run(args = []) {
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
   if (!pkg.scripts?.['dev:start']) {
     p.log.error('No "dev:start" script found in package.json.');
-    p.log.info(`Run ${c.info('vibecarbon create <project-name>')} to create a new project.`);
+    p.log.info(`Run ${c.info('carbon8 create <project-name>')} to create a new project.`);
     process.exit(1);
   }
 
@@ -392,7 +392,7 @@ export async function run(args = []) {
     ? parseDotenv(readFileSync(envFile, 'utf-8')).COMPOSE_PROJECT_NAME || null
     : null;
   const projectName = getEnvValue('PROJECT_NAME', cwd);
-  const stacks = listVibecarbonStacks();
+  const stacks = listCarbon8Stacks();
   const resolved = resolveComposeProjectName({
     cwd,
     projectName,
@@ -402,7 +402,7 @@ export async function run(args = []) {
   if (resolved.action === 'refuse') {
     p.log.error(`${projectName} already has a local stack from ${formatStackPath(resolved.from)}`);
     p.log.info(
-      'if this folder is a copy, give it its own PROJECT_NAME in .env and .env.local, or run `vibecarbon down` in the other folder first',
+      'if this folder is a copy, give it its own PROJECT_NAME in .env and .env.local, or run `carbon8 down` in the other folder first',
     );
     process.exit(1);
   }
@@ -420,7 +420,7 @@ export async function run(args = []) {
   );
   if (resolved.action === 'adopt') {
     p.log.info(
-      `this project moved from ${formatStackPath(resolved.from)}, so vibecarbon is reusing its local database`,
+      `this project moved from ${formatStackPath(resolved.from)}, so carbon8 is reusing its local database`,
     );
   }
   if (resolved.action === 'pin' || resolved.action === 'adopt') {
@@ -471,7 +471,7 @@ export async function run(args = []) {
   }
 
   // Network subnet conflicts, the sibling of the port check above: every
-  // project pins vibecarbon-network to ${DEV_SUBNET_PREFIX:-172.30.0}.0/24
+  // project pins carbon8-network to ${DEV_SUBNET_PREFIX:-172.30.0}.0/24
   // (see the generated docker-compose.yml), so the second project on one
   // Docker daemon needs its own /24 or network creation fails with "Pool
   // overlaps with other one on this address space". The project's OWN
@@ -502,7 +502,7 @@ export async function run(args = []) {
 
   const pm = detectPackageManager(cwd);
 
-  // Auto-install deps on first `up` — `vibecarbon create` intentionally skips
+  // Auto-install deps on first `up`: `carbon8 create` intentionally skips
   // install (shaves ~30s off create under parallel load) so node_modules may
   // not exist yet. We detect and run the install once; subsequent `up` calls
   // see node_modules and skip straight to dev:start.

@@ -1,5 +1,5 @@
 /**
- * vibecarbon remove — comprehensive matrix against a real project.
+ * carbon8 remove — comprehensive matrix against a real project.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -23,10 +23,10 @@ import {
 } from '../../_harness/index.js';
 
 function readManifest(p: string): { services?: Record<string, unknown> } {
-  return JSON.parse(readFileSync(join(p, '.vibecarbon.json'), 'utf-8'));
+  return JSON.parse(readFileSync(join(p, '.carbon8.json'), 'utf-8'));
 }
 
-describe('vibecarbon remove', () => {
+describe('carbon8 remove', () => {
   let project: string;
   beforeEach(() => {
     project = realProject();
@@ -102,10 +102,10 @@ describe('vibecarbon remove', () => {
         const envLocal = loadShippedEnv(project);
         return {
           app: secretValues(
-            secretManifest('vibecarbon-app-secrets', buildAppSecretData({ envLocal })),
+            secretManifest('carbon8-app-secrets', buildAppSecretData({ envLocal })),
           ),
           infra: secretValues(
-            secretManifest('vibecarbon-infra-secrets', buildInfraSecretData({ envLocal })),
+            secretManifest('carbon8-infra-secrets', buildInfraSecretData({ envLocal })),
           ),
         };
       };
@@ -204,7 +204,7 @@ describe('vibecarbon remove', () => {
         mkdirSync(dirname(join(project, rel)), { recursive: true });
         writeFileSync(join(project, rel), readFileSync(join(REPO_ROOT, 'services', 'n8n', src)));
       }
-      const manifestPath = join(project, '.vibecarbon.json');
+      const manifestPath = join(project, '.carbon8.json');
       const seeded = JSON.parse(readFileSync(manifestPath, 'utf-8'));
       seeded.services = { ...(seeded.services ?? {}), n8n: { version: '1.0.0' } };
       writeFileSync(manifestPath, JSON.stringify(seeded, null, 2));
@@ -220,7 +220,7 @@ describe('vibecarbon remove', () => {
       // `add n8n` is refused now, but a project that installed n8n before the
       // freeze must still be able to remove it. Seed the manifest directly to
       // simulate that pre-existing install, then confirm remove clears it.
-      const manifestPath = join(project, '.vibecarbon.json');
+      const manifestPath = join(project, '.carbon8.json');
       const seeded = JSON.parse(readFileSync(manifestPath, 'utf-8'));
       seeded.services = {
         ...(seeded.services ?? {}),

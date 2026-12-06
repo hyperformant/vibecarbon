@@ -1,8 +1,8 @@
 /**
  * `configure analytics` must actually result in working analytics.
  *
- * LIVE RCA (vibecarbon.com, 2026-08-23): the Plausible tag rendered
- * perfectly — `var d = 'vibecarbon.com'`, script injection armed — and the
+ * LIVE RCA (carbon8.dev, 2026-08-23): the Plausible tag rendered
+ * perfectly — `var d = 'carbon8.dev'`, script injection armed — and the
  * dashboard showed 0 visitors, because the template's CSP hardcodes the
  * legacy Cloudflare Insights origins and never allows the Plausible one.
  * The browser blocked the script load (script-src) and would have blocked

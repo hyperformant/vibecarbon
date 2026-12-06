@@ -106,7 +106,7 @@ export function buildPsqlCommand(mode: DeployMode, projectName: string, sql: str
   }
   // k8s / k8s-ha: exec into the db pod from the master node.
   return (
-    `KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl exec -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} ` +
+    `KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl exec -n carbon8 ${DB_POD} -c ${DB_CONTAINER} ` +
     `-- psql -U postgres -d postgres -tAc "${sql}"`
   );
 }
@@ -122,7 +122,7 @@ export function buildLogDiagCommand(mode: DeployMode, projectName: string): stri
     return `cd /opt/${projectName} && docker compose logs --no-color --tail=400 db 2>&1 | ${filter}`;
   }
   return (
-    `KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl logs -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} ` +
+    `KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl logs -n carbon8 ${DB_POD} -c ${DB_CONTAINER} ` +
     `--tail=400 2>&1 | ${filter}`
   );
 }
@@ -191,7 +191,7 @@ interface RawEnvConfig {
 
 /**
  * Resolve the SSH targets that front the primary and standby databases from
- * `.vibecarbon.json`. For BOTH HA modes the master/VPS IP is the right SSH
+ * `.carbon8.json`. For BOTH HA modes the master/VPS IP is the right SSH
  * target: compose-ha's `db` service and k8s-ha's kubectl both run there.
  *
  * Reads the pair through resolvePair, as src/failover.js's identifyServers
@@ -222,7 +222,7 @@ export function resolveHaDbIps(
 
 /**
  * Post-scale serving IP for a NON-HA compose environment: the single
- * `servers[]` entry in `.vibecarbon.json`. Scale's update-project-config step
+ * `servers[]` entry in `.carbon8.json`. Scale's update-project-config step
  * rewrites it to the replacement server before verify-scale runs, so this is
  * the address the verify-scale resolution pin dials (the old server is
  * already destroyed by then).
@@ -619,7 +619,7 @@ export function isContinuityTargetSameAsMarkerOrigin(
 export function continuityTargetSameAsOriginMessage(host: string): string {
   return (
     `Post-failover role resolution still names ${host} — the node the continuity marker was ` +
-    `WRITTEN to — as the primary. The failover's role swap did not reach .vibecarbon/state.json, so ` +
+    `WRITTEN to — as the primary. The failover's role swap did not reach .carbon8/state.json, so ` +
     `this check cannot prove the marker was replicated forward: reading it back from its own ` +
     `origin node would succeed no matter what replication did. Fix role persistence/resolution ` +
     `before trusting any verify-failover result.`
@@ -644,7 +644,7 @@ export function continuityTransportFailed(
 
 /**
  * replication_failover_continuity — assert the marker row written on the OLD
- * primary right before `vibecarbon failover` survives onto the PROMOTED (new)
+ * primary right before `carbon8 failover` survives onto the PROMOTED (new)
  * primary.
  *
  * Post-failover there is intentionally NO streaming standby (the old primary is

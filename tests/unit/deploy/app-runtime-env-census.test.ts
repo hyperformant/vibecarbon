@@ -2,9 +2,9 @@
  * The app gets only its own runtime keys (security plan 2026-10-20, Task 1,
  * ruling R1). One allowlist, APP_RUNTIME_KEYS, decides what reaches the app
  * on compose (the bundle's `app.env`) and on k8s (Secret
- * `vibecarbon-app-secrets`). Everything else the server holds (cloud and DNS
+ * `carbon8-app-secrets`). Everything else the server holds (cloud and DNS
  * tokens, the db superuser, replication and add-on role passwords) stays in
- * the compose `.env` substitution source or Secret `vibecarbon-infra-secrets`,
+ * the compose `.env` substitution source or Secret `carbon8-infra-secrets`,
  * which only the db, redis and add-on pods read, key by key.
  *
  * Two directions, each a census:
@@ -189,7 +189,7 @@ describe('buildAppRuntimeEnv', () => {
 
 // The app server tells the admin pages which add-ons this environment runs
 // from these, at request time: one image serves every environment, so they are
-// never build args. `vibecarbon remove` writes an explicit false, and it has to
+// never build args. `carbon8 remove` writes an explicit false, and it has to
 // arrive too: a k8s Secret keeps a key its manifest drops, so only a written
 // false overwrites the true an environment already holds.
 describe('the add-on flags reach the app on k8s, on or off', () => {
@@ -273,15 +273,15 @@ describe('k8s: the app Secret and the infra Secret', () => {
     expect(app).not.toHaveProperty('S3_CREDENTIALS_INI');
   });
 
-  it('buildAppSecretData carries the base environment name as VIBECARBON_ENV', () => {
-    expect(buildAppSecretData({ envLocal, environment: 'production' }).VIBECARBON_ENV).toBe(
+  it('buildAppSecretData carries the base environment name as CARBON8_ENV', () => {
+    expect(buildAppSecretData({ envLocal, environment: 'production' }).CARBON8_ENV).toBe(
       'production',
     );
     // k8s-ha stacks are named <env>-primary and <env>-standby; the app prints the operator's name.
-    expect(buildAppSecretData({ envLocal, environment: 'production-standby' }).VIBECARBON_ENV).toBe(
+    expect(buildAppSecretData({ envLocal, environment: 'production-standby' }).CARBON8_ENV).toBe(
       'production',
     );
-    expect(buildAppSecretData({ envLocal })).not.toHaveProperty('VIBECARBON_ENV');
+    expect(buildAppSecretData({ envLocal })).not.toHaveProperty('CARBON8_ENV');
   });
 
   it('buildAppSecretData carries the app keys, its S3 pair and REDIS_URL', () => {
@@ -413,12 +413,12 @@ describe('compose bundle: app.env', () => {
     expect(parseDotenv(readFileSync(join(stage, 'app.env'), 'utf-8'))).toMatchObject(flags);
   });
 
-  it('holds the base environment name as VIBECARBON_ENV, and keeps it out of .env', () => {
+  it('holds the base environment name as CARBON8_ENV, and keeps it out of .env', () => {
     stage = renderBundle('myproj', { environment: 'production' });
     const appEnv = parseDotenv(readFileSync(join(stage, 'app.env'), 'utf-8'));
-    expect(appEnv.VIBECARBON_ENV).toBe('production');
+    expect(appEnv.CARBON8_ENV).toBe('production');
     expect(parseDotenv(readFileSync(join(stage, '.env'), 'utf-8'))).not.toHaveProperty(
-      'VIBECARBON_ENV',
+      'CARBON8_ENV',
     );
   });
 

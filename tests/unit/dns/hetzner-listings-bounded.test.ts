@@ -68,7 +68,7 @@ describe('Hetzner DNS listings', () => {
   it('getZones stops at 100 pages and says the project has more zones than it reads', async () => {
     serve('zones', 150);
     await expect(getZones('tok')).rejects.toThrow(
-      'the Hetzner project has more than 5000 zones, more than vibecarbon reads',
+      'the Hetzner project has more than 5000 zones, more than carbon8 reads',
     );
     expect(fetchMock).toHaveBeenCalledTimes(100);
   });
@@ -76,7 +76,7 @@ describe('Hetzner DNS listings', () => {
   it('getRrsets stops at 100 pages and says the zone has more records than it reads', async () => {
     serve('rrsets', 150);
     await expect(getRrsets('tok', 'z1')).rejects.toThrow(
-      'the zone has more than 10000 records, more than vibecarbon reads',
+      'the zone has more than 10000 records, more than carbon8 reads',
     );
     expect(fetchMock).toHaveBeenCalledTimes(100);
   });

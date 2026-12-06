@@ -76,8 +76,8 @@ describe('seedDeployEnvConfig', () => {
 
   it('a re-seed after a deploy saved state lands in the state file, never beside it', () => {
     // Every deploy is seeded first, and the first deploy saves the
-    // environment to .vibecarbon/state.json. A seed written straight into
-    // .vibecarbon.json would then put `environments` in both files, which the
+    // environment to .carbon8/state.json. A seed written straight into
+    // .carbon8.json would then put `environments` in both files, which the
     // CLI refuses: the scenario's second deploy would stop before it started.
     const settings = { domain: 'app.example.com', dnsProvider: 'cloudflare' };
     seedDeployEnvConfig(projectDir, 'e1', { ...settings, region: 'nbg1' });
@@ -87,7 +87,7 @@ describe('seedDeployEnvConfig', () => {
     seedDeployEnvConfig(projectDir, 'e1', { ...settings, region: 'fsn1' });
 
     expect(readEnvConfig('e1')).toMatchObject({ region: 'fsn1', status: 'deployed' });
-    const committed = JSON.parse(readFileSync(join(projectDir, '.vibecarbon.json'), 'utf-8'));
+    const committed = JSON.parse(readFileSync(join(projectDir, '.carbon8.json'), 'utf-8'));
     expect(committed).not.toHaveProperty('environments');
   });
 
@@ -122,7 +122,7 @@ describe('seedDeployEnvConfig', () => {
       dnsProvider: 'cloudflare',
     });
 
-    expect(existsSync(join(projectDir, '.vibecarbon.json'))).toBe(true);
+    expect(existsSync(join(projectDir, '.carbon8.json'))).toBe(true);
     expect(readEnvConfig('d1').provider).toBe('digitalocean');
     expect(readEnvConfig('e1')).not.toHaveProperty('provider');
   });
@@ -131,10 +131,10 @@ describe('seedDeployEnvConfig', () => {
 describe('readProjectConfig', () => {
   it('a project the CLI refuses to read is null, and the refusal is printed first', () => {
     const projectDir = createTempDir('read-project-config-test-');
-    writeFileSync(join(projectDir, '.vibecarbon.json'), JSON.stringify({ environments: {} }));
-    mkdirSync(join(projectDir, '.vibecarbon'));
+    writeFileSync(join(projectDir, '.carbon8.json'), JSON.stringify({ environments: {} }));
+    mkdirSync(join(projectDir, '.carbon8'));
     writeFileSync(
-      join(projectDir, '.vibecarbon', 'state.json'),
+      join(projectDir, '.carbon8', 'state.json'),
       JSON.stringify({ rev: 1, environments: {} }),
     );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -142,7 +142,7 @@ describe('readProjectConfig', () => {
       expect(readProjectConfig(projectDir)).toBeNull();
       // Without the line a scenario fails later on "no server IPs found" and the cause is gone.
       expect(warn.mock.calls.flat().join('\n')).toContain(
-        '"environments" is in both .vibecarbon.json and .vibecarbon/state.json',
+        '"environments" is in both .carbon8.json and .carbon8/state.json',
       );
     } finally {
       warn.mockRestore();

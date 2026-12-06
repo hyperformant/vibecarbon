@@ -1,13 +1,13 @@
 /**
- * Vibecarbon Upgrade Command
+ * Carbon8 Upgrade Command
  * Upgrades infrastructure files in an existing project to match the latest template
  *
  * Usage:
- *   vibecarbon upgrade           # Interactive upgrade
- *   vibecarbon upgrade -dry      # Preview changes without applying
- *   vibecarbon upgrade -force    # Replace all files (creates .upgrade-backup copies)
- *   vibecarbon upgrade -y        # Auto-accept safe replacements, skip merge files
- *   vibecarbon upgrade -h        # Show help
+ *   carbon8 upgrade           # Interactive upgrade
+ *   carbon8 upgrade -dry      # Preview changes without applying
+ *   carbon8 upgrade -force    # Replace all files (creates .upgrade-backup copies)
+ *   carbon8 upgrade -y        # Auto-accept safe replacements, skip merge files
+ *   carbon8 upgrade -h        # Show help
  */
 
 import {
@@ -125,7 +125,7 @@ const SPEC = {
     '',
     'Installed add-ons are upgraded too, from the add-on files this CLI ships.',
     '',
-    'Looking for vibecarbon update? That one installs system updates and restarts servers.',
+    'Looking for carbon8 update? That one installs system updates and restarts servers.',
   ].join('\n'),
   flags: [
     { name: 'h', boolean: true, description: 'Show this help' },
@@ -139,10 +139,10 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon upgrade -dry', description: 'preview what would change' },
-    { command: 'vibecarbon upgrade', description: 'interactive upgrade' },
+    { command: 'carbon8 upgrade -dry', description: 'preview what would change' },
+    { command: 'carbon8 upgrade', description: 'interactive upgrade' },
     {
-      command: 'vibecarbon upgrade -y',
+      command: 'carbon8 upgrade -y',
       description: 'non-interactive: update safe files, skip merge files',
     },
   ],
@@ -184,7 +184,7 @@ export function ensureBetterAuthSecret(cwd, { dryRun = false } = {}) {
  * Give a project created before the per-project state passphrase one, the way
  * ensureBetterAuthSecret gives it a session key: the value into .env.local
  * only (never .env, which ships to servers) and its fingerprint into
- * .vibecarbon.json. A project that already has both is left alone, so a
+ * .carbon8.json. A project that already has both is left alone, so a
  * second run changes nothing. Wraps ensureStatePassphrase, which logs the
  * "made one" and "recorded" lines itself.
  *
@@ -259,13 +259,13 @@ export function ensureAppDbPassword(cwd, { dryRun = false } = {}) {
 /**
  * Give every installed add-on the generated secrets its manifest declares
  * (`envVars` with `generate: 'password'`, services/<name>/manifest.json),
- * when the project lacks them. `vibecarbon add` generates them once; a
+ * when the project lacks them. `carbon8 add` generates them once; a
  * project that added the add-on before the secret existed (Metabase's and
  * n8n's own database passwords, METABASE_DB_PASSWORD / N8N_DB_PASSWORD)
  * would otherwise fail compose's `:?` check and could not start it. Checks
  * BOTH .env.local and .env, like ensureBetterAuthSecret: a value in either is
  * copied to the other, never rotated; otherwise a new one is generated.
- * Values are never printed. Only add-ons listed in .vibecarbon.json count,
+ * Values are never printed. Only add-ons listed in .carbon8.json count,
  * read from the CLI's bundled services/.
  *
  * @param {string} cwd
@@ -304,7 +304,7 @@ export function ensureAddonSecrets(cwd, { dryRun = false, servicesDir = SERVICES
 }
 
 /**
- * What `vibecarbon upgrade` says about one add-on secret it wrote. A
+ * What `carbon8 upgrade` says about one add-on secret it wrote. A
  * generated role password needs the role to get it (a restart locally,
  * `\password` on a server). A key whose manifest declares an `upgradeNote`
  * (n8n's encryption key, which n8n already wrote into its own config) gets
@@ -329,7 +329,7 @@ export function addonSecretUpgradeNotes(
     };
   }
   return {
-    info: `${head}: restart the stack so the add-on role gets it (\`vibecarbon up\`; on a server, set it with \\password, see docs/security.md)`,
+    info: `${head}: restart the stack so the add-on role gets it (\`carbon8 up\`; on a server, set it with \\password, see docs/security.md)`,
   };
 }
 
@@ -413,7 +413,7 @@ function reconstructVariables(cwd, { dryRun = false } = {}) {
     p.log.info(
       `${dryRun ? 'Would set' : appDb === 'generated' ? 'Generated' : 'Copied'} APP_DB_PASSWORD in .env and .env.local` +
         (appDb === 'generated'
-          ? ': the app connects as its own database role, app_service. Run `npm run db:migrate` (or `vibecarbon up`) so the role gets it; a server gets it on the next deploy'
+          ? ': the app connects as its own database role, app_service. Run `npm run db:migrate` (or `carbon8 up`) so the role gets it; a server gets it on the next deploy'
           : ''),
     );
   }
@@ -641,7 +641,7 @@ async function main(cliArgs) {
     const rows = parseComposePs(ps);
     if (rows === null || rows.length > 0) {
       p.log.warn(
-        `Docker containers are running. Consider running ${c.info('vibecarbon down')} first.`,
+        `Docker containers are running. Consider running ${c.info('carbon8 down')} first.`,
       );
     }
   } catch {
@@ -656,8 +656,8 @@ async function main(cliArgs) {
   if (args.dryRun && statePassphrase && statePassphrase !== 'problem') {
     p.log.info(
       statePassphrase === 'generated'
-        ? 'Would make a state passphrase for this project (saved to .env.local, its fingerprint recorded in .vibecarbon.json)'
-        : 'Would record the fingerprint of your state passphrase in .vibecarbon.json',
+        ? 'Would make a state passphrase for this project (saved to .env.local, its fingerprint recorded in .carbon8.json)'
+        : 'Would record the fingerprint of your state passphrase in .carbon8.json',
     );
   }
   const variables = reconstructVariables(cwd, { dryRun: args.dryRun });
@@ -684,7 +684,7 @@ async function main(cliArgs) {
   };
   // What upgrade ships: the template's files, plus the files of every add-on
   // the project installed, read from the bundled services/<name>/ through
-  // the add-on's manifest (the map `vibecarbon add` copied by). A path an
+  // the add-on's manifest (the map `carbon8 add` copied by). A path an
   // add-on maps is the add-on's: a template file at the same path is never
   // its source.
   const ownedByAddons = addonOwnedPaths(SERVICES_DIR);
@@ -771,7 +771,7 @@ async function main(cliArgs) {
     // monorepo. create.js's makeBiomeConfigRoot() flips that to true for a
     // scaffolded standalone project (no parent config above it, and Biome 2.x
     // silently ignores a non-root config with nothing rooting it, falling back
-    // to defaults that scan gitignored dist/ / .claude/ / .vibecarbon/ and
+    // to defaults that scan gitignored dist/ / .claude/ / .carbon8/ and
     // break the pre-commit lint hook). Upgrade re-pulls the raw template
     // content above, so without this it would undo that flip on every run.
     if (relPath === 'biome.json') {
@@ -917,7 +917,7 @@ async function main(cliArgs) {
           if (relPath.endsWith('.sh')) chmodSync(projectFilePath, 0o755);
         }
       } else if (addon && !storedHash) {
-        // An add-on file with no recorded checksum: `vibecarbon add` did not
+        // An add-on file with no recorded checksum: `carbon8 add` did not
         // record one before, so this is every add-on file of an existing
         // project, and leaving it would leave the add-on as old as the day
         // it was added (the observability add-on kept issuing grafana-tls).
@@ -1265,7 +1265,7 @@ async function main(cliArgs) {
         (via) =>
           existsSync(join(cwd, `${via}.upgrade-new`))
             ? `apply ${via}.upgrade-new`
-            : `take the new ${via} when vibecarbon upgrade offers it`,
+            : `take the new ${via} when carbon8 upgrade offers it`,
       );
       for (const f of findings.filter((x) => !x.upgradeStrips)) {
         steps.push(`put the real value in place of ${f.placeholders.join(', ')} in ${f.file}`);

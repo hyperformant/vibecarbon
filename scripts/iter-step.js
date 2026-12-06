@@ -13,13 +13,13 @@
  * same mode, and a guess could point `destroy` at the wrong infra. Off CI,
  * a step's `-y` adds this machine's address to the rig firewall
  * (ensureOperatorIpAccess, src/lib/operator-ip.js); `status` does not, so
- * from a new address run another step or `vibecarbon access add <cidr>`.
+ * from a new address run another step or `carbon8 access add <cidr>`.
  *
  * Usage: node scripts/iter-step.js <provider>/<mode> <step> [extra-args...]
  */
 
 // First, before every other import: the same CLI home the run that kept the
-// rig used (~/.vibecarbon-e2e), set before any src module loads.
+// rig used (~/.carbon8-e2e), set before any src module loads.
 import '../tests/e2e/utils/e2e-home.js';
 
 import { spawn } from 'node:child_process';
@@ -70,7 +70,7 @@ function usage() {
   console.error(`  steps: ${[...VALID_STEPS].join(' | ')}`);
   console.error(
     '  access: every step but status adds this machine to the rig firewall first; ' +
-      'from a new address, run another step (or vibecarbon access add) before status',
+      'from a new address, run another step (or carbon8 access add) before status',
   );
   const rigs = listKeptRigs();
   console.error(
@@ -191,7 +191,7 @@ try {
 
 // ...and the same db image choice as the runner: the release tag, or this
 // branch's dev channel build when the release is not published yet (sets
-// VIBECARBON_DB_IMAGE, which e2eCliEnv hands to the child). Fails before the
+// CARBON8_DB_IMAGE, which e2eCliEnv hands to the child). Fails before the
 // step runs rather than deploying an image the tree does not match. Steps that
 // never pull it (destroy, status, diagnose) skip the check, so tearing a rig
 // down works with ghcr.io unreachable.
@@ -212,7 +212,7 @@ console.log(
     `${envFileKeys.length ? `, ${envFileKeys.length} key(s) from tests/.env.e2e` : ''}` +
     `, runner address ${runnerCidr}`,
 );
-console.log(`[iter] cmd=vibecarbon ${cliArgs.join(' ')}`);
+console.log(`[iter] cmd=carbon8 ${cliArgs.join(' ')}`);
 
 const startedAt = Date.now();
 const logStream = createWriteStream(logPath);

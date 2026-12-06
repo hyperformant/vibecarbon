@@ -3,7 +3,7 @@
  * from outside the cluster, for tests/structural/security-invariants.test.ts.
  *
  * Plain functions over parsed YAML documents, with no imports: the caller
- * hands in the `yaml` package's parseAllDocuments, so the vibecarbon CLI's
+ * hands in the `yaml` package's parseAllDocuments, so the carbon8 CLI's
  * own tests read each add-on's bundle with this same code and parser before
  * it ships.
  */
@@ -266,7 +266,7 @@ export function exposureProblems(
  * qualified with its namespace (for an add-on in a namespace of its own).
  */
 const ADMIN_AUTH_ADDRESS =
-  /^http:\/\/app(?:\.vibecarbon(?:\.svc(?:\.cluster\.local)?)?)?:3000\/api\/_internal\/verify-role\?role=super_admin$/;
+  /^http:\/\/app(?:\.carbon8(?:\.svc(?:\.cluster\.local)?)?)?:3000\/api\/_internal\/verify-role\?role=super_admin$/;
 
 /** The files that define an admin-auth middleware. */
 export function adminAuthFiles(docs: K8sDoc[]): string[] {

@@ -227,7 +227,7 @@ const secondPassFinishes = (stackEnv: string) => () => {
 const node = (id: number, stackEnv: string, role: string): Server => ({
   id,
   label: `proj-${stackEnv}-${role}`,
-  labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: stackEnv, role },
+  labels: { 'managed-by': 'carbon8', project: 'proj', environment: stackEnv, role },
 });
 
 /** A stack's resources on the account, as the first pass left them. */
@@ -282,7 +282,7 @@ function makeCtx(tier: 'k8s' | 'k8s-ha' = 'k8s', envExtra: Record<string, unknow
     },
     spinner: recording,
     tracker: { spinner: () => recording },
-    cwd: '/tmp/vibecarbon-stale-sweep-line-nowhere',
+    cwd: '/tmp/carbon8-stale-sweep-line-nowhere',
     stops,
   };
 }

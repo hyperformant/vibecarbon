@@ -1,6 +1,6 @@
 # Email deliverability
 
-Your Vibecarbon app sends transactional email in two ways, and **neither works
+Your Carbon8 app sends transactional email in two ways, and **neither works
 until you configure SMTP**:
 
 1. **Auth email**: signup confirmation, magic links, password reset, and
@@ -18,12 +18,12 @@ until you configure SMTP**:
   - **Password-reset, verification and magic-link emails are logged, not
     sent**: users who forget their password cannot recover their account.
   - **Signups need no email verification**, so you never notice email is
-    unconfigured. Once SMTP is set (`vibecarbon configure`), new signups must
+    unconfigured. Once SMTP is set (`carbon8 configure`), new signups must
     confirm their address before they can sign in, so that SMTP has to work.
 
 ## Configure SMTP
 
-Run `vibecarbon configure` and choose the email/SMTP option, or set these in
+Run `carbon8 configure` and choose the email/SMTP option, or set these in
 `.env.local` yourself:
 
 ```
@@ -39,7 +39,7 @@ A deploy applies them to the environment, in every deploy mode, so after you
 change one, deploy again:
 
 ```bash
-vibecarbon deploy <env>
+carbon8 deploy <env>
 ```
 
 Any standards-compliant provider works (e.g. Amazon SES, Postmark, Resend,
@@ -67,7 +67,7 @@ Use your provider's domain-verification wizard: it prints the exact records.
 
 ## Verify it works before you rely on it
 
-1. After `vibecarbon configure`, send yourself a test (the configure flow offers
+1. After `carbon8 configure`, send yourself a test (the configure flow offers
    a test send; or trigger a password reset from the login page).
 2. Check the message **arrives in the inbox, not spam**.
 3. Inspect the received message headers for `SPF=pass`, `DKIM=pass`, and

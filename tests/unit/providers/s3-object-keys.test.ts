@@ -66,11 +66,11 @@ describe('S3CompatibleProvider object keys', () => {
     const { p, send } = provider(() => ({}));
     const opts = { maxAttempts: 1, abortSignal: AbortSignal.timeout(60_000) };
     const body = Buffer.from('{"rev":1}\n');
-    await p.putObjectBytes('state-b', 'vibecarbon/app/state.json', body, opts);
+    await p.putObjectBytes('state-b', 'carbon8/app/state.json', body, opts);
     expect(send.mock.calls[0][0].constructor.name).toBe('PutObjectCommand');
     expect(send.mock.calls[0][0].input).toEqual({
       Bucket: 'state-b',
-      Key: 'vibecarbon/app/state.json',
+      Key: 'carbon8/app/state.json',
       Body: body,
       ContentType: 'application/json',
     });

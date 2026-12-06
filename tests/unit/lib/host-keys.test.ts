@@ -11,20 +11,20 @@ import {
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 describe('knownHostsPath', () => {
-  it('returns .vibecarbon/known_hosts_<env> under cwd', () => {
-    expect(knownHostsPath('prod', '/tmp/proj')).toBe('/tmp/proj/.vibecarbon/known_hosts_prod');
+  it('returns .carbon8/known_hosts_<env> under cwd', () => {
+    expect(knownHostsPath('prod', '/tmp/proj')).toBe('/tmp/proj/.carbon8/known_hosts_prod');
   });
 
   it('defaults cwd to process.cwd() when not provided', () => {
     const p = knownHostsPath('staging');
-    expect(p.endsWith('/.vibecarbon/known_hosts_staging')).toBe(true);
+    expect(p.endsWith('/.carbon8/known_hosts_staging')).toBe(true);
   });
 });
 
 describe('knownHostsPathForKey', () => {
   it('derives known_hosts_<env> beside a deploy_key_<env> path', () => {
-    expect(knownHostsPathForKey('/proj/.vibecarbon/deploy_key_prod')).toBe(
-      '/proj/.vibecarbon/known_hosts_prod',
+    expect(knownHostsPathForKey('/proj/.carbon8/deploy_key_prod')).toBe(
+      '/proj/.carbon8/known_hosts_prod',
     );
   });
 });
@@ -35,7 +35,7 @@ describe('seedKnownHosts', () => {
 
   beforeEach(() => {
     tmp = createTempDir('vb-seed-');
-    khPath = join(tmp, '.vibecarbon', 'known_hosts_prod');
+    khPath = join(tmp, '.carbon8', 'known_hosts_prod');
   });
 
   afterEach(() => {
@@ -48,21 +48,21 @@ describe('seedKnownHosts', () => {
     expect(ok).toBe(true);
     expect(readFileSync(khPath, 'utf-8')).toBe('1.2.3.4 ssh-ed25519 AAAA\n');
     expect(statSync(khPath).mode & 0o077).toBe(0);
-    expect(statSync(join(tmp, '.vibecarbon')).mode & 0o077).toBe(0);
+    expect(statSync(join(tmp, '.carbon8')).mode & 0o077).toBe(0);
   });
 
-  it('tightens a .vibecarbon/ and a known_hosts file that already exist with looser modes', async () => {
-    mkdirSync(join(tmp, '.vibecarbon'), { mode: 0o755 });
+  it('tightens a .carbon8/ and a known_hosts file that already exist with looser modes', async () => {
+    mkdirSync(join(tmp, '.carbon8'), { mode: 0o755 });
     writeFileSync(khPath, '5.6.7.8 ssh-ed25519 OTHER\n');
     chmodSync(khPath, 0o644);
     const keyscan = vi.fn().mockResolvedValue('1.2.3.4 ssh-ed25519 AAAA\n');
     await seedKnownHosts(khPath, '1.2.3.4', { keyscan });
-    expect(statSync(join(tmp, '.vibecarbon')).mode & 0o077).toBe(0);
+    expect(statSync(join(tmp, '.carbon8')).mode & 0o077).toBe(0);
     expect(statSync(khPath).mode & 0o077).toBe(0);
   });
 
   it('re-pins a recycled IP: drops the stale line for that IP, keeps other hosts', async () => {
-    mkdirSync(join(tmp, '.vibecarbon'), { recursive: true, mode: 0o700 });
+    mkdirSync(join(tmp, '.carbon8'), { recursive: true, mode: 0o700 });
     writeFileSync(khPath, '1.2.3.4 ssh-ed25519 STALE\n5.6.7.8 ssh-ed25519 OTHER\n');
     const keyscan = vi.fn().mockResolvedValue('1.2.3.4 ssh-ed25519 FRESH\n');
     await seedKnownHosts(khPath, '1.2.3.4', { keyscan });
@@ -88,7 +88,7 @@ describe('seedKnownHosts', () => {
     // because each seed's read-merge-write of the file runs with no await in
     // it, after its own scan: scans that finish in any order still leave
     // every host's keys in the file.
-    mkdirSync(join(tmp, '.vibecarbon'), { recursive: true, mode: 0o700 });
+    mkdirSync(join(tmp, '.carbon8'), { recursive: true, mode: 0o700 });
     writeFileSync(khPath, '9.9.9.9 ssh-ed25519 KEEP\n');
     const ips = ['10.0.0.1', '10.0.0.2', '10.0.0.3'];
     const release: Record<string, () => void> = {};
@@ -175,8 +175,8 @@ describe('dropping the keys pinned for an IP (forgetHostKey, and the re-pin)', (
 
   beforeEach(() => {
     tmp = createTempDir('vb-pin-');
-    khPath = join(tmp, '.vibecarbon', 'known_hosts_prod');
-    mkdirSync(join(tmp, '.vibecarbon'), { recursive: true, mode: 0o700 });
+    khPath = join(tmp, '.carbon8', 'known_hosts_prod');
+    mkdirSync(join(tmp, '.carbon8'), { recursive: true, mode: 0o700 });
   });
 
   afterEach(() => {

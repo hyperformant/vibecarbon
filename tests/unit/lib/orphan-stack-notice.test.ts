@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatOrphanNotice, warnAboutOrphanStacks } from '../../../src/lib/orphan-stack-notice.js';
 
 const hints = (pronoun: 'it' | 'them') => [
-  'if you moved a project, run `vibecarbon up` in its new folder to pick it back up',
-  `otherwise \`vibecarbon down -orphans\` removes ${pronoun}`,
+  'if you moved a project, run `carbon8 up` in its new folder to pick it back up',
+  `otherwise \`carbon8 down -orphans\` removes ${pronoun}`,
 ];
 const yippy = { project: 'yippy', workingDir: '/home/me/repos/yippy' };
-const carbon = { project: 'carbon', workingDir: '/home/me/repos/vibecarbon/carbon' };
+const carbon = { project: 'carbon', workingDir: '/home/me/repos/carbon8/carbon' };
 
 describe('formatOrphanNotice', () => {
   it('returns null when there are no orphans', () => {
@@ -22,7 +22,7 @@ describe('formatOrphanNotice', () => {
 
   it('describes several stacks', () => {
     expect(formatOrphanNotice([yippy, carbon], { home: '/home/me' })).toEqual([
-      'found 2 local stacks whose project folders are gone or changed: yippy (~/repos/yippy), carbon (~/repos/vibecarbon/carbon)',
+      'found 2 local stacks whose project folders are gone or changed: yippy (~/repos/yippy), carbon (~/repos/carbon8/carbon)',
       ...hints('them'),
     ]);
   });

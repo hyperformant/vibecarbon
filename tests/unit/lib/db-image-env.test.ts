@@ -88,16 +88,16 @@ describe('DB_IMAGE / DB_IMAGE_TAG reach every project .env', () => {
   });
 });
 
-describe('VIBECARBON_DB_IMAGE reaches every writer through the one resolver', () => {
+describe('CARBON8_DB_IMAGE reaches every writer through the one resolver', () => {
   const DEV_TAG = `${DB_IMAGE_TAG}-0123456789ab`;
   let saved: string | undefined;
   beforeEach(() => {
-    saved = process.env.VIBECARBON_DB_IMAGE;
-    process.env.VIBECARBON_DB_IMAGE = `${DEV_DB_IMAGE}:${DEV_TAG}`;
+    saved = process.env.CARBON8_DB_IMAGE;
+    process.env.CARBON8_DB_IMAGE = `${DEV_DB_IMAGE}:${DEV_TAG}`;
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.VIBECARBON_DB_IMAGE;
-    else process.env.VIBECARBON_DB_IMAGE = saved;
+    if (saved === undefined) delete process.env.CARBON8_DB_IMAGE;
+    else process.env.CARBON8_DB_IMAGE = saved;
   });
 
   it('upgrade, the deploy bundle and k8s all take the override; unset goes back', () => {
@@ -119,7 +119,7 @@ DB_IMAGE_TAG=${DB_IMAGE_TAG}
     expect(envOf(stage, '.env')).toMatchObject({ DB_IMAGE: DEV_DB_IMAGE, DB_IMAGE_TAG: DEV_TAG });
     expect(resolveDbImageTag()).toBe(`${DEV_DB_IMAGE}:${DEV_TAG}`);
 
-    delete process.env.VIBECARBON_DB_IMAGE;
+    delete process.env.CARBON8_DB_IMAGE;
     expect(ensureDbImageEnv(dir)).toBe(true);
     expect(envOf(dir, '.env')).toMatchObject({ DB_IMAGE, DB_IMAGE_TAG });
     expect(resolveDbImageTag()).toBe(`${DB_IMAGE}:${DB_IMAGE_TAG}`);

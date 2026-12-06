@@ -68,7 +68,7 @@ describe('classify', () => {
       'role:db',
       'environment:cil1',
       'node-pool:worker-pool',
-      'managed-by:vibecarbon',
+      'managed-by:carbon8',
     ]) {
       expect(classify(row({ kind: 'tag', name: t, count: 0 }), NOW)).toBe('expected');
     }

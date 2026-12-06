@@ -5,7 +5,7 @@
  *
  * Two byte-identical copies: carbon/scripts/lib/dev-s3.js (docker-up.js
  * publishes the port, dev-init.js writes S3_ENDPOINT) and src/lib/dev-s3.js
- * (`vibecarbon create` writes S3_ENDPOINT, `vibecarbon up` checks the port
+ * (`carbon8 create` writes S3_ENDPOINT, `carbon8 up` checks the port
  * and rewrites S3_ENDPOINT with the offset). A unit test keeps them equal.
  */
 export const DEV_S3_BASE_PORT = 8333;

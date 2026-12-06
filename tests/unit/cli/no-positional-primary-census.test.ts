@@ -112,7 +112,7 @@ describe('the HA pair is read through resolvePair', () => {
     expect(readsPair('const stack = ha.primary.stack;')).toBe(true);
     expect(readsPair('const side = envConfig.ha?.[role];')).toBe(true);
     expect(readsPair(['log(`at $', '{envConfig.ha.standby.masterIp}`);'].join(''))).toBe(true);
-    expect(readsPair("source: '.vibecarbon/state.json ha.standby.masterServerType',")).toBe(false);
+    expect(readsPair("source: '.carbon8/state.json ha.standby.masterServerType',")).toBe(false);
     expect(readsPair('const pair = resolvePair(envConfig)?.primary;')).toBe(false);
   });
 

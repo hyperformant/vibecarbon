@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => {
-  process.env.VIBECARBON_PERF = '1';
+  process.env.CARBON8_PERF = '1';
 });
 void env;
 

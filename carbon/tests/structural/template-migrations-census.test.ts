@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * TEMPLATE ONLY. `vibecarbon create` does not copy this file: a generated
+ * TEMPLATE ONLY. `carbon8 create` does not copy this file: a generated
  * project's db/migrations is its own history and grows with every
  * `drizzle-kit generate`, which this census would reject.
  *
  * The template ships exactly ONE baseline set, regenerated in place when the
- * template schema changes (`pnpm template:db-baseline` in the vibecarbon
+ * template schema changes (`pnpm template:db-baseline` in the carbon8
  * repo root), never appended to:
  *
  *   0000_baseline_pre.sql     custom: extensions, app_user, app schema,

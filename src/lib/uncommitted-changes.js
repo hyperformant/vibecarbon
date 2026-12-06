@@ -6,7 +6,7 @@
  * .github/workflows .nvmrc && git commit && git push`" on every run, the
  * fully committed ones too, and never named the other files it had changed:
  * the image references in docker-compose.prod.yml and k8s/, and
- * .vibecarbon.json (cicdEnabled, the GitHub owner and repo, and the cicd
+ * .carbon8.json (cicdEnabled, the GitHub owner and repo, and the cicd
  * record once Flux has the cluster).
  *
  * So the command reads the files it may write before it starts

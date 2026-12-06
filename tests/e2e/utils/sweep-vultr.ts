@@ -15,7 +15,7 @@
  * Firewall groups have no tags, so ownership is prefix on `description` only.
  * A pvc-* volume is deleted only when its tags carry project=<projectName>,
  * and Vultr block storage takes no tags, so every CSI volume is reported;
- * `vibecarbon destroy` deletes them by the ids it captured from the cluster.
+ * `carbon8 destroy` deletes them by the ids it captured from the cluster.
  */
 import type { SweepBreakdown } from '../metrics/db.js';
 import { boundedFetch } from './bounded-fetch.js';

@@ -532,7 +532,7 @@ describe('renderEnvironment: restart rows', () => {
       },
     );
     expect(strip(notes.join('\n'))).toContain(
-      'Restart due    master needs a restart for linux-image-6.8.0-90-generic (since Nov 15), run vibecarbon update production to install it',
+      'Restart due    master needs a restart for linux-image-6.8.0-90-generic (since Nov 15), run carbon8 update production to install it',
     );
   });
 
@@ -582,7 +582,7 @@ describe('renderEnvironment: git sync where flux ships the code', () => {
       'Git Sync',
       'ci/cd ships the code here: a green build of main is the deploy',
       'see the last one with:',
-      'gh run list --workflow vibecarbon-build.yml --branch main --limit 1',
+      'gh run list --workflow carbon8-build.yml --branch main --limit 1',
     ]);
     expect(text).not.toMatch(/redeploy/i);
   });

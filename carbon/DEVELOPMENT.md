@@ -4,21 +4,21 @@ This guide covers developing and testing the `carbon/` template directory locall
 
 ## Running locally
 
-From the **vibecarbon repo root**, `pnpm dev` is the one-command way to boot the template for testing:
+From the **carbon8 repo root**, `pnpm dev` is the one-command way to boot the template for testing:
 
 ```bash
-pnpm dev    # ensures carbon/'s dev env exists, then runs `vibecarbon up` in carbon/
+pnpm dev    # ensures carbon/'s dev env exists, then runs `carbon8 up` in carbon/
 ```
 
-`carbon/.env` and `.env.local` are gitignored, so a fresh checkout has none. `pnpm dev` runs `npm run dev:init` inside `carbon/` for you when they're missing, then starts the stack via the working-tree CLI. Running `vibecarbon up` directly from `carbon/` also works, but you must `npm run dev:init` first.
+`carbon/.env` and `.env.local` are gitignored, so a fresh checkout has none. `pnpm dev` runs `npm run dev:init` inside `carbon/` for you when they're missing, then starts the stack via the working-tree CLI. Running `carbon8 up` directly from `carbon/` also works, but you must `npm run dev:init` first.
 
-Local dev services don't start by themselves after a reboot, so run `vibecarbon up` again; they cap restarts so a deleted or moved project folder can't leave containers crash-looping forever.
+Local dev services don't start by themselves after a reboot, so run `carbon8 up` again; they cap restarts so a deleted or moved project folder can't leave containers crash-looping forever.
 
-(The vibecarbon repo root uses pnpm; the template in `carbon/` and every generated project use npm.)
+(The carbon8 repo root uses pnpm; the template in `carbon/` and every generated project use npm.)
 
 ## Template Variable System
 
-The CLI replaces placeholders like `{{PROJECT_NAME}}` when users run `vibecarbon create`. However, these placeholders cause issues when testing locally because:
+The CLI replaces placeholders like `{{PROJECT_NAME}}` when users run `carbon8 create`. However, these placeholders cause issues when testing locally because:
 
 1. Services may reject special characters (`{}`) in identifiers
 2. YAML parsers may fail on unquoted template syntax
@@ -60,7 +60,7 @@ Copy the template and replace each placeholder with a hardcoded dev value:
 
 ```yaml
 # volumes/myservice/config.dev.yml
-name: vibecarbon
+name: carbon8
 api_key: dev-key-not-for-production
 ```
 
@@ -119,10 +119,10 @@ cd test-app && npm run dev:start
 | Service Compose | Dev Override | Notes |
 |-----------------|--------------|-------|
 | `docker-compose.yml` | `docker-compose.override.yml` | Core services (db, traefik, app, local S3) |
-| `docker-compose.observability.yml` | `docker-compose.observability.override.yml` | Grafana: volumes + no ForwardAuth (installed via `vibecarbon add observability`) |
+| `docker-compose.observability.yml` | `docker-compose.observability.override.yml` | Grafana: volumes + no ForwardAuth (installed via `carbon8 add observability`) |
 
 > Optional services (observability, redis) are installed on
-> demand with `vibecarbon add <service>`; their compose overlays and config
+> demand with `carbon8 add <service>`; their compose overlays and config
 > files only appear after that.
 
 ### Volume Config Files

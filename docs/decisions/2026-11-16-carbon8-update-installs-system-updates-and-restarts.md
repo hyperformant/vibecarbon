@@ -1,4 +1,4 @@
-# 2026-11-16: `vibecarbon update` installs system updates and restarts servers (#491)
+# 2026-11-16: `carbon8 update` installs system updates and restarts servers (#491)
 
 It shows a plan with the expected downtime per role, then restarts servers one
 at a time. `status` and the admin dashboard say when a restart is due.

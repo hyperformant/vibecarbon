@@ -37,7 +37,7 @@ const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
 
 /**
  * The one definition of where an environment's SSH private key lives:
- * `<cwd>/.vibecarbon/deploy_key_<env>` (public half beside it as `.pub`).
+ * `<cwd>/.carbon8/deploy_key_<env>` (public half beside it as `.pub`).
  * Every deploy mode writes it there and every reader asks here; nothing else
  * in src/ or tests/e2e builds this path by hand (census-enforced).
  *
@@ -50,22 +50,22 @@ const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
  */
 export function sshKeyPathFor(environment, cwd = process.cwd()) {
   const baseEnv = environmentForStack(environment);
-  return join(cwd, '.vibecarbon', `deploy_key_${baseEnv}`);
+  return join(cwd, '.carbon8', `deploy_key_${baseEnv}`);
 }
 
 /**
  * Build the SSH `-o` option args for host-key checking. Always pins against a
- * per-environment known_hosts file under .vibecarbon/ — never /dev/null.
+ * per-environment known_hosts file under .carbon8/, never /dev/null.
  * GlobalKnownHostsFile=/dev/null ignores the system-wide file; the operator's
  * ~/.ssh/known_hosts is never read or polluted (Hetzner recycles public IPs,
  * and a stale entry there would reject an unrelated reconnect).
  *
- * - With explicit `env`: pin to .vibecarbon/known_hosts_<env>,
+ * - With explicit `env`: pin to .carbon8/known_hosts_<env>,
  *   StrictHostKeyChecking=yes (or accept-new when firstConnect=true, used
  *   during first provision).
  *
  * - With only `sshKeyPath` (backup/restore/scale/failover only receive the key
- *   path, not an env): derive .vibecarbon/known_hosts_<env> from the key path
+ *   path, not an env): derive .carbon8/known_hosts_<env> from the key path
  *   (knownHostsPathForKey) and use StrictHostKeyChecking=accept-new. accept-new
  *   bootstraps an empty pin and TOFU's a fresh/recycled IP, but REJECTS a
  *   changed key for an already-pinned host — so a MITM against an established
@@ -476,7 +476,7 @@ export async function scpUpload(ip, sshKeyPath, localPath, remotePath, options =
  *
  * @param {string} ip
  * @param {string} sshKeyPath
- * @param {string[]} kubectlArgv - kubectl subcommand + args (e.g. ['get', 'pods', '-n', 'vibecarbon'])
+ * @param {string[]} kubectlArgv - kubectl subcommand + args (e.g. ['get', 'pods', '-n', 'carbon8'])
  * @param {object} [options]
  * @returns {Promise<string>} trimmed stdout
  */
@@ -493,14 +493,14 @@ export async function sshKubectl(ip, sshKeyPath, kubectlArgv, options = {}) {
 }
 
 /**
- * Get the name of the PostgreSQL pod in the vibecarbon namespace.
+ * Get the name of the PostgreSQL pod in the carbon8 namespace.
  */
 export async function getPostgresPod(ip, sshKeyPath) {
   return await sshKubectl(ip, sshKeyPath, [
     'get',
     'pods',
     '-n',
-    'vibecarbon',
+    'carbon8',
     '-l',
     DB_POD_SELECTOR,
     '-o',

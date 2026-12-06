@@ -46,15 +46,15 @@ describe('boot pull db ref follows the deploy', () => {
     expect(bootPullImages()[0]).toBe(dbImageRef());
   });
 
-  it('is the VIBECARBON_DB_IMAGE override when set, silently', () => {
-    const prev = process.env.VIBECARBON_DB_IMAGE;
+  it('is the CARBON8_DB_IMAGE override when set, silently', () => {
+    const prev = process.env.CARBON8_DB_IMAGE;
     const dev = 'ghcr.io/hyperformant/postgres-dev:17.11-walg3.0.9-r4-abcdef123456';
-    process.env.VIBECARBON_DB_IMAGE = dev;
+    process.env.CARBON8_DB_IMAGE = dev;
     try {
       expect(bootPullImages()[0]).toBe(dev);
     } finally {
-      if (prev === undefined) delete process.env.VIBECARBON_DB_IMAGE;
-      else process.env.VIBECARBON_DB_IMAGE = prev;
+      if (prev === undefined) delete process.env.CARBON8_DB_IMAGE;
+      else process.env.CARBON8_DB_IMAGE = prev;
     }
   });
 
@@ -87,10 +87,10 @@ describe.each(Object.entries(RENDERED))('%s compose cloud-init', (_provider, tex
   it('starts the pull after the Docker restart and before the slow steps, detached', () => {
     const restart = at('[systemctl, restart, docker]');
     const pull = at('boot-pull.sh > /dev/null 2>&1 < /dev/null &');
-    expect(runcmd).toMatch(/setsid nohup \/usr\/local\/lib\/vibecarbon\/boot-pull\.sh/);
+    expect(runcmd).toMatch(/setsid nohup \/usr\/local\/lib\/carbon8\/boot-pull\.sh/);
     expect(restart).toBeLessThan(pull);
     expect(pull).toBeLessThan(at('install -y ufw unattended-upgrades'));
-    expect(pull).toBeLessThan(at('/var/lib/vibecarbon/ready'));
+    expect(pull).toBeLessThan(at('/var/lib/carbon8/ready'));
     // Nothing restarts or stops Docker once the pull is going.
     expect(runcmd.slice(pull)).not.toMatch(/restart,? docker|docker restart|stop,? docker/);
   });
@@ -122,7 +122,7 @@ function runBootPull(failRef = '') {
   const dir = createTempDir('vc-boot-pull-');
   dirs.push(dir);
   const script = bootPullScript()
-    .replace('out=/var/lib/vibecarbon/boot-pull', `out=${dir}/out`)
+    .replace('out=/var/lib/carbon8/boot-pull', `out=${dir}/out`)
     .replaceAll('/var/log/vcboot', `${dir}/boot.log`);
   writeFileSync(join(dir, 'boot-pull.sh'), script);
   writeFileSync(

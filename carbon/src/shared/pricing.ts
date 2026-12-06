@@ -1,7 +1,7 @@
 /**
  * Pricing configuration - single source of truth for plan tiers.
  *
- * NOTE: This is the subscription pricing for apps BUILT WITH Vibecarbon (Stripe subscriptions).
+ * NOTE: This is the subscription pricing for apps BUILT WITH Carbon8 (Stripe subscriptions).
  *
  * Stripe price IDs are loaded from environment variables so they differ
  * between development (test mode) and production (live mode).
@@ -148,7 +148,7 @@ export function getPlan(planId: PlanId): Plan | undefined {
 }
 
 /**
- * The activated provider products (price-sorted), synced by `vibecarbon configure`
+ * The activated provider products (price-sorted), synced by `carbon8 configure`
  * → Payments. When non-empty, these drive the public pricing surface instead of
  * the generic demo `plans`. Sorted defensively by amount in case the snapshot isn't.
  */

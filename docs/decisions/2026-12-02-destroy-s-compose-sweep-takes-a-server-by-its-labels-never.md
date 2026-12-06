@@ -2,7 +2,7 @@
 
 The compose tiers' surviving-server sweep (`sweepEnvironmentServers` in
 `src/lib/destroy/server-sweep.js`) deletes a server only when it carries
-`managed-by=vibecarbon`, this project and one of this environment's
+`managed-by=carbon8`, this project and one of this environment's
 `environment` values. A server named in the environment's name family
 (`<project>-<env>`, `-primary`, `-standby`, each with scale's `-new` twin) was
 taken without its labels. The family (`environmentServerNames`,
@@ -13,7 +13,7 @@ every compose and compose-ha destroy: project `proj-e2` env `standby-new` makes
 `proj-e2-standby-new`, a name project `proj` env `e2` has too. It was the last
 name-only ownership path after #651. It was kept for a provider that drops
 labels and for servers made before labels. No provider drops them, and there
-are no known users with such a server. Every server vibecarbon creates carries
+are no known users with such a server. Every server carbon8 creates carries
 the labels: the Pulumi programs through `stackIdentity`, and scale's
 replacement through `buildReplacementServerArgs`, which each provider's
 `createServer` sends.

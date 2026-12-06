@@ -7,7 +7,7 @@
 # plain label (containerd/containerd#14485, k3s-io/k3s#13625). A key that
 # exists but cannot be set fails the boot. Evidence:
 # tests/unit/deploy/container-signals-census.test.ts.
-printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-vibecarbon-container-signals.conf
+printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-carbon8-container-signals.conf
 if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_unconfined ]; then
   sysctl -q -w kernel.apparmor_restrict_unprivileged_unconfined=0
 fi

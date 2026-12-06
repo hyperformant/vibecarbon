@@ -83,7 +83,7 @@ describe('buildProgramConfig', () => {
       persistedMinWorkers: 1,
       persistedMaxWorkers: 3,
       k3sVersion: 'v1.30.0+k3s1',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     });
     expect(out).toEqual({
       projectName: 'acme',
@@ -99,7 +99,7 @@ describe('buildProgramConfig', () => {
       minWorkers: 1,
       maxWorkers: 3,
       k3sVersion: 'v1.30.0+k3s1',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     });
   });
 
@@ -121,7 +121,7 @@ describe('buildProgramConfig', () => {
       persistedMinWorkers: 1,
       persistedMaxWorkers: 3,
       k3sVersion: 'v1.30.0+k3s1',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     });
     expect(out).toEqual({
       projectName: 'acme',
@@ -137,7 +137,7 @@ describe('buildProgramConfig', () => {
       minWorkers: 2,
       maxWorkers: 6,
       k3sVersion: 'v1.30.0+k3s1',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     });
   });
 
@@ -156,7 +156,7 @@ describe('buildProgramConfig', () => {
       persistedMinWorkers: undefined,
       persistedMaxWorkers: undefined,
       k3sVersion: 'v1.30.0+k3s1',
-      labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+      labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     });
     expect(out.minWorkers).toBe(1);
     expect(out.maxWorkers).toBe(3);

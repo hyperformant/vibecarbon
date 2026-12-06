@@ -1,5 +1,5 @@
 /**
- * Census: every `vibecarbon deploy` flag reaches the runtime. A k8s
+ * Census: every `carbon8 deploy` flag reaches the runtime. A k8s
  * `deploy -restore latest` (C1) once fed the flag only to the k3s-apply input
  * hash and deployed an empty database, reporting success.
  *

@@ -145,7 +145,7 @@ describe('grafana-ready.ts waitForGrafanaReady', () => {
     expect(result.status).toBe('pass');
     expect(sshRun.mock.calls).toEqual([
       callFor(
-        'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vibecarbon-observability rollout status deployment/grafana --timeout=5s',
+        'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n carbon8-observability rollout status deployment/grafana --timeout=5s',
         65_000,
       ),
     ]);
@@ -212,7 +212,7 @@ describe('backup-evidence.ts runBackupEvidenceChecks', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'checks-ssh-exec-'));
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         environments: {
           prod: { backupS3: { bucket: 'b', region: 'nbg1', endpoint: 'https://x' } },

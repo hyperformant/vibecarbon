@@ -89,7 +89,7 @@ describe('loadDoComposeUserData (cloud-init parity splice)', () => {
     expect(rendered).toMatch(/ufw, allow, '22\/tcp'/);
     expect(rendered).toMatch(/ufw, allow, '80\/tcp'/);
     expect(rendered).toMatch(/ufw, allow, '443\/tcp'/);
-    expect(rendered).toContain('/var/lib/vibecarbon/ready');
+    expect(rendered).toContain('/var/lib/carbon8/ready');
     expect(rendered).toContain('final_message:');
     expect(rendered).not.toContain('package_update: true');
   });

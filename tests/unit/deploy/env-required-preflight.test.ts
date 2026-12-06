@@ -12,7 +12,7 @@ import {
 import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
-// vibecarbon-web prod move, 2026-09-15: the deploy ran from a fresh worktree
+// carbon8-web prod move, 2026-09-15: the deploy ran from a fresh worktree
 // with no `.env` (gitignored). Step 0d WARNED that the required secrets were
 // missing, then provisioned a server, pushed the image and repointed DNS
 // before `docker compose up` failed on a `${KEY:?...}` marker — five minutes
@@ -34,7 +34,7 @@ services:
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing}
   app:
     environment:
-      - BETTER_AUTH_SECRET=\${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing, run vibecarbon upgrade to write it to .env}
+      - BETTER_AUTH_SECRET=\${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET missing, run carbon8 upgrade to write it to .env}
       - SITE_URL=\${SITE_URL:-http://localhost}
       - ADMIN_EMAIL=\${ADMIN_EMAIL:?ADMIN_EMAIL missing}
 `;
@@ -204,7 +204,7 @@ describe('the required keys are the same list in every mode', () => {
   // Every key the shipped manifests take from the app or the infra Secret by
   // name, with no `optional: true`. The ones the deploy itself puts there
   // (SITE_URL from the domain, the storage keys) are no part of `.env`.
-  const SECRETS = ['vibecarbon-app-secrets', 'vibecarbon-infra-secrets'];
+  const SECRETS = ['carbon8-app-secrets', 'carbon8-infra-secrets'];
   const DEPLOY_WRITES = new Set(['SITE_URL', ...APP_RUNTIME_EXTRA_KEYS]);
   type Ref = { name?: string; key?: string; optional?: boolean };
   function requiredSecretKeys(): { key: string; file: string }[] {
@@ -259,6 +259,6 @@ describe('deploy.js wires the preflight before any provisioning', () => {
     expect(preflight).toBeLessThan(gather);
     const block = src.slice(preflight, gather);
     expect(block).toMatch(/process\.exit\(1\)/);
-    expect(block).toMatch(/vibecarbon configure/);
+    expect(block).toMatch(/carbon8 configure/);
   });
 });

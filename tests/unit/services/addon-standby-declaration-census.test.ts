@@ -47,7 +47,7 @@ function shippedComposeServices(name: string): string[] {
 function shippedK8sWorkloads(name: string) {
   const dir = join(SERVICES, name, 'k8s');
   const kust = loadYaml(readYamlText(join(dir, 'kustomization.yaml'))) as { namespace?: string };
-  const namespace = kust.namespace ?? 'vibecarbon';
+  const namespace = kust.namespace ?? 'carbon8';
   const out: { kind: string; name: string; namespace: string }[] = [];
   for (const f of readdirSync(dir).filter(
     (x) => x.endsWith('.yaml') && x !== 'kustomization.yaml',
@@ -118,16 +118,16 @@ describe('standby-policy helpers', () => {
     expect(composeWriterServices([])).toEqual(['app']);
   });
 
-  it('k8sFailoverAddonWorkloads keeps only vibecarbon-namespace entries', () => {
+  it('k8sFailoverAddonWorkloads keeps only carbon8-namespace entries', () => {
     expect(k8sFailoverAddonWorkloads(['observability', 'redis'])).toEqual([
-      { kind: 'Deployment', name: 'redis', namespace: 'vibecarbon' },
+      { kind: 'Deployment', name: 'redis', namespace: 'carbon8' },
     ]);
   });
 
   it('k8sPrimaryOnlyWorkloads lists only primary-only add-on workloads', () => {
     expect(k8sPrimaryOnlyWorkloads(['observability', 'redis', 'n8n', 'metabase'])).toEqual([
-      { kind: 'Deployment', name: 'n8n', namespace: 'vibecarbon' },
-      { kind: 'Deployment', name: 'metabase', namespace: 'vibecarbon' },
+      { kind: 'Deployment', name: 'n8n', namespace: 'carbon8' },
+      { kind: 'Deployment', name: 'metabase', namespace: 'carbon8' },
     ]);
   });
 

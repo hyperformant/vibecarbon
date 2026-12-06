@@ -204,7 +204,7 @@ describe('restoreCompose around the staged fetch', () => {
     fetchError = new Error('timed out');
     probeState = 'present';
     await expect(restore()).rejects.toThrow(
-      /interrupted mid-swap.*stays down.*\.vc-prev.*rerun:\n {2}vibecarbon restore$/s,
+      /interrupted mid-swap.*stays down.*\.vc-prev.*rerun:\n {2}carbon8 restore$/s,
     );
     expect(events).toEqual([
       'orphanCheck',
@@ -219,8 +219,8 @@ describe('restoreCompose around the staged fetch', () => {
   it('a failed fetch after the swap finished keeps the db down: swapped but not proven', async () => {
     fetchError = new Error('timed out');
     probeState = 'swapped';
-    await expect(restore({ rerun: 'vibecarbon restore prod' })).rejects.toThrow(
-      /swapped in but was not proven.*stays down.*\.vc-prev.*redoes the swap:\n {2}vibecarbon restore prod$/s,
+    await expect(restore({ rerun: 'carbon8 restore prod' })).rejects.toThrow(
+      /swapped in but was not proven.*stays down.*\.vc-prev.*redoes the swap:\n {2}carbon8 restore prod$/s,
     );
     expect(events).not.toContain('restartOld');
     expect(events).not.toContain('startDb');
@@ -235,7 +235,7 @@ describe('restoreCompose around the staged fetch', () => {
     expect(err.message).toMatch(/swapped in but was not proven/);
     expect(err.message).not.toContain('.vc-prev');
     expect(err.message).toMatch(/held no database before/);
-    expect(err.message.split('\n').at(-1)).toBe('  vibecarbon restore');
+    expect(err.message.split('\n').at(-1)).toBe('  carbon8 restore');
   });
 
   // P3: the script upload and the orphan check run before anything stops, so

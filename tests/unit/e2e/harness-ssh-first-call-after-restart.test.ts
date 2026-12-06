@@ -53,7 +53,7 @@ describe('the WAL probe right after a resize', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'harness-ssh-first-call-'));
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         environments: {
           prod: { backupS3: { bucket: 'b', region: 'nbg1', endpoint: 'https://x' } },

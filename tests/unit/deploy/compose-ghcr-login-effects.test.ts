@@ -6,7 +6,7 @@
  *
  * The gate's inputs are the credential's mode and a keyed fingerprint of its
  * token, never the token. Their shape is new, so the gate an earlier
- * vibecarbon recorded (when it logged the server in with the operator's gh
+ * carbon8 recorded (when it logged the server in with the operator's gh
  * token) never matches: the first deploy after an upgrade always runs the
  * step, and that run is what takes the gh token off an existing server.
  */
@@ -60,7 +60,7 @@ const { StateTracker } = await import('../../../src/lib/deploy/state.js');
 const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
 
 const IP = '203.0.113.5';
-const KEY = '/project/.vibecarbon/deploy_key_prod';
+const KEY = '/project/.carbon8/deploy_key_prod';
 const GH_TOKEN = `gho_${'vcghsentinel'.padEnd(36, 'G')}`;
 const TOKEN = `ghp_${'vcpullsentinel'.padEnd(36, 'Q')}`;
 const PULL = { mode: 'token', username: 'octo', token: TOKEN } as const;
@@ -74,7 +74,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const stateFile = () => readFileSync(join(cwd, '.vibecarbon', 'deploy-state-prod.json'), 'utf-8');
+const stateFile = () => readFileSync(join(cwd, '.carbon8', 'deploy-state-prod.json'), 'utf-8');
 
 describe('the ghcrLogin effect (single compose)', () => {
   it('hands ensureGhcrLoginOn the resolved credential, or null', async () => {
@@ -103,9 +103,9 @@ describe('the ghcrLogin effect (single compose)', () => {
     }
   });
 
-  it('runs on the first deploy after an upgrade, whatever an earlier vibecarbon recorded', async () => {
+  it('runs on the first deploy after an upgrade, whatever an earlier carbon8 recorded', async () => {
     const { fingerprintSecret } = await import('../../../src/lib/deploy/secret-fingerprint.js');
-    // The gate an earlier vibecarbon left once it had logged the server in
+    // The gate an earlier carbon8 left once it had logged the server in
     // with the operator's gh token: { serverIp, registry, user, tokenFp }.
     const earlier = (token: string) => ({
       serverIp: IP,

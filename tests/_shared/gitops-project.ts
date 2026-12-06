@@ -1,6 +1,6 @@
 /**
  * A GitOps project for the tests that run deployK8sGitOps for real: the k8s/
- * tree `vibecarbon create` lays down, and a git repo with a local bare origin
+ * tree `carbon8 create` lays down, and a git repo with a local bare origin
  * to push it to. Only the GitHub and cluster calls are left to fake.
  */
 import { execFileSync } from 'node:child_process';
@@ -17,10 +17,10 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, env: gitSafeEnv(), encoding: 'utf-8' }).trim();
 
 /** The build workflow `configure cicd`'s stage 1 installs. */
-const BUILD_WORKFLOW = '.github/workflows/vibecarbon-build.yml';
+const BUILD_WORKFLOW = '.github/workflows/carbon8-build.yml';
 
 /**
- * A project's k8s/ tree as `vibecarbon create` lays it down, and the build
+ * A project's k8s/ tree as `carbon8 create` lays it down, and the build
  * workflow stage 1 installs before the GitOps steps run.
  */
 export function createdK8sProject(): string {

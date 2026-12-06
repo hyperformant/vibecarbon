@@ -13,7 +13,7 @@ import { readRepoFile } from '../../_shared/source-files.js';
 describe('deriveProjectBucketName (per-project salt)', () => {
   // Two customers deploying identically-named projects share a provider's
   // global bucket namespace; the salt (generated once at `create`, persisted
-  // top-level in .vibecarbon.json) makes their derived names disjoint.
+  // top-level in .carbon8.json) makes their derived names disjoint.
   it('embeds bucketSalt between project name and suffix', () => {
     expect(deriveProjectBucketName({ projectName: 'myapp', bucketSalt: 'ab12cd' })).toBe(
       'myapp-ab12cd-storage',
@@ -361,7 +361,7 @@ describe('sanitizeBucketName', () => {
 
   describe('real-world project names', () => {
     it('handles typical project name', () => {
-      expect(sanitizeBucketName('vibecarbon-demo')).toBe('vibecarbon-demo-storage');
+      expect(sanitizeBucketName('carbon8-demo')).toBe('carbon8-demo-storage');
     });
 
     it('handles project name with version', () => {

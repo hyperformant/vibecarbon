@@ -204,11 +204,11 @@ describe('compose scale under an unrestored prior lineage', () => {
 // bucket's credentials. Both are local facts, so both refuse before any
 // server is built (the late refusals deleted a server just provisioned).
 describe('compose scale preflight, before any provisioning', () => {
-  it('no recorded lineage: refuses naming vibecarbon deploy, and no server is created', async () => {
+  it('no recorded lineage: refuses naming carbon8 deploy, and no server is created', async () => {
     h.s3.value = h.creds;
     const { ctx, provider } = makeCtx();
     ctx.envConfig = { deployMode: 'compose', backup: {} };
-    await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(/vibecarbon deploy prod/);
+    await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(/carbon8 deploy prod/);
     expect(provider.createServer).not.toHaveBeenCalled();
   });
 

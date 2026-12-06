@@ -3,7 +3,7 @@ import { readRepoFile } from '../../_shared/source-files.js';
 
 // A compose-HA failover persists the swap by exchanging ha.primary and
 // ha.standby (swapHaRoles): servers[] order, entry names, each entry's `stack`
-// and the Pulumi stack names are all untouched. `vibecarbon deploy` then
+// and the Pulumi stack names are all untouched. `carbon8 deploy` then
 // RECONVERGES by role (Task 3b): the promoted node stays the primary and the
 // retired node is rebuilt as the standby (compose-ha-reconverge.test.ts covers
 // the effects). Until that deploy verified streaming, failover refuses the
@@ -373,10 +373,10 @@ describe('compose-HA failover refusal on a swapped env (R4 until the reconverge)
     expect(message).toContain(`${ENV}-primary`);
   });
 
-  it('names vibecarbon deploy as the way back, never destroy + restore', () => {
-    expect(message).toContain(`vibecarbon deploy ${ENV}`);
-    expect(message).not.toContain('vibecarbon destroy');
-    expect(message).not.toContain('vibecarbon restore');
+  it('names carbon8 deploy as the way back, never destroy + restore', () => {
+    expect(message).toContain(`carbon8 deploy ${ENV}`);
+    expect(message).not.toContain('carbon8 destroy');
+    expect(message).not.toContain('carbon8 restore');
     expect(message).not.toMatch(/—/);
   });
 
@@ -432,7 +432,7 @@ describe('deploy path wiring', () => {
     stops.atPreflight = false;
     replica.inRecovery['10.0.0.2'] = true;
     await expect(executeDeployment({}, gathered(swappedComposeHa()))).rejects.toThrow(
-      /still in recovery.*vibecarbon failover prod/,
+      /still in recovery.*carbon8 failover prod/,
     );
     expect(ensureOperatorIpAccess).toHaveBeenCalledTimes(1);
     expect(StateTracker).not.toHaveBeenCalled();
@@ -450,7 +450,7 @@ describe('deploy path wiring', () => {
 
   it('refuses before any infra mutation while a failover journal is set', async () => {
     const env = { ...swappedComposeHa(), ha: { enabled: true, failoverInFlight: { id: 'j' } } };
-    await expect(executeDeployment({}, gathered(env))).rejects.toThrow(/vibecarbon failover prod/);
+    await expect(executeDeployment({}, gathered(env))).rejects.toThrow(/carbon8 failover prod/);
     expect(ensureOperatorIpAccess).not.toHaveBeenCalled();
     expect(StateTracker).not.toHaveBeenCalled();
     expect(reconcileRetiredFence).not.toHaveBeenCalled();
@@ -462,7 +462,7 @@ describe('deploy path wiring', () => {
       ha: { enabled: true, failoverInFlight: { id: 'j', target: 'standby' } },
     };
     await expect(executeDeployment({}, gathered(env))).rejects.toThrow(
-      /a failover is still in flight.*run `vibecarbon failover prod` to finish it/,
+      /a failover is still in flight.*run `carbon8 failover prod` to finish it/,
     );
     expect(ensureOperatorIpAccess).not.toHaveBeenCalled();
   });
@@ -493,9 +493,9 @@ describe('failover recovery instructions', () => {
     expect(lines.join('\n')).toContain('10.0.0.2');
   });
 
-  it('names vibecarbon deploy as the rebuild of the retired node', () => {
+  it('names carbon8 deploy as the rebuild of the retired node', () => {
     const text = lines.join('\n');
-    expect(text).toContain(`vibecarbon deploy ${ENV}`);
+    expect(text).toContain(`carbon8 deploy ${ENV}`);
     expect(text).toMatch(/rebuilds 10\.0\.0\.1 as the new standby/);
     expect(text).not.toMatch(/do not run/i);
   });
@@ -521,20 +521,18 @@ describe('standby resync hint (restore.js post-restore re-seed)', () => {
     composeHaStandbyResyncHint({ projectName: PROJECT, environment: ENV, envConfig });
 
   it('still names deploy as the resync for a symmetric environment', () => {
-    expect(hint(healthyComposeHa())).toBe(
-      `Run \`vibecarbon deploy ${ENV}\` to resync the standby.`,
-    );
+    expect(hint(healthyComposeHa())).toBe(`Run \`carbon8 deploy ${ENV}\` to resync the standby.`);
   });
 
   it('names deploy as the role-aware rebuild on a swapped environment', () => {
     const text = hint(swappedComposeHa());
-    expect(text).toContain(`vibecarbon deploy ${ENV}`);
+    expect(text).toContain(`carbon8 deploy ${ENV}`);
     expect(text).toMatch(/rebuilds the standby/);
   });
 
   it('names failover first while a failover is in flight', () => {
     const text = hint({ ...swappedComposeHa(), ha: { failoverInFlight: { id: 'j' } } });
-    expect(text).toContain(`vibecarbon failover ${ENV}`);
+    expect(text).toContain(`carbon8 failover ${ENV}`);
   });
 
   it('is the hint restore.js actually renders', () => {

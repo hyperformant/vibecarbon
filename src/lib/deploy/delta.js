@@ -186,8 +186,8 @@ export function formatDeployDeltaLines(delta, style = {}) {
 /** True when the working tree has uncommitted changes; null when unknowable. */
 /**
  * Porcelain lines for files that actually ride along in a build. The CLI's own
- * state — .vibecarbon.json and .vibecarbon/ — is excluded: the deploy itself
- * rewrites .vibecarbon.json on completion (deployedAt/deployedCommit), so
+ * state (.carbon8.json and .carbon8/) is excluded: the deploy itself
+ * rewrites .carbon8.json on completion (deployedAt/deployedCommit), so
  * counting it would make every deploy after the first warn about "uncommitted
  * files", and both paths are dockerignored — they never ship in the build
  * these signals describe. Parsed by path, not column position: tryGit trims
@@ -202,7 +202,7 @@ function shipDirtyLines(porcelain) {
       .trim()
       .replace(/^[^\s]{1,2}\s+/, '')
       .replace(/^"/, '');
-    return !(path === '.vibecarbon.json' || path.startsWith('.vibecarbon/'));
+    return !(path === '.carbon8.json' || path.startsWith('.carbon8/'));
   });
 }
 

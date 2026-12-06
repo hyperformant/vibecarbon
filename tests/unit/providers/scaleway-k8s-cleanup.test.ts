@@ -132,7 +132,7 @@ const provider = () => new ScalewayProvider('tok');
 const OURS = { project: 'acme', environment: 'prod' };
 /** The tags scaleway-k8s.js gives a node's flexible IP and its server. */
 const TAGS = (project: string, environment: string, role = 'master') =>
-  encodeLabels({ project, environment, 'managed-by': 'vibecarbon', role });
+  encodeLabels({ project, environment, 'managed-by': 'carbon8', role });
 
 describe('ScalewayProvider k8s destroy members', () => {
   it('runs the k8s destroy backstop, and never guesses a volume owner by region', () => {
@@ -226,7 +226,7 @@ describe('ScalewayProvider.deleteNetworkByName', () => {
   const NAME = 'acme-prod-network';
   /** The tags scaleway-k8s.js gives a stack's VPC and Private Network. */
   const NET = (project: string, environment: string) =>
-    encodeLabels({ project, environment, 'managed-by': 'vibecarbon' });
+    encodeLabels({ project, environment, 'managed-by': 'carbon8' });
   const pns = [
     { id: 'pn-1', name: NAME, tags: NET('acme', 'prod') },
     { id: 'pn-2', name: `${NAME}-old`, tags: NET('acme', 'prod') },
@@ -413,12 +413,12 @@ describe('ScalewayProvider.deleteNetworkByName', () => {
     ]);
   });
 
-  it('an untagged one by that name is no vibecarbon project, and left alone', async () => {
+  it('an untagged one by that name is no carbon8 project, and left alone', async () => {
     const calls = api({ pns: [{ id: 'pn-7', name: NAME, tags: [] }] });
     const out = await provider().deleteNetworkByName(NAME, OURS);
     expect(out).toMatchObject({ deleted: false, everExisted: false, apiError: null });
     expect(out.foreign).toBe(
-      'left alone: Private Network pn-7 in fr-par carries no vibecarbon project, ' +
+      'left alone: Private Network pn-7 in fr-par carries no carbon8 project, ' +
         'not project acme, environment prod',
     );
     expect(deletes(calls)).toEqual([]);
@@ -609,7 +609,7 @@ describe("a flexible IP tagged ours, attached to another stack's server", () => 
     const out = await provider().reservedIpLabelMatch('203.0.113.1', OURS);
     expect(out).toMatchObject({ matches: false });
     expect((out as { tags: string[] }).tags.at(-1)).toBe(
-      'held by server other-prod-master (srv-9), which is no vibecarbon project',
+      'held by server other-prod-master (srv-9), which is no carbon8 project',
     );
   });
 
@@ -800,7 +800,7 @@ describe('every listing stays inside SCALEWAY_DEFAULT_PROJECT_ID', () => {
 
   it("another project's network by our name and tags is never deleted", async () => {
     const NAME = 'acme-prod-network';
-    const NET = encodeLabels({ project: 'acme', environment: 'prod', 'managed-by': 'vibecarbon' });
+    const NET = encodeLabels({ project: 'acme', environment: 'prod', 'managed-by': 'carbon8' });
     const calls = api({
       pns: [{ id: 'pn-9', name: NAME, tags: NET, project_id: OTHER_PROJECT }],
       vpcs: [{ id: 'vpc-9', name: NAME, tags: NET, project_id: OTHER_PROJECT }],

@@ -69,8 +69,8 @@ interface GuardState {
 
 // On globalThis, so the record is one per worker however many copies of this
 // module are loaded (the setup file's and a test file's).
-const STATE_KEY = Symbol.for('vibecarbon.tests.no-real-network');
-const WRAPPED = Symbol.for('vibecarbon.tests.no-real-network.wrapped');
+const STATE_KEY = Symbol.for('carbon8.tests.no-real-network');
+const WRAPPED = Symbol.for('carbon8.tests.no-real-network.wrapped');
 const holder = globalThis as typeof globalThis & { [STATE_KEY]?: GuardState };
 const state: GuardState = holder[STATE_KEY] ?? { refused: [] };
 holder[STATE_KEY] = state;

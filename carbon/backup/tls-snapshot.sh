@@ -3,7 +3,7 @@ set -uo pipefail
 umask 077
 
 # ============================================================================
-# Vibecarbon TLS snapshot: save this server's certificate to the backups bucket
+# Carbon8 TLS snapshot: save this server's certificate to the backups bucket
 #
 # A new or promoted server restores the snapshot instead of asking Let's
 # Encrypt again (src/lib/deploy/tls-snapshot.js reads and validates it). Run
@@ -12,7 +12,7 @@ umask 077
 #   cd /opt/<project> && bash backup/tls-snapshot.sh
 #
 # compose-backup.sh runs it after every pushed base backup (with stdout sent
-# to stderr), and `vibecarbon deploy` runs it once TLS is trusted. Every skip
+# to stderr), and `carbon8 deploy` runs it once TLS is trusted. Every skip
 # exits 0; only a failed upload exits non-zero.
 #
 # acme.json holds the private key. It is streamed from the traefik container
@@ -23,13 +23,13 @@ umask 077
 #
 # A snapshot is written only when it is worth keeping, so a worse file never
 # replaces a good one:
-#   1. never from a retired node (.vibecarbon-retired);
+#   1. never from a retired node (.carbon8-retired);
 #   2. only with a valid TLS_SNAPSHOT_S3_PREFIX and TLS_SNAPSHOT_DOMAIN. Both
 #      are traefik service env (docker-compose.prod.yml), interpolated from
 #      .env by compose; this script never parses .env;
 #   3. never from a disarmed issuer (compose-ha standby,
 #      src/lib/deploy/acme-role.js), read from the RUNNING traefik command;
-#   4. only from a primary: the host role file .vibecarbon-role/walg-role says
+#   4. only from a primary: the host role file .carbon8-role/walg-role says
 #      primary (a standby, a missing file or an unknown word skips);
 #   5. only when acme.json holds a certificate whose "main" is the apex.
 #      Traefik writes only certificates the CA issued there, and the reader
@@ -49,7 +49,7 @@ skip() {
   exit 0
 }
 
-if [ -f .vibecarbon-retired ]; then
+if [ -f .carbon8-retired ]; then
   skip "retired node"
 fi
 
@@ -77,7 +77,7 @@ esac
 # (src/lib/deploy/walg-role.js WALG_ROLE_PARSE_SH, carried verbatim). Only a
 # node whose role file says primary writes snapshots; a standby, a missing
 # file or an unknown word skips.
-vc_walg_role_file=.vibecarbon-role/walg-role
+vc_walg_role_file=.carbon8-role/walg-role
 VC_WALG_ROLE=""
 if [ -f "$vc_walg_role_file" ] && [ ! -L "$vc_walg_role_file" ]; then
     case "$(cat "$vc_walg_role_file" 2>/dev/null)" in

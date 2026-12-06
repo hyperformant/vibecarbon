@@ -227,7 +227,7 @@ const childSkipReason = inProcessTrustSupported ? null : NO_IN_PROCESS_TRUST;
 
 describe.skipIf(childSkipReason)(suite('child processes', childSkipReason), () => {
   it('a CLI child spawned by the harness starts with the staging roots trusted', () => {
-    // Layer 1 of trustLetsEncryptStagingRoots(): every `vibecarbon` child the
+    // Layer 1 of trustLetsEncryptStagingRoots(): every `carbon8` child the
     // harness spawns inherits NODE_EXTRA_CA_CERTS and therefore boots with the
     // staging roots already in its store. Node reads that variable once at
     // startup, so this can only be verified from a real child.
@@ -416,7 +416,7 @@ describe.skipIf(handshakeSkipReason)(handshakeSuite, () => {
       '-days',
       '1',
       '-subj',
-      '/CN=Vibecarbon E2E Throwaway Root',
+      '/CN=Carbon8 E2E Throwaway Root',
       '-addext',
       'basicConstraints=critical,CA:TRUE',
     ]);

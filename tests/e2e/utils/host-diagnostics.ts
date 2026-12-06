@@ -5,7 +5,7 @@
  * call per master and db node collects k3s (or k3s-agent) status and 30
  * minutes of journal, sshd's non-routine lines, dmesg OOM lines, memory, disk,
  * uptime and top processes by RSS. Addresses come from the deploy state file,
- * then .vibecarbon.json, then the kubeconfig. A failed `update` adds, on every
+ * then .carbon8.json, then the kubeconfig. A failed `update` adds, on every
  * node of every mode, apt and dpkg history, load and the journal since the
  * step began, and on compose the services and Traefik and app logs. Commands
  * run under `timeout`, one capped ssh call per host with no retry, in
@@ -263,7 +263,7 @@ function readJson(path: string): Record<string, unknown> | null {
 
 /**
  * Every cluster's master and db node for this scenario env, deduplicated by
- * address, from the deploy state, then .vibecarbon.json, then the
+ * address, from the deploy state, then .carbon8.json, then the
  * kubeconfigs' server addresses. Only IPv4 literals are returned. Never
  * throws.
  */
@@ -277,7 +277,7 @@ export function findClusterHosts(projectDir: string, envPrefix: string): Cluster
     hosts.push({ label, ip: addr, unit });
   };
   try {
-    const vc = join(projectDir, '.vibecarbon');
+    const vc = join(projectDir, '.carbon8');
     // biome-ignore lint/suspicious/noExplicitAny: free-form persisted config
     const config = readProjectConfig<any>(projectDir);
     const envConfig = config?.environments?.[envPrefix];

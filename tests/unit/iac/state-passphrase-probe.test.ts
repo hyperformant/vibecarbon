@@ -91,11 +91,11 @@ beforeEach(() => {
   // A project that already records its passphrase's fingerprint: opening a
   // stack has nothing to record and nothing to say about it.
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
   );
   vi.spyOn(process, 'cwd').mockReturnValue(dir);
-  vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+  vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
   // A shell export for another project: Pulumi must see neither.
   vi.stubEnv('PULUMI_CONFIG_PASSPHRASE', 'another-projects-passphrase');
   vi.stubEnv('PULUMI_CONFIG_PASSPHRASE_FILE', '/home/someone/other-passphrase');
@@ -160,7 +160,7 @@ describe('first open of a stack: one full export', () => {
 
     expect(err).toBeInstanceOf(StateUndecryptableError);
     expect((err as Error).message).toContain("can't decrypt the Pulumi state for e1");
-    expect((err as Error).message).toContain('`vibecarbon destroy e1`');
+    expect((err as Error).message).toContain('`carbon8 destroy e1`');
     // The refusal of the project's own passphrase is what the error is about.
     expect((err as Error & { cause?: unknown }).cause).toBe(raw);
     // One read, and nothing after it.
@@ -177,10 +177,10 @@ describe('first open of a stack: one full export', () => {
   });
 
   it("a passphrase this open made, refused: the typed error says how to bring in the project's", async () => {
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', undefined);
-    delete process.env.VIBECARBON_STATE_PASSPHRASE;
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', undefined);
+    delete process.env.CARBON8_STATE_PASSPHRASE;
     // A clone with neither the passphrase nor its fingerprint.
-    writeFileSync(join(process.cwd(), '.vibecarbon.json'), '{}\n');
+    writeFileSync(join(process.cwd(), '.carbon8.json'), '{}\n');
     fakePulumi.behaviour.exportStack = () => {
       throw exportRefusal();
     };
@@ -189,7 +189,7 @@ describe('first open of a stack: one full export', () => {
 
     expect(err).toBeInstanceOf(StateUndecryptableError);
     expect((err as Error).message).toContain(
-      "vibecarbon made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read the Pulumi state for e1.",
+      "carbon8 made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read the Pulumi state for e1.",
     );
     expect((err as Error).message).not.toContain('If a teammate deployed this project');
   });

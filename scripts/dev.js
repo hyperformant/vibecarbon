@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * Root dev entrypoint for working ON vibecarbon itself — `pnpm dev`.
+ * Root dev entrypoint for working ON carbon8 itself — `pnpm dev`.
  *
- * The template lives in carbon/ and is what `vibecarbon create` copies into a
+ * The template lives in carbon/ and is what `carbon8 create` copies into a
  * generated project root. Generated projects get their .env/.env.local at
  * create time, so they never hit a missing-env wall. The carbon/ source tree
  * has no create step and its .env/.env.local are gitignored, so testing the
@@ -11,7 +11,7 @@
  *
  * This removes that step: it ensures carbon/ has a dev env, then runs the
  * working-tree CLI's `up` inside carbon/ — equivalent to
- * `cd carbon && vibecarbon up`, but self-bootstrapping and always exercising
+ * `cd carbon && carbon8 up`, but self-bootstrapping and always exercising
  * THIS checkout's src/cli.js rather than whatever is globally linked.
  */
 
@@ -51,6 +51,6 @@ if (!hasEnv) {
   console.log('');
 }
 
-// 2. Run the working-tree CLI's `up` inside carbon/ (same as `vibecarbon up`
+// 2. Run the working-tree CLI's `up` inside carbon/ (same as `carbon8 up`
 //    from that directory, but pinned to this checkout's src/cli.js).
 process.exit(run('node', [join(root, 'src', 'cli.js'), 'up'], carbon));

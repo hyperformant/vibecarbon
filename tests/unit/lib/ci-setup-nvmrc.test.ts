@@ -8,7 +8,7 @@
  * value, so for a project scaffolded before `.nvmrc` shipped the file was
  * written to disk and then never staged — an unrequested, untracked mutation
  * of the operator's working tree, in a module that explicitly stages only its
- * own files. The next `vibecarbon upgrade` would then swap in the
+ * own files. The next `carbon8 upgrade` would then swap in the
  * node-version-file workflow and CI would die at setup-node on a path that was
  * never committed.
  *
@@ -29,7 +29,7 @@ import {
 import { readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
-const WORKFLOW_REL = '.github/workflows/vibecarbon-build.yml';
+const WORKFLOW_REL = '.github/workflows/carbon8-build.yml';
 const NVMRC_REL = '.nvmrc';
 /** What the CLI ships — the generated project's .nvmrc must match it byte for byte. */
 const TEMPLATE_NVMRC = readRepoFile('carbon', '.nvmrc');

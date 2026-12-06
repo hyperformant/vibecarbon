@@ -25,7 +25,7 @@ const strip = (s: string) => s.replace(new RegExp(`${ESC}\\[[0-9;]*m`, 'g'), '')
 type Tier = 'compose' | 'compose-ha' | 'k8s' | 'k8s-ha';
 const TIERS: Tier[] = ['compose', 'compose-ha', 'k8s', 'k8s-ha'];
 const isCluster = (tier: Tier) => tier === 'k8s' || tier === 'k8s-ha';
-/** How .vibecarbon.json records each tier. */
+/** How .carbon8.json records each tier. */
 const RECORDED: Record<Tier, Record<string, unknown>> = {
   compose: { deployMode: 'compose' },
   'compose-ha': { deployMode: 'compose-ha' },

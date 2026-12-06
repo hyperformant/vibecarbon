@@ -3,7 +3,7 @@ kind: ConfigMap
 metadata:
   name: traefik-config
   labels:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
     component: ingress
 data:
   # Additional Traefik configuration can be added here

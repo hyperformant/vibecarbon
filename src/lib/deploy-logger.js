@@ -2,7 +2,7 @@
  * Persistent deploy logger.
  *
  * Tees every byte written to process.stdout / process.stderr during a
- * deploy invocation into ~/.vibecarbon/logs/<env>-<ts>.log. Survives
+ * deploy invocation into ~/.carbon8/logs/<env>-<ts>.log. Survives
  * cluster teardown and process exit so a failed deploy can be reviewed
  * after the fact — including the long-running Pulumi/k3s/Flux output
  * that's otherwise lost when a session ends.
@@ -21,9 +21,9 @@
 
 import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import { carbon8Home } from './carbon8-home.js';
 import { armDeadAirGuard, disarmDeadAirGuard } from './cli/progress.js';
 import { perfEnabled } from './perf.js';
-import { vibecarbonHome } from './vibecarbon-home.js';
 
 // Strip ANSI CSI sequences (ESC + `[` + params + final byte), OSC sequences
 // (ESC + `]` ... BEL or ESC + backslash, which is how link() prints a hyperlink;
@@ -65,7 +65,7 @@ export function writeLogDetail(text) {
 
 /**
  * Wrap an async function so all stdout/stderr during its run is also
- * tee'd to ~/.vibecarbon/logs/<envName>-<timestamp>.log. Returns
+ * tee'd to ~/.carbon8/logs/<envName>-<timestamp>.log. Returns
  * whatever the wrapped function returns; rethrows after restoring.
  *
  * Every write lands in the file before the call that made it returns,
@@ -77,7 +77,7 @@ export function writeLogDetail(text) {
  * @returns {Promise<{result: any, logPath: string}>}
  */
 export async function withDeployLog(envName, fn) {
-  const logDir = join(vibecarbonHome(), 'logs');
+  const logDir = join(carbon8Home(), 'logs');
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
   const safeEnv = (envName || 'deploy').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -125,7 +125,7 @@ export async function withDeployLog(envName, fn) {
 
   // Header so the file is self-describing.
   writeLog(
-    `# vibecarbon deploy log\n# env: ${envName ?? '(unset)'}\n# started: ${new Date().toISOString()}\n# argv: ${process.argv.join(' ')}\n\n`,
+    `# carbon8 deploy log\n# env: ${envName ?? '(unset)'}\n# started: ${new Date().toISOString()}\n# argv: ${process.argv.join(' ')}\n\n`,
   );
 
   const closeLog = () => {

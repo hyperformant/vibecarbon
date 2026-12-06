@@ -35,7 +35,7 @@ const { SCALE_EFFECTS, scaleRerunCommand } = await import('../../../src/scale.js
 const { convergeClusterInfra } = await import('../../../src/lib/iac/converge-cluster.js');
 const { ResizeStallError } = await import('../../../src/lib/iac/resize-stall.js');
 
-const RERUN = 'vibecarbon scale prod -type vc2-4c-8gb -y';
+const RERUN = 'carbon8 scale prod -type vc2-4c-8gb -y';
 
 const stall = () =>
   new ResizeStallError({
@@ -56,10 +56,10 @@ const stall = () =>
 
 describe('scaleRerunCommand', () => {
   it.each([
-    [{ type: 'vc2-4c-8gb', yes: true }, 'vibecarbon scale prod -type vc2-4c-8gb -y'],
-    [{ type: 'vc2-4c-8gb', yes: false }, 'vibecarbon scale prod -type vc2-4c-8gb'],
+    [{ type: 'vc2-4c-8gb', yes: true }, 'carbon8 scale prod -type vc2-4c-8gb -y'],
+    [{ type: 'vc2-4c-8gb', yes: false }, 'carbon8 scale prod -type vc2-4c-8gb'],
     // Without -type it prompts again for the same choices.
-    [{ type: null, yes: false }, 'vibecarbon scale prod'],
+    [{ type: null, yes: false }, 'carbon8 scale prod'],
   ])('%j reruns as `%s`', (parsed, expected) => {
     expect(scaleRerunCommand('prod', parsed)).toBe(expected);
   });

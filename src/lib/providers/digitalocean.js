@@ -1176,7 +1176,7 @@ export class DigitalOceanProvider extends BaseProvider {
    * DO override of BaseProvider.ensureProjectAssignment: file this
    * environment's droplets into the dedicated project. Project resolution is
    * env-first (DIGITALOCEAN_PROJECT_ID, persisted by the call site on first
-   * use) → find-or-create by the vibecarbon project name. The droplet sweep
+   * use) → find-or-create by the carbon8 project name. The droplet sweep
    * matches the `${projectName}-${environment}[-role]` naming convention
    * exactly (`base` or `base-…`, never a bare prefix — `newapp-production`
    * must not match environment `prod`). An incomplete droplet listing

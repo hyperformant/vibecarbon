@@ -7,12 +7,12 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
  * Census: a message names the file that holds what it talks about.
  *
  * The project file is two files. An environment's record, the operator
- * addresses and the retired key ids are in `.vibecarbon/state.json`; the
- * project's own settings are in `.vibecarbon.json`. A line that tells someone
- * their environment "stays in .vibecarbon.json", or to add a field to its
+ * addresses and the retired key ids are in `.carbon8/state.json`; the
+ * project's own settings are in `.carbon8.json`. A line that tells someone
+ * their environment "stays in .carbon8.json", or to add a field to its
  * entry there, sends them to a file that no longer holds it.
  *
- * So `.vibecarbon.json` may be named, outside comments, only by the modules
+ * So `.carbon8.json` may be named, outside comments, only by the modules
  * listed here, each for a key the committed file does hold. Any other module
  * that names it is talking about state, or needs a row and a reason.
  *
@@ -23,7 +23,7 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
  */
 
 const SRC = join(REPO_ROOT, 'src');
-const CONFIG_NAME = /\.vibecarbon\.json/;
+const CONFIG_NAME = /\.carbon8\.json/;
 const isComment = (line: string) => /^\s*(\/\/|\*|\/\*)/.test(line);
 
 /** The lines of one module that name the committed file outside a comment. */
@@ -70,13 +70,13 @@ const sources = sourceFiles(SRC, { exts: ['.js'] }).map((file) => ({
 }));
 
 describe('a message names the file that holds what it talks about', () => {
-  it('only the listed modules name .vibecarbon.json outside a comment', () => {
+  it('only the listed modules name .carbon8.json outside a comment', () => {
     const offenders = sources
       .filter(({ rel }) => !(rel in MAY_NAME_CONFIG))
       .flatMap(({ rel, text }) => mentions(text).map((line) => `${rel}: ${line.trim()}`));
     expect(
       offenders,
-      'An environment record, operatorCidrs and retiredAppKeys are in .vibecarbon/state.json: ' +
+      'An environment record, operatorCidrs and retiredAppKeys are in .carbon8/state.json: ' +
         'name that file. For a sentence about a config key, add the module to MAY_NAME_CONFIG ' +
         'with the reason.',
     ).toEqual([]);
@@ -88,7 +88,7 @@ describe('a message names the file that holds what it talks about', () => {
       const src = sources.find((s) => s.rel === rel);
       expect(
         src && mentions(src.text).length > 0,
-        `${rel} no longer names .vibecarbon.json: drop its row`,
+        `${rel} no longer names .carbon8.json: drop its row`,
       ).toBe(true);
     }
   });
@@ -99,18 +99,18 @@ describe('a message names the file that holds what it talks about', () => {
       const found = mentions(sources.find((s) => s.rel === rel)?.text ?? '');
       expect(
         found.length,
-        `${rel} names .vibecarbon.json on these lines. Each must be about a config key ` +
-          `(an environment's record is in .vibecarbon/state.json); then update the count:\n` +
+        `${rel} names .carbon8.json on these lines. Each must be about a config key ` +
+          `(an environment's record is in .carbon8/state.json); then update the count:\n` +
           found.map((line) => `  ${line.trim()}`).join('\n'),
       ).toBe(lines);
     }
   });
 
   it('the matcher sees a message and skips a comment', () => {
-    expect(mentions("p.log.error('not found in .vibecarbon.json');")).toHaveLength(1);
-    expect(mentions(['const m = `the entry in .vibecarbon.json`', ';'].join(''))).toHaveLength(1);
-    expect(mentions('  // read from .vibecarbon.json under its lock')).toEqual([]);
-    expect(mentions(' * @param {object} config - .vibecarbon.json, merged')).toEqual([]);
-    expect(mentions("p.log.info('recorded in .vibecarbon/state.json');")).toEqual([]);
+    expect(mentions("p.log.error('not found in .carbon8.json');")).toHaveLength(1);
+    expect(mentions(['const m = `the entry in .carbon8.json`', ';'].join(''))).toHaveLength(1);
+    expect(mentions('  // read from .carbon8.json under its lock')).toEqual([]);
+    expect(mentions(' * @param {object} config - .carbon8.json, merged')).toEqual([]);
+    expect(mentions("p.log.info('recorded in .carbon8/state.json');")).toEqual([]);
   });
 });

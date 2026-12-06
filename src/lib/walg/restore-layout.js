@@ -11,7 +11,7 @@ export const PGDATA_PATH = '/var/lib/postgresql/data';
 
 /**
  * walg-env.sh inside the db container, both tiers (carbon/volumes/db/walg-env.sh,
- * and its copy in the vibecarbon-wal-archive ConfigMap). It exports
+ * and its copy in the carbon8-wal-archive ConfigMap). It exports
  * WALG_S3_PREFIX, the archive folder of one database lineage, from
  * WALG_S3_PREFIX_BASE and RESTORE_LINEAGE or the system identifier in PGDATA.
  * Every script the CLI runs in the db container that calls wal-g starts with
@@ -44,11 +44,11 @@ export const RESTORE_LAYOUT = Object.freeze({
  * The record wal-archive.sh keeps in PGDATA of WAL segments it dropped under
  * disk pressure (`<segment> <UTC time>` per line), and the name a pushed base
  * moves it aside to while it clears the entries older than itself
- * (backup/compose-backup.sh, the k8s backup CronJob). vibecarbon status reads
+ * (backup/compose-backup.sh, the k8s backup CronJob). carbon8 status reads
  * both; a restore drops both from the staged tree, since a restored database
  * does not share its source's gap.
  */
-const WAL_GAP_RECORD = 'vibecarbon-wal-gap';
+const WAL_GAP_RECORD = 'carbon8-wal-gap';
 export const WAL_GAP_RECORDS = Object.freeze([WAL_GAP_RECORD, `${WAL_GAP_RECORD}.clearing`]);
 
 /** The previous cluster, removed once the restored one is proven. */
@@ -91,7 +91,7 @@ export const BACKUP_NAME_RE = /^base_[0-9A-F]{24}(_D_[0-9A-F]{24})?$/;
  * random id per restore attempt (not a secret): the walg-restore init records
  * it after a swap, so a pod start during the same attempt does not restore
  * again. RESTORE_ORIGIN says which command set it ('deploy' for deploy
- * -restore onto a new cluster, 'restore' for vibecarbon restore), so a
+ * -restore onto a new cluster, 'restore' for carbon8 restore), so a
  * refusal can name the command that finishes it. RESTORE_LINEAGE is the
  * system identifier of the database the backup came from: the init sources
  * walg-env.sh with it, so the fetch reads that lineage's archive folder

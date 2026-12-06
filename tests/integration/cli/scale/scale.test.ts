@@ -1,10 +1,10 @@
 /**
- * vibecarbon scale — flag matrix.
+ * carbon8 scale — flag matrix.
  */
 import { afterEach, beforeEach, describe, it } from 'vitest';
 import { assertExitWith, destroyRealProject, realProject, runCli } from '../../_harness/index.js';
 
-describe('vibecarbon scale', () => {
+describe('carbon8 scale', () => {
   let project: string;
   beforeEach(() => {
     project = realProject({ envs: ['prod'], withDeployedState: true });
@@ -18,6 +18,6 @@ describe('vibecarbon scale', () => {
       cwd: project,
       timeoutMs: 15_000,
     });
-    assertExitWith(r, 1, 'No deployed environments found. Run `vibecarbon deploy` first.');
+    assertExitWith(r, 1, 'No deployed environments found. Run `carbon8 deploy` first.');
   });
 });

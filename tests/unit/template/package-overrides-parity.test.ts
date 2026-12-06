@@ -264,7 +264,7 @@ describe('writePnpmWorkspaceSettings moves the pins where pnpm reads them', () =
 /**
  * PARITY OF PRESERVATION, not just of content.
  *
- * An npm user's own `overrides` additions survive `vibecarbon upgrade`: the
+ * An npm user's own `overrides` additions survive `carbon8 upgrade`: the
  * upgrade deep-merges the template's package.json into theirs, so template
  * keys refresh and user keys stay (src/lib/merge-package-json.js).
  *

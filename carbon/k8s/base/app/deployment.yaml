@@ -3,13 +3,13 @@ kind: Deployment
 metadata:
   name: app
   labels:
-    app: vibecarbon-app
+    app: carbon8-app
     component: application
 spec:
   # No `replicas:` on purpose. The count is the HPA's (hpa.yaml, 2 to 10) and
-  # the CLI's: `vibecarbon deploy` raises it to 2 when it is lower and holds a
+  # the CLI's: `carbon8 deploy` raises it to 2 when it is lower and holds a
   # k8s-ha standby at 0, and restore and failover scale it. A count here would
-  # make it Flux's on a cluster handed over with `vibecarbon configure cicd`,
+  # make it Flux's on a cluster handed over with `carbon8 configure cicd`,
   # and Flux would put it back on every reconcile, undoing all of those.
   # 900s (15m) — cold k8s deploys race the rollout window: `kubectl set image`
   # triggers the rollout BEFORE the db StatefulSet is Ready (a cold CSI attach
@@ -28,15 +28,15 @@ spec:
       maxSurge: 1
   selector:
     matchLabels:
-      app: vibecarbon-app
+      app: carbon8-app
   template:
     metadata:
       labels:
-        app: vibecarbon-app
+        app: carbon8-app
         component: application
     spec:
       terminationGracePeriodSeconds: 30
-      serviceAccountName: vibecarbon-app
+      serviceAccountName: carbon8-app
       # The migrate step (src/server/db/migrate-cli.ts): applies db/migrations
       # as the owner, postgres, then creates or updates the app's own role,
       # app_service, with APP_DB_PASSWORD. It is the only container in the pod
@@ -64,29 +64,29 @@ spec:
         - name: DB_HOST
           valueFrom:
             configMapKeyRef:
-              name: vibecarbon-config
+              name: carbon8-config
               key: DB_HOST
         - name: DB_PORT
           valueFrom:
             configMapKeyRef:
-              name: vibecarbon-config
+              name: carbon8-config
               key: DB_PORT
         - name: DB_NAME
           valueFrom:
             configMapKeyRef:
-              name: vibecarbon-config
+              name: carbon8-config
               key: DB_NAME
         - name: DB_USER
           value: postgres
         - name: DB_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-infra-secrets
+              name: carbon8-infra-secrets
               key: DB_PASSWORD
         - name: APP_DB_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-app-secrets
+              name: carbon8-app-secrets
               key: APP_DB_PASSWORD
         resources:
           requests:
@@ -116,33 +116,33 @@ spec:
           name: http
         envFrom:
         - configMapRef:
-            name: vibecarbon-config
+            name: carbon8-config
         # The app's own runtime keys (auth, admin, billing/OAuth/SMTP, its
-        # storage keys) live in vibecarbon-app-secrets, built from one
+        # storage keys) live in carbon8-app-secrets, built from one
         # allowlist (src/lib/deploy/app-runtime-env.js); envFrom makes them
         # available without a per-key list here. Infra passwords live in
-        # vibecarbon-infra-secrets, which the app never reads whole.
+        # carbon8-infra-secrets, which the app never reads whole.
         # Explicit env entries below still win on conflict.
         - secretRef:
-            name: vibecarbon-app-secrets
+            name: carbon8-app-secrets
         env:
         - name: NODE_ENV
           value: production
         # The public origin, https://<domain>: per environment, so it lives in
-        # the Secret `vibecarbon deploy <env>` writes, never in this shared
+        # the Secret `carbon8 deploy <env>` writes, never in this shared
         # tree (a GitOps cluster gets the same k8s/base as every other env).
         - name: SITE_URL
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-app-secrets
+              name: carbon8-app-secrets
               key: SITE_URL
         # Auth runs in-process (src/server/auth/): its public URL is SITE_URL,
         # and BETTER_AUTH_SECRET (session signing key) arrives through the
-        # vibecarbon-app-secrets envFrom above.
+        # carbon8-app-secrets envFrom above.
         - name: BETTER_AUTH_URL
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-app-secrets
+              name: carbon8-app-secrets
               key: SITE_URL
         # The API server talks to Postgres directly (src/server/db/client.ts),
         # as its own role, app_service, with APP_DB_PASSWORD from the app's
@@ -153,24 +153,24 @@ spec:
         - name: DB_HOST
           valueFrom:
             configMapKeyRef:
-              name: vibecarbon-config
+              name: carbon8-config
               key: DB_HOST
         - name: DB_PORT
           valueFrom:
             configMapKeyRef:
-              name: vibecarbon-config
+              name: carbon8-config
               key: DB_PORT
         - name: DB_NAME
           valueFrom:
             configMapKeyRef:
-              name: vibecarbon-config
+              name: carbon8-config
               key: DB_NAME
         - name: DB_USER
           value: app_service
         - name: DB_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: vibecarbon-app-secrets
+              name: carbon8-app-secrets
               key: APP_DB_PASSWORD
         resources:
           requests:
@@ -229,7 +229,7 @@ spec:
             podAffinityTerm:
               labelSelector:
                 matchLabels:
-                  app: vibecarbon-app
+                  app: carbon8-app
               topologyKey: kubernetes.io/hostname
       securityContext:
         seccompProfile:

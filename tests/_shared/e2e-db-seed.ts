@@ -23,7 +23,7 @@ export function createTestRun(db: E2EDb, gitSha = 'deadbee'): string {
     id: runId,
     gitSha,
     gitBranch: 'main',
-    vibecarbonVersion: '0.0.0',
+    carbon8Version: '0.0.0',
     machineInfo: {},
   });
   return runId;

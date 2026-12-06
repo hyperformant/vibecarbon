@@ -1,5 +1,5 @@
 /**
- * vibecarbon upgrade — file-mutation tests against a real project.
+ * carbon8 upgrade — file-mutation tests against a real project.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -27,7 +27,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon upgrade', () => {
+describe('carbon8 upgrade', () => {
   let project: string;
   beforeEach(() => {
     project = realProject();
@@ -176,7 +176,7 @@ describe('vibecarbon upgrade', () => {
   });
 
   it('leaves a customized file alone when the template has not changed it since the last upgrade — there is nothing to offer, so it must not be queued for review', () => {
-    // Loop seen 2026-09-16 on vibecarbon-web: AGENTS.md and the .claude/agents
+    // Loop seen 2026-09-16 on carbon8-web: AGENTS.md and the .claude/agents
     // definitions were hand-reconciled after a 0.43.1 upgrade; 0.44.1 shipped
     // the identical template content, yet every upgrade re-queued them as
     // "modified by you" with Replace as the default and clobbered the
@@ -211,7 +211,7 @@ describe('vibecarbon upgrade', () => {
     assertSuccess(r);
   });
 
-  // The observability add-on as `vibecarbon add` wrote it before one
+  // The observability add-on as `carbon8 add` wrote it before one
   // certificate per name: k8s files that issue grafana-tls for the app
   // domain, and a compose router that orders its own certificate. Upgrade
   // walked carbon/ only, so these never moved with the CLI.
@@ -242,7 +242,7 @@ describe('vibecarbon upgrade', () => {
       ),
     };
     for (const [rel, text] of Object.entries(stale)) writeFileSync(join(dir, rel), text);
-    const configPath = join(dir, '.vibecarbon.json');
+    const configPath = join(dir, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.services = { ...(config.services ?? {}), observability: { version: '1.0.0' } };
     if (recordChecksums) {
@@ -272,14 +272,14 @@ describe('vibecarbon upgrade', () => {
       );
     }
     // Recorded, so the next upgrade can tell an unmodified add-on file.
-    const after = JSON.parse(readFileSync(join(project, '.vibecarbon.json'), 'utf-8'));
+    const after = JSON.parse(readFileSync(join(project, '.carbon8.json'), 'utf-8'));
     expect(after.fileChecksums['k8s/base/observability/ingressroute.yaml']).toBe(
       hashContent(readFileSync(join(SVC, 'k8s', 'ingressroute.yaml'), 'utf-8')),
     );
   });
 
   it('an add-on file with no recorded checksum is replaced by -y, with a backup', () => {
-    // `vibecarbon add` recorded no checksums before, so every existing
+    // `carbon8 add` recorded no checksums before, so every existing
     // project's add-on files have none. One `upgrade -y` must still bring
     // the new file; the previous content survives as .upgrade-backup.
     const SVC = installStaleObservability(project, { recordChecksums: false });
@@ -314,7 +314,7 @@ describe('vibecarbon upgrade', () => {
     rmSync(join(dir, DECLARATION));
     writeFileSync(join(dir, SECURITY_TEST), `${OLD_SECURITY_TEST}// my own check\n`);
     writeFileSync(join(dir, K8S_HELPER), '// my own helper\n');
-    const configPath = join(dir, '.vibecarbon.json');
+    const configPath = join(dir, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     for (const rel of [SECURITY_TEST, K8S_HELPER, DECLARATION]) delete config.fileChecksums?.[rel];
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
@@ -373,7 +373,7 @@ describe('vibecarbon upgrade', () => {
     // recompute must keep the old stored hash, not record the customisation.
     const rel = 'docker-compose.prod.yml';
     const target = join(project, rel);
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     const olderTemplate = `${readFileSync(target, 'utf-8')}# older template\n`;
     config.fileChecksums = { ...(config.fileChecksums ?? {}), [rel]: hashContent(olderTemplate) };
@@ -468,7 +468,7 @@ describe('vibecarbon upgrade', () => {
 
   it('drops the checksums of files no longer shipped, keeps those of files still shipped but skipped', () => {
     installStaleObservability(project, { recordChecksums: true });
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     // A path neither the template nor an installed add-on ships any more.
     config.fileChecksums['retired/old-file.yml'] = hashContent('old\n');
@@ -491,7 +491,7 @@ describe('vibecarbon upgrade', () => {
   });
 });
 
-// A project that ran `vibecarbon configure cicd` before the template moved
+// A project that ran `carbon8 configure cicd` before the template moved
 // Traefik's image to the version set. configure rewrote the Flux cluster
 // files (and the app's image refs) to the real GitHub owner, so upgrade read
 // them as edited by the user: `-y` only wrote .upgrade-new beside them, while
@@ -499,12 +499,12 @@ describe('vibecarbon upgrade', () => {
 // `{{TRAEFIK_IMAGE}}` token. Flux then applied ./k8s/base with the old
 // cluster files, which do not strip the Traefik Deployment, and shipped the
 // literal placeholder.
-describe('vibecarbon upgrade after configure cicd', () => {
+describe('carbon8 upgrade after configure cicd', () => {
   const OWNER = 'acme';
-  const BUILD_YML = '.github/workflows/vibecarbon-build.yml';
+  const BUILD_YML = '.github/workflows/carbon8-build.yml';
   const CLUSTERS = ['primary'];
   const TRAEFIK = 'k8s/base/traefik/deployment.yaml';
-  const fluxFile = (cluster: string) => `k8s/flux/clusters/${cluster}/vibecarbon.yaml`;
+  const fluxFile = (cluster: string) => `k8s/flux/clusters/${cluster}/carbon8.yaml`;
   const TRAEFIK_STRIP =
     / {4}# Traefik's image comes from[\s\S]*?\n {6}target:\n {8}kind: Deployment\n {8}name: traefik\n/;
 
@@ -551,7 +551,7 @@ describe('vibecarbon upgrade after configure cicd', () => {
     for (const cluster of CLUSTERS) {
       aged[fluxFile(cluster)] = read(fluxFile(cluster)).replace(TRAEFIK_STRIP, '');
     }
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     for (const [rel, text] of Object.entries(aged)) {
       expect(text, `${rel} aged`).not.toBe(read(rel));
@@ -567,7 +567,7 @@ describe('vibecarbon upgrade after configure cicd', () => {
    * recorded for them.
    */
   function createdWhenFluxClonedOverHttps() {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     for (const cluster of CLUSTERS) {
       const rel = fluxFile(cluster);
@@ -612,7 +612,7 @@ describe('vibecarbon upgrade after configure cicd', () => {
   });
 
   it('-y moves the cluster files configure cicd pointed at the real owner over https to ssh', () => {
-    // The project an older vibecarbon made and configured: Flux cloned
+    // The project an older carbon8 made and configured: Flux cloned
     // github.com/acme/test-app over https with the workflow's token, which
     // configure cicd now refuses. Upgrade is the way out it names.
     createdWhenFluxClonedOverHttps();
@@ -687,11 +687,11 @@ describe('vibecarbon upgrade after configure cicd', () => {
 
   it('records the build workflow configure installs, so the next upgrade can replace it, and writes no deploy workflow', () => {
     configureCicd();
-    const recorded = JSON.parse(read('.vibecarbon.json')).fileChecksums;
+    const recorded = JSON.parse(read('.carbon8.json')).fileChecksums;
     expect(recorded[BUILD_YML]).toBe(hashContent(read(BUILD_YML)));
     expect(existsSync(join(project, '.github/workflows/deploy.yml'))).toBe(false);
     expect(Object.keys(recorded)).not.toContain('.github/workflows/deploy.yml');
-    expect(JSON.parse(read('.vibecarbon.json')).github).toEqual({ owner: OWNER, repo: 'test-app' });
+    expect(JSON.parse(read('.carbon8.json')).github).toEqual({ owner: OWNER, repo: 'test-app' });
   });
 
   it('a GitOps project with an add-on that keeps a volume gets no Flux warning', () => {
@@ -720,14 +720,14 @@ describe('vibecarbon upgrade after configure cicd', () => {
     const out = (r.stdout + r.stderr).replace(/\s+/g, ' ');
     expect(out).toContain(`${app} would reach the cluster with {{APP_IMAGE}}`);
     expect(out).toContain(`put the real value in place of {{APP_IMAGE}} in ${app}`);
-    expect(out).not.toMatch(/vibecarbon\.yaml\.upgrade-new|take the new k8s\/flux/);
+    expect(out).not.toMatch(/carbon8\.yaml\.upgrade-new|take the new k8s\/flux/);
   });
 
   /** The build workflow as `configure cicd` left it before it recorded checksums. */
   function buildWorkflowWithoutChecksum(text: string) {
     configureCicd();
     writeFileSync(join(project, BUILD_YML), text);
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     delete config.fileChecksums[BUILD_YML];
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
@@ -748,7 +748,7 @@ describe('vibecarbon upgrade after configure cicd', () => {
 
     expect(read(BUILD_YML)).toBe(readRepoFile('carbon', BUILD_YML));
     expect(existsSync(join(project, `${BUILD_YML}.upgrade-new`))).toBe(false);
-    expect(JSON.parse(read('.vibecarbon.json')).fileChecksums[BUILD_YML]).toBe(
+    expect(JSON.parse(read('.carbon8.json')).fileChecksums[BUILD_YML]).toBe(
       hashContent(read(BUILD_YML)),
     );
   });
@@ -770,12 +770,12 @@ describe('vibecarbon upgrade after configure cicd', () => {
   });
 });
 
-// The same trap from `vibecarbon add`: it lists the add-on in
+// The same trap from `carbon8 add`: it lists the add-on in
 // k8s/base/kustomization.yaml, so upgrade read the file as the user's once
 // the template moved, and Replace (the interactive default) wrote the
 // template's copy without the entry. Flux prunes what leaves its build, so
 // the add-on went with it.
-describe('vibecarbon upgrade after vibecarbon add', () => {
+describe('carbon8 upgrade after carbon8 add', () => {
   const REL = 'k8s/base/kustomization.yaml';
   let project: string;
   beforeEach(() => {
@@ -794,7 +794,7 @@ describe('vibecarbon upgrade after vibecarbon add', () => {
     // of that older file, and add's entry sits on top of it.
     const older = (text: string) => text.replace('labels:', '# older template\nlabels:');
     writeFileSync(path, older(readFileSync(path, 'utf-8')));
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.fileChecksums[REL] = hashContent(older(readRepoFile('carbon', REL)));
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
@@ -823,7 +823,7 @@ describe('vibecarbon upgrade after vibecarbon add', () => {
     const theirs = older(readRepoFile('carbon', REL));
     expect(readFileSync(path, 'utf-8')).toContain('  - redis/\n');
     writeFileSync(path, theirs);
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.fileChecksums[REL] = hashContent(theirs);
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);

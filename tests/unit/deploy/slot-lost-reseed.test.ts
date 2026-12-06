@@ -129,7 +129,7 @@ describe('census: every slot creation goes through ensureReplicationSlotSql', ()
   it('bites: a hand-written create is reported', () => {
     const stray = {
       path: 'src/lib/deploy/stray.js',
-      text: "PERFORM pg_create_physical_replication_slot('vibecarbon_standby_slot');",
+      text: "PERFORM pg_create_physical_replication_slot('carbon8_standby_slot');",
     };
     expect(offenders([...sources, stray])).toEqual(['src/lib/deploy/stray.js']);
   });

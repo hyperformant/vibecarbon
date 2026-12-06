@@ -12,10 +12,7 @@ describe('bootstrapOperatorEnv', () => {
   let savedEnv: Record<string, string | undefined>;
 
   beforeEach(() => {
-    tempBase = join(
-      tmpdir(),
-      `vibecarbon-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
+    tempBase = join(tmpdir(), `carbon8-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempBase, { recursive: true });
     // Snapshot + clear every key this suite could touch, so a run never
     // leaks into/out of the real shell environment or a sibling test.
@@ -54,12 +51,12 @@ describe('bootstrapOperatorEnv', () => {
   });
 
   it('loads the state passphrase from .env.local into process.env', () => {
-    writeEnvLocal("VIBECARBON_STATE_PASSPHRASE='a-project-passphrase-0123456789'");
+    writeEnvLocal("CARBON8_STATE_PASSPHRASE='a-project-passphrase-0123456789'");
 
     const populated = bootstrapOperatorEnv(tempBase);
 
-    expect(process.env.VIBECARBON_STATE_PASSPHRASE).toBe('a-project-passphrase-0123456789');
-    expect(populated.has('VIBECARBON_STATE_PASSPHRASE')).toBe(true);
+    expect(process.env.CARBON8_STATE_PASSPHRASE).toBe('a-project-passphrase-0123456789');
+    expect(populated.has('CARBON8_STATE_PASSPHRASE')).toBe(true);
   });
 
   it('never overrides a real shell env value with the file value', () => {
@@ -109,7 +106,7 @@ describe('bootstrapOperatorEnv', () => {
 
     const tempBase2 = join(
       tmpdir(),
-      `vibecarbon-test-${Date.now()}-${Math.random().toString(36).slice(2)}-2`,
+      `carbon8-test-${Date.now()}-${Math.random().toString(36).slice(2)}-2`,
     );
     mkdirSync(tempBase2, { recursive: true });
     try {

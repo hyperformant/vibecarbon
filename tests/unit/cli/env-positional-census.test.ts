@@ -1,8 +1,8 @@
 /**
  * Census: every command that takes an environment takes it as its first
- * positional, `vibecarbon <command> <env>`.
+ * positional, `carbon8 <command> <env>`.
  *
- * Proof run 3 (2026-12-01) typed `vibecarbon status e4` and was refused
+ * Proof run 3 (2026-12-01) typed `carbon8 status e4` and was refused
  * ("unexpected argument: e4"): status took the env only as `-env e4`, while
  * deploy, destroy, backup, restore, failover, scale, update, shell and
  * diagnose all take the positional. A user who learns the shape on one

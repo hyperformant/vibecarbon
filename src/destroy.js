@@ -1,11 +1,11 @@
 /**
- * Vibecarbon Destroy Command
+ * Carbon8 Destroy Command
  * Safely tears down cloud resources created by deploy command
  *
  * Usage:
- *   vibecarbon destroy              # Interactive destruction
- *   vibecarbon destroy prod         # Destroy specific environment
- *   vibecarbon destroy prod -y      # Skip confirmation
+ *   carbon8 destroy              # Interactive destruction
+ *   carbon8 destroy prod         # Destroy specific environment
+ *   carbon8 destroy prod -y      # Skip confirmation
  */
 
 import { existsSync, rmSync } from 'node:fs';
@@ -206,12 +206,12 @@ const SPEC = {
     `  • ${destroySpecProviderName} SSH keys (deployment keys only)`,
     '  • Cloudflare DNS records and health checks',
     'GitHub is left alone: destroy changes nothing there. A k8s cluster that ran',
-    '`configure cicd` leaves its read-only "vibecarbon flux <cluster>" deploy key on',
+    '`configure cicd` leaves its read-only "carbon8 flux <cluster>" deploy key on',
     'your repo, which opens nothing once the cluster is gone. To find its id, then delete it:',
     '  gh repo deploy-key list',
     '  gh repo deploy-key delete <id>',
-    'It also leaves the write side: the "vibecarbon deploy branch" key, the vibecarbon-deploy',
-    'environment and its secret, the ruleset on vibecarbon/deploy and the VIBECARBON_GITOPS',
+    'It also leaves the write side: the "carbon8 deploy branch" key, the carbon8-deploy',
+    'environment and its secret, the ruleset on carbon8/deploy and the CARBON8_GITOPS',
     'variable. The next `configure cicd` run reuses them; remove them by hand if the repo is done.',
   ].join('\n'),
   positional: [
@@ -255,18 +255,18 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon destroy', description: 'prompts for env' },
-    { command: 'vibecarbon destroy prod', description: 'env seeded' },
+    { command: 'carbon8 destroy', description: 'prompts for env' },
+    { command: 'carbon8 destroy prod', description: 'env seeded' },
     {
-      command: 'vibecarbon destroy prod -y',
+      command: 'carbon8 destroy prod -y',
       description: 'destroy without confirmation (dangerous!)',
     },
     {
-      command: 'vibecarbon destroy prod -y -purge',
+      command: 'carbon8 destroy prod -y -purge',
       description: 'also delete its backups and uploads',
     },
     {
-      command: 'vibecarbon destroy prod -y -confirm myapp-prod',
+      command: 'carbon8 destroy prod -y -confirm myapp-prod',
       description: 'scripted production destroy (the typed confirmation as a flag)',
     },
   ],
@@ -382,7 +382,7 @@ export function backupOfferIp(envConfig, envName, warn = (msg) => p.log.warn(msg
 
 /**
  * Put this operator's IP on the environment's firewall before destroy's first
- * remote step, with the arguments `vibecarbon backup` uses
+ * remote step, with the arguments `carbon8 backup` uses
  * (ensureFirewallAccessIfNeeded in src/backup.js). Without it, an operator
  * whose IP changed since the deploy timed out on the pre-destroy backup and
  * the kubectl steps after it, and the only override (-force) skipped the
@@ -512,7 +512,7 @@ export async function preDestroyBackup(
         `destroy stopped: ${state}. The database may already take writes on the new server, ` +
           'so a backup from the old one would land in the lineage without them.',
         'Finish the scale, or roll it back if DNS never moved, then destroy:',
-        `  vibecarbon scale ${envName}`,
+        `  carbon8 scale ${envName}`,
         'Or destroy without a backup:',
         `  ${retryDestroyCommand(envName, { purgeBackups: purge }, ['-force'])}`,
       ].join('\n'),
@@ -614,9 +614,9 @@ function cleanupLocalEnvFiles(cwd, envName) {
     // splits across `<env>`, `<env>-primary`, `<env>-standby`. All three
     // must be cleaned to prevent the next deploy's shouldSkip from matching
     // a stale hash and reusing a deleted bucket.
-    join(cwd, '.vibecarbon', `deploy-state-${envName}.json`),
-    join(cwd, '.vibecarbon', `deploy-state-${envName}-primary.json`),
-    join(cwd, '.vibecarbon', `deploy-state-${envName}-standby.json`),
+    join(cwd, '.carbon8', `deploy-state-${envName}.json`),
+    join(cwd, '.carbon8', `deploy-state-${envName}-primary.json`),
+    join(cwd, '.carbon8', `deploy-state-${envName}-standby.json`),
   ];
   for (const path of cleanupPaths) {
     try {
@@ -1006,8 +1006,8 @@ async function cleanupOrphanedVolumes(
     // Namespace label, from a CSI driver run with --extra-create-metadata.
     // Both the AWS/GCE-style key and hcloud >= v2.15's own `pvc-namespace`.
     if (
-      volumeLabels['kubernetes.io/created-for/pvc/namespace'] === 'vibecarbon' ||
-      volumeLabels['pvc-namespace'] === 'vibecarbon'
+      volumeLabels['kubernetes.io/created-for/pvc/namespace'] === 'carbon8' ||
+      volumeLabels['pvc-namespace'] === 'carbon8'
     )
       return 'csi-namespace-label';
     // Everything below keys off the CSI name convention. Anchored on the full
@@ -1565,7 +1565,7 @@ async function retainStateBucket(
   // the normal app-bucket path deletes; there is no separate bucket to keep.
   if (!stateBucket || stateBucket === envConfig.s3?.bucket) return;
 
-  // A PINNED state bucket (project-level `stateBucket` in .vibecarbon.json)
+  // A PINNED state bucket (project-level `stateBucket` in .carbon8.json)
   // is by definition shareable — one named bucket serving several
   // environments, projects, or operators. `-purge` on ONE environment must
   // not delete state the others still depend on, and re-creating a pinned
@@ -1599,7 +1599,7 @@ async function retainStateBucket(
   }
 
   // A destroy that keeps the environment's entry (entryKeptReason) left
-  // something the next `vibecarbon destroy` of this environment retries from
+  // something the next `carbon8 destroy` of this environment retries from
   // that entry, and the retry opens its stacks in this bucket. So -purge
   // keeps it this time, without rotating the generation: the retry must
   // resolve this same bucket. The next clean destroy -purge deletes it.
@@ -1765,7 +1765,7 @@ export function destroyOutro(envName, timeStr, results) {
  *
  * Tier divergence is carried on ctx.isK8s: only k8s tiers print the summary
  * note, and the k8s-only step (print-summary) appears only in the k8s destroy
- * plan. No tier touches GitHub: vibecarbon creates no GitHub Environment, so
+ * plan. No tier touches GitHub: carbon8 creates no GitHub Environment, so
  * destroy deletes none (one there is the operator's own).
  */
 
@@ -2111,7 +2111,7 @@ async function revokeAppStorageKeyEffect(ctx) {
   }
   forget();
   p.log.warn(
-    `Delete the pasted app storage key ${record.id} in the ${Provider.NAME} console (Security, S3 credentials); vibecarbon cannot revoke a key it did not make. It stays denied in every bucket fence until you run \`vibecarbon configure storage -forget ${record.id}\` after deleting it.`,
+    `Delete the pasted app storage key ${record.id} in the ${Provider.NAME} console (Security, S3 credentials); carbon8 cannot revoke a key it did not make. It stays denied in every bucket fence until you run \`carbon8 configure storage -forget ${record.id}\` after deleting it.`,
   );
 }
 
@@ -2209,7 +2209,7 @@ function joinAddresses(addresses) {
 
 /**
  * Whether a LEAK or UNVERIFIED line of each class keeps the environment's
- * entry in .vibecarbon.json: yes exactly when a re-run of `vibecarbon destroy
+ * entry in .carbon8.json: yes exactly when a re-run of `carbon8 destroy
  * <env>` can still find and remove what it names. FOREIGN and AT-RISK lines
  * never do. A class or destroy step with no row keeps it: a wrong keep costs
  * one more destroy, a wrong removal strands what a re-run would have found.
@@ -2336,12 +2336,12 @@ export const ENTRY_KEEP_BY_CLASS = Object.freeze({
       },
       'update-project-config': {
         byHand: (env, args) =>
-          `If .vibecarbon/state.json still lists ${env}, run \`${retryDestroyCommand(env, args)}\` ` +
+          `If .carbon8/state.json still lists ${env}, run \`${retryDestroyCommand(env, args)}\` ` +
           'again to remove it.',
       },
       'cleanup-local-files': {
         byHand: (env) =>
-          `Delete ${env}'s SSH keys, kubeconfigs and deploy-state files under .vibecarbon/ by hand.`,
+          `Delete ${env}'s SSH keys, kubeconfigs and deploy-state files under .carbon8/ by hand.`,
       },
       'print-summary': {
         byHand: () => 'Nothing is left to do in the cloud: only the summary failed to print.',
@@ -2379,7 +2379,7 @@ export function keepsEntry(entry) {
 }
 
 /**
- * Why this destroy keeps the environment's entry in .vibecarbon.json, or null
+ * Why this destroy keeps the environment's entry in .carbon8.json, or null
  * when it removes it. Every reader shares it (updateProjectConfigEffect,
  * removePulumiStackStateEffect, retainStateBucket, and under -purge
  * deleteAppBucketEffect and handleBackupBucket), so none can disagree.
@@ -2505,7 +2505,7 @@ async function updateProjectConfigEffect(ctx) {
   // Pulumi destroy couldn't be verified (recordPulumiDestroyOutcome /
   // destroyK8sTier's catch both set results.pulumiDestroyFailed — the same
   // flag delete-state-bucket's `when` gate reads). Deleting the entry here
-  // would drop this env out of `vibecarbon destroy <env>`'s normal target
+  // would drop this env out of `carbon8 destroy <env>`'s normal target
   // list, so a retry falls through to orphan-stack handling instead — and
   // worse, a SECOND destroy attempt's recordPulumiDestroyOutcome would then
   // see NO recorded infra for this env (envConfig gone) and wave a
@@ -2520,7 +2520,7 @@ async function updateProjectConfigEffect(ctx) {
     spinner.stop('Configuration kept (Pulumi destroy was not verified; see the leak report)');
     results.leaks.unverified({
       resourceClass: 'project-config',
-      resource: `.vibecarbon/state.json → environments.${environment}`,
+      resource: `.carbon8/state.json → environments.${environment}`,
       reason:
         "entry KEPT because this environment's Pulumi destroy could not be verified (retrying needs it)",
       hint: `Once you've verified/cleaned up any leftover resources, re-run \`${retryDestroyCommand(environment, args)}\`; it will target this environment normally instead of falling through to orphan-stack handling.`,
@@ -2992,7 +2992,7 @@ async function destroyComposeTier({
 
   // Each stack's firewall. Pulumi (src/lib/iac/programs/<provider>-compose.js)
   // names it `${projectName}-${stackEnv}-firewall`. Earlier this used
-  // `vibecarbon-${projectName}-${envName}`, which never matched anything
+  // `carbon8-${projectName}-${envName}`, which never matched anything
   // Pulumi created: the firewall always leaked, and the next compose restore
   // re-deploy hit "name is already used (uniqueness_error)" on Pulumi up.
   for (const { stackEnv } of providerToken ? stacks : []) {
@@ -3032,7 +3032,7 @@ async function destroyComposeTier({
 
   // The SSH key. compose's Pulumi program names it by location,
   //   `${projectName}-${environment}-${location}-key`
-  // (the location suffix is what kept the old `vibecarbon-` prefix from ever
+  // (the location suffix is what kept the old `carbon8-` prefix from ever
   // matching). A compose-ha deploy makes one key for both stacks, outside
   // Pulumi (effects/compose-ha.js), `${projectName}-${environment}-key`, so
   // nothing but this delete ever reaps it.
@@ -3387,7 +3387,7 @@ export function unreadableStateReason(error) {
     case 'missing':
       return `${STATE_PASSPHRASE_KEY} isn't set`;
     case 'mismatch':
-      return `your ${STATE_PASSPHRASE_KEY} doesn't match the fingerprint in .vibecarbon.json`;
+      return `your ${STATE_PASSPHRASE_KEY} doesn't match the fingerprint in .carbon8.json`;
     case 'invalid':
       return `your ${STATE_PASSPHRASE_KEY} is too weak to be this project's`;
     default:
@@ -3414,7 +3414,7 @@ export function passphraseRecoveryHint(error, environment, args) {
   const again = `run \`${retryDestroyCommand(environment, args)}\` again`;
   const then = `then ${again}: Pulumi then removes whatever is left of this stack`;
   const inShell = error?.source === 'shell';
-  const entry = 'the `stateEncryption` entry from .vibecarbon.json';
+  const entry = 'the `stateEncryption` entry from .carbon8.json';
   // What to clear when the right value is gone for good. A value still in
   // the shell would be adopted as this project's passphrase by the next run
   // (and lives nowhere else), and a weak one is refused whatever is recorded,
@@ -3424,12 +3424,12 @@ export function passphraseRecoveryHint(error, environment, args) {
   let lost = `delete ${entry}`;
   if (error?.reason === 'mismatch') {
     fix = inShell
-      ? `The ${STATE_PASSPHRASE_KEY} in your shell environment wins over .env.local and isn't this project's. Unset it so vibecarbon reads .env.local, or set it to this project's value, ${then}.`
+      ? `The ${STATE_PASSPHRASE_KEY} in your shell environment wins over .env.local and isn't this project's. Unset it so carbon8 reads .env.local, or set it to this project's value, ${then}.`
       : `The ${STATE_PASSPHRASE_KEY} in .env.local isn't this project's. Replace it with the value you saved for this project, ${then}.`;
     if (inShell) lost = unsetShell;
   } else if (error?.reason === 'invalid') {
     fix = inShell
-      ? `The ${STATE_PASSPHRASE_KEY} in your shell environment is too weak to be this project's. Unset it so vibecarbon reads .env.local, or set it to the value you saved for this project, ${then}.`
+      ? `The ${STATE_PASSPHRASE_KEY} in your shell environment is too weak to be this project's. Unset it so carbon8 reads .env.local, or set it to the value you saved for this project, ${then}.`
       : `The ${STATE_PASSPHRASE_KEY} in .env.local is too weak to be this project's. Replace it with the value you saved for this project, ${then}.`;
     lost = inShell
       ? unsetShell
@@ -3444,7 +3444,7 @@ export function passphraseRecoveryHint(error, environment, args) {
  * The hint when Pulumi refused a passphrase this clone made
  * (statePassphraseProvenance: this run made it, HEAD lacks its fingerprint,
  * or git could not say). The real one likely exists elsewhere, so the record
- * was kept. If it is gone: in a git checkout, commit .vibecarbon.json and
+ * was kept. If it is gone: in a git checkout, commit .carbon8.json and
  * destroy again (`untracked`: take it out of .gitignore first); outside one,
  * a plain rerun removes the record. Exported for unit testing.
  *
@@ -3457,11 +3457,11 @@ export function passphraseRecoveryHint(error, environment, args) {
 export function passphraseMadeThisRunHint(environment, provenance, args) {
   const again = `run \`${retryDestroyCommand(environment, args)}\` again`;
   const removes = 'that run removes the record.';
-  const teammate = `If a teammate deployed this project, pull the latest .vibecarbon.json and copy their ${STATE_PASSPHRASE_KEY} into .env.local, then ${again}.`;
+  const teammate = `If a teammate deployed this project, pull the latest .carbon8.json and copy their ${STATE_PASSPHRASE_KEY} into .env.local, then ${again}.`;
   if (provenance.thisRun) {
     const commit = provenance.untracked
-      ? "take .vibecarbon.json out of .gitignore if it's listed there and commit it"
-      : 'commit .vibecarbon.json';
+      ? "take .carbon8.json out of .gitignore if it's listed there and commit it"
+      : 'commit .carbon8.json';
     const lost =
       provenance.head === 'no-git'
         ? `If it's lost for good, ${again} as it is: ${removes}`
@@ -3470,24 +3470,24 @@ export function passphraseMadeThisRunHint(environment, provenance, args) {
   }
   if (provenance.head === 'unknown') {
     return (
-      `vibecarbon couldn't check with git whether this clone's .vibecarbon.json fingerprint is committed (git said: ${provenance.detail}), so it kept the record: the passphrase that reads it may be a teammate's. ` +
+      `carbon8 couldn't check with git whether this clone's .carbon8.json fingerprint is committed (git said: ${provenance.detail}), so it kept the record: the passphrase that reads it may be a teammate's. ` +
       `${teammate} ` +
-      `If the passphrase that wrote this state is lost for good, fix what git reports and commit .vibecarbon.json, then ${again}: ${removes}`
+      `If the passphrase that wrote this state is lost for good, fix what git reports and commit .carbon8.json, then ${again}: ${removes}`
     );
   }
-  const lost = `If the passphrase that wrote this state is lost for good, commit .vibecarbon.json, then ${again}: ${removes}`;
+  const lost = `If the passphrase that wrote this state is lost for good, commit .carbon8.json, then ${again}: ${removes}`;
   if (provenance.untracked) {
     // No commit holds the file at all, so a commit can never make the
     // fingerprint the project's until the file is tracked.
     return (
-      "This clone's .vibecarbon.json isn't in any commit (.gitignore lists it, or it was never added), so the state passphrase fingerprint it records counts as made here, and that passphrase can't read this state. " +
+      "This clone's .carbon8.json isn't in any commit (.gitignore lists it, or it was never added), so the state passphrase fingerprint it records counts as made here, and that passphrase can't read this state. " +
       `${teammate} ` +
-      'Your team relies on .vibecarbon.json: if .gitignore lists it, take it out, and commit the file once it records the passphrase your team uses. ' +
+      'Your team relies on .carbon8.json: if .gitignore lists it, take it out, and commit the file once it records the passphrase your team uses. ' +
       lost
     );
   }
   return (
-    "This clone's .vibecarbon.json records a state passphrase fingerprint that isn't committed, so the passphrase was most likely made here, and it can't read this state. " +
+    "This clone's .carbon8.json records a state passphrase fingerprint that isn't committed, so the passphrase was most likely made here, and it can't read this state. " +
     `${teammate} ${lost}`
   );
 }
@@ -3533,7 +3533,7 @@ export function warnUnreadableStackState({ error, stackEnv, providerName, backst
     ? ", and the stack's firewall, network, SSH key and reserved IP by name"
     : '';
   p.log.warn(
-    `vibecarbon can't read the Pulumi state for ${stackEnv} (${unreadableStateReason(error)}), so Pulumi can't remove that stack. ` +
+    `carbon8 can't read the Pulumi state for ${stackEnv} (${unreadableStateReason(error)}), so Pulumi can't remove that stack. ` +
       `Your servers are still removed through the ${providerName} API${byName}.`,
   );
 }
@@ -3922,7 +3922,7 @@ function reservedIpRetryHint(environment, args, Provider) {
   const noun = Provider.RESERVED_IP_NAME ?? 'reserved IP';
   return (
     `Run \`${retryDestroyCommand(environment, args)}\` again to retry it: the environment ` +
-    'stays in .vibecarbon/state.json until it is released. Or release it in the ' +
+    'stays in .carbon8/state.json until it is released. Or release it in the ' +
     `${Provider.NAME} console, where it is listed with your ${noun}s.`
   );
 }
@@ -4014,7 +4014,7 @@ async function releaseRecordedReservedIp({
             'unverified',
             {
               ...entry,
-              reason: `${outcome.reason}, so vibecarbon cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
+              reason: `${outcome.reason}, so carbon8 cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
             },
             addressGone,
           );
@@ -4086,7 +4086,7 @@ export async function sweepTaggedReservedIps({
         resource: failure.address,
         hint: failure.serverTerminating
           ? `Run \`${retryDestroyCommand(environment, args)}\` again once the server is gone: the ` +
-            'environment stays in .vibecarbon/state.json, and that destroy releases it. Or release it ' +
+            'environment stays in .carbon8/state.json, and that destroy releases it. Or release it ' +
             `in the ${Provider.NAME} console after the server is deleted.`
           : reservedIpRetryHint(environment, args, Provider),
       };
@@ -4108,7 +4108,7 @@ export async function sweepTaggedReservedIps({
           'unverified',
           {
             ...entry,
-            reason: `${noun} labelled ${scope}: ${failure.reason}, so vibecarbon cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
+            reason: `${noun} labelled ${scope}: ${failure.reason}, so carbon8 cannot tell whether ${Provider.NAME} released it; if not, it keeps billing`,
           },
           addressGone,
         );
@@ -4118,7 +4118,7 @@ export async function sweepTaggedReservedIps({
   } catch (error) {
     s.stop(`${noun} label check failed: ${error.message}`);
     // Kept on record by stack (entryKeptReason): the entry is the only way
-    // the next `vibecarbon destroy` can run this sweep again.
+    // the next `carbon8 destroy` can run this sweep again.
     results.unsweptReservedIpScopes ??= [];
     results.unsweptReservedIpScopes.push(stackEnv);
     recordSweepLine(
@@ -4127,10 +4127,10 @@ export async function sweepTaggedReservedIps({
       {
         resourceClass: 'reserved-ip',
         resource: `${noun}s labelled ${scope}`,
-        reason: `the listing failed: ${error.message}, so vibecarbon could not confirm none is left`,
+        reason: `the listing failed: ${error.message}, so carbon8 could not confirm none is left`,
         hint:
           `Run \`${retryDestroyCommand(environment, args)}\` again to retry the check: the environment ` +
-          `stays in .vibecarbon/state.json until it runs clean. Or look in the ${Provider.NAME} console ` +
+          `stays in .carbon8/state.json until it runs clean. Or look in the ${Provider.NAME} console ` +
           `for a ${noun} labelled ${scope}; it keeps billing until it is released.`,
       },
       {
@@ -4450,7 +4450,7 @@ async function sweepOrphanedServers({
     const orphanedServers = allServers.filter((sv) => {
       const labels = provider.serverLabels(sv);
       return (
-        labels['managed-by'] === 'vibecarbon' &&
+        labels['managed-by'] === 'carbon8' &&
         labelsNameEnvironment(provider, labels, projectName, clusterNames)
       );
     });
@@ -4512,7 +4512,7 @@ async function sweepOrphanedServers({
                 region: provider.serverRegion(sv),
               }),
               reason: `orphaned server delete failed: ${error.message}`,
-              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .vibecarbon/state.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
+              hint: `Run \`${retryDestroyCommand(environment, args)}\` again to retry: the environment stays in .carbon8/state.json, and the re-run's orphaned-server sweep finds it by its labels. Or delete it via the ${Provider.NAME} console; it is outside Pulumi state.`,
             },
             {
               stacks: ownerStack ? [ownerStack] : stackEnvs,
@@ -5188,7 +5188,7 @@ async function destroyK8sTier({
           resource: describeResource({ name: volume.name, id: volume.id, region: volume.region }),
           reason:
             'could not be confirmed deleted (still attached, delete failed, or unverifiable), recorded in the leaked-volume ledger',
-          hint: `~/.vibecarbon/leaked-volumes.json; the next sweep deletes it by id. To do it now, remove it via the ${Provider.NAME} console (Volumes); it keeps billing until removed.`,
+          hint: `~/.carbon8/leaked-volumes.json; the next sweep deletes it by id. To do it now, remove it via the ${Provider.NAME} console (Volumes); it keeps billing until removed.`,
         });
       }
     }
@@ -5319,7 +5319,7 @@ async function removePulumiStackStateEffect(ctx) {
           'so the stack still describes the deleted resources',
         hint:
           `Set ${keys}, then run \`${retryDestroyCommand(environment, args)}\` again to remove it: the ` +
-          'environment stays in .vibecarbon/state.json until its stack state is removed.',
+          'environment stays in .carbon8/state.json until its stack state is removed.',
       });
     }
     return;
@@ -5332,7 +5332,7 @@ async function removePulumiStackStateEffect(ctx) {
   const passphraseProblem = findStatePassphraseProblem(ctx.cwd ?? process.cwd());
   if (passphraseProblem) {
     p.log.warn(
-      `vibecarbon can't read the Pulumi state for ${plan.stackEnvs.join(', ')} ` +
+      `carbon8 can't read the Pulumi state for ${plan.stackEnvs.join(', ')} ` +
         `(${unreadableStateReason(passphraseProblem)}). This destroy doesn't need to: your ` +
         `servers were removed through the ${Provider.NAME} API, and the stack record is ` +
         'removed without being read.',
@@ -5366,7 +5366,7 @@ async function removePulumiStackStateEffect(ctx) {
         reason: `stack-state removal failed: ${error.message}`,
         hint:
           `Run \`${retryDestroyCommand(environment, args)}\` again to remove it: the environment stays ` +
-          'in .vibecarbon/state.json until its stack state is removed. The kept stack still describes ' +
+          'in .carbon8/state.json until its stack state is removed. The kept stack still describes ' +
           'deleted resources, and a deploy of this environment that selects it may fail ' +
           'deleting them (provider 404s).',
       });
@@ -5414,7 +5414,7 @@ function finishThenReport(stepLabel, effect) {
         hint:
           verdict === true
             ? `Run \`${retryDestroyCommand(ctx.environment, ctx.args)}\` again once the cause is addressed: ` +
-              'the environment stays in .vibecarbon/state.json, and the re-run runs this step again ' +
+              'the environment stays in .carbon8/state.json, and the re-run runs this step again ' +
               'to finish what it left. The remaining steps still ran.'
             : ['The remaining steps still ran.', verdict?.byHand?.(ctx.environment, ctx.args)]
                 .filter(Boolean)
@@ -5487,7 +5487,7 @@ async function main(argv = []) {
     process.exit(1);
   }
 
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // destroy` from a parent directory emits the canonical message.
   assertInProjectDir(cwd);
 
@@ -5531,7 +5531,7 @@ async function main(argv = []) {
       // must not print as "no orphan stacks".
       if (!orphanS3Config) {
         p.log.error(
-          `No environments found in .vibecarbon/state.json, and the bucket ${stateStore.bucket} ` +
+          `No environments found in .carbon8/state.json, and the bucket ${stateStore.bucket} ` +
             'could not be checked for stacks left behind: reading it needs ' +
             `${orphanProvider.OBJECT_STORAGE_ENV.join(' and ')}. Add them to .env.local, then run this again.`,
         );
@@ -5557,7 +5557,7 @@ async function main(argv = []) {
       });
       const report = formatLeakReport(unread);
       p.log.error(
-        'No environments found in .vibecarbon/state.json, and its state bucket could not be read:',
+        'No environments found in .carbon8/state.json, and its state bucket could not be read:',
       );
       printLeakReportLines(report);
       process.exit(report.exitCode);
@@ -5567,7 +5567,7 @@ async function main(argv = []) {
     );
 
     if (orphans.length > 0) {
-      p.log.warn('No environments found in .vibecarbon/state.json');
+      p.log.warn('No environments found in .carbon8/state.json');
       p.log.info(
         `Found ${orphans.length} orphan Pulumi stack(s), likely from interrupted deployments:`,
       );
@@ -5577,7 +5577,7 @@ async function main(argv = []) {
 
       // Auto-destroying orphans is dangerous: with no state bucket on record
       // (a project with no stateStore), listStacks falls back to
-      // the local file:// backend at ~/.vibecarbon/pulumi-state/, which is
+      // the local file:// backend at ~/.carbon8/pulumi-state/, which is
       // GLOBAL across projects/scenarios. A scenario's -y destroy then
       // nukes other scenarios' stacks (observed 2026-04-26 batch run #5:
       // compose's final-destroy destroyed compose-ha's e2-primary/e2-standby
@@ -5660,7 +5660,7 @@ async function main(argv = []) {
       process.exit(report.exitCode);
     }
 
-    p.log.error('No environments found in .vibecarbon/state.json');
+    p.log.error('No environments found in .carbon8/state.json');
     p.log.info('Nothing to destroy.');
     process.exit(1);
   }
@@ -5736,7 +5736,7 @@ async function main(argv = []) {
     if (needsProdConfirm) {
       // Shared helper: owns the -y warning, the `-confirm <slug>` escape
       // hatch for scripts, and the off-TTY fail-fast (a prompt with no stdin
-      // used to hang here — vibecarbon-web prod move, 2026-09-15).
+      // used to hang here: carbon8-web prod move, 2026-09-15).
       await confirmProdOrExit(envName, {
         confirmValue: confirmSlug,
         actionLabel: 'destroy',

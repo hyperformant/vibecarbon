@@ -15,7 +15,7 @@ describe('e2e provider registry', () => {
     // `releaseGating` was removed 2026-08-12. It named a privilege that did not
     // exist — nothing consumed it but the bare-run fallback in selection.ts,
     // and release.yml fires on the unit/integration Test Suite, never on e2e.
-    // A reader checking whether vibecarbon favours a provider must find nothing.
+    // A reader checking whether carbon8 favours a provider must find nothing.
     for (const [name, p] of Object.entries(providers)) {
       expect(Object.keys(p), `${name} must carry no precedence flag`).not.toContain(
         'releaseGating',

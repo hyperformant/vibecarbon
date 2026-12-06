@@ -103,7 +103,7 @@ beforeEach(() => {
   dir = createTempDir('ha-infra-skip-');
   cwd = process.cwd();
   process.chdir(dir);
-  mkdirSync(join(dir, '.vibecarbon'));
+  mkdirSync(join(dir, '.carbon8'));
   keyPath = join(dir, 'key');
   // Both halves, as the machine that deployed the pair keeps them
   // (deploy-key.js refuses a recorded pair without them).
@@ -246,9 +246,9 @@ describe('compose-ha infra skip', () => {
     // Same ledger file, hash compared: write the prod ledger under the
     // staging name so only the environment input differs.
     const ledger = JSON.parse(
-      readFileSync(join(dir, '.vibecarbon', 'deploy-state-prod.json'), 'utf-8'),
+      readFileSync(join(dir, '.carbon8', 'deploy-state-prod.json'), 'utf-8'),
     );
-    writeFileSync(join(dir, '.vibecarbon', 'deploy-state-staging.json'), JSON.stringify(ledger));
+    writeFileSync(join(dir, '.carbon8', 'deploy-state-staging.json'), JSON.stringify(ledger));
     const next = warmCtx(first, { environment: 'staging' });
     next.state = new StateTracker('myapp', 'staging');
     // biome-ignore lint/suspicious/noExplicitAny: a test double or parsed fixture, typed loosely on purpose
@@ -404,7 +404,7 @@ describe('compose-ha infra skip', () => {
     it.each(['serverIp', 'serverId', 'firewallId'])('%s provisions', async (field) => {
       const first = makeCtx();
       await provision(first);
-      const ledger = join(dir, '.vibecarbon', 'deploy-state-prod.json');
+      const ledger = join(dir, '.carbon8', 'deploy-state-prod.json');
       const raw = JSON.parse(readFileSync(ledger, 'utf-8'));
       delete raw.steps[COMPOSE_HA_INFRA_STEP].result[arm][field];
       writeFileSync(ledger, JSON.stringify(raw));

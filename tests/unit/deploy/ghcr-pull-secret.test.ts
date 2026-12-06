@@ -88,7 +88,7 @@ const OLD_TOKEN = `ghp_${'vcpullold'.padEnd(36, 'Z')}`;
 
 const TOKEN_URL = 'https://ghcr.io/token?scope=repository:acme/shop:pull&service=ghcr.io';
 const TAGS_URL = 'https://ghcr.io/v2/acme/shop/tags/list';
-/** The digest the vibecarbon/deploy branch pins (its Vibecarbon-Image trailer). */
+/** The digest the carbon8/deploy branch pins (its Carbon8-Image trailer). */
 const DIGEST = `sha256:${'d1'.repeat(32)}`;
 const MANIFEST_URL = `https://ghcr.io/v2/acme/shop/manifests/${DIGEST}`;
 const SOURCE = 'a'.repeat(40);
@@ -186,8 +186,8 @@ function registry({
   return { fetcher, fetched };
 }
 
-const PRIMARY = '/project/.vibecarbon/kubeconfig-prod-primary';
-const STANDBY = '/project/.vibecarbon/kubeconfig-prod-standby';
+const PRIMARY = '/project/.carbon8/kubeconfig-prod-primary';
+const STANDBY = '/project/.carbon8/kubeconfig-prod-standby';
 const clusters = clusterStores([
   { envName: 'prod-primary', kubeconfigPath: PRIMARY },
   { envName: 'prod-standby', kubeconfigPath: STANDBY },
@@ -415,7 +415,7 @@ describe('the ghcr probes', () => {
 });
 
 describe('the Secret', () => {
-  it('the Secret is a dockerconfigjson for ghcr.io in vibecarbon', () => {
+  it('the Secret is a dockerconfigjson for ghcr.io in carbon8', () => {
     expect(GHCR_PULL_SECRET).toBe('ghcr-pull-secret');
     const manifest = ghcrPullSecretManifest({ username: 'octo', token: TOKEN });
     const doc = load(manifest) as {
@@ -425,7 +425,7 @@ describe('the Secret', () => {
     };
     const values = secretValues(manifest);
     expect(doc.kind).toBe('Secret');
-    expect(doc.metadata).toEqual({ name: 'ghcr-pull-secret', namespace: 'vibecarbon' });
+    expect(doc.metadata).toEqual({ name: 'ghcr-pull-secret', namespace: 'carbon8' });
     expect(doc.type).toBe('kubernetes.io/dockerconfigjson');
     expect(Object.keys(values)).toEqual(['.dockerconfigjson']);
     expect(JSON.parse(values['.dockerconfigjson'])).toEqual({
@@ -448,7 +448,7 @@ describe('the Secret', () => {
       'secret',
       'ghcr-pull-secret',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '--ignore-not-found',
       '-o',
       'jsonpath={.data.\\.dockerconfigjson}',
@@ -466,7 +466,7 @@ describe('the Secret', () => {
       expect(await readGhcrPullSecret({ env }), body).toBeNull();
     }
 
-    h.kubectlFails = new Error('read Secret vibecarbon/ghcr-pull-secret failed with exit 1');
+    h.kubectlFails = new Error('read Secret carbon8/ghcr-pull-secret failed with exit 1');
     await expect(readGhcrPullSecret({ env })).rejects.toThrow(/failed with exit 1/);
   });
 
@@ -514,7 +514,7 @@ describe('the Secret', () => {
     h.secrets[PRIMARY] = storedSecret('octo', OLD_TOKEN);
     expect(await ensureGhcrPullSecretOn({ env, pull: { mode: 'public' } })).toBe('public');
     expect(h.kubectl.map((c) => c.argv)).toEqual([
-      ['delete', 'secret', 'ghcr-pull-secret', '-n', 'vibecarbon', '--ignore-not-found'],
+      ['delete', 'secret', 'ghcr-pull-secret', '-n', 'carbon8', '--ignore-not-found'],
     ]);
     expect(h.kubectl[0].env?.KUBECONFIG).toBe(PRIMARY);
     expect(writes()).toEqual([]);
@@ -1013,25 +1013,25 @@ describe('the app image Flux rolls to is built before the handover', () => {
     };
   };
   const NOT_BUILT =
-    `the image vibecarbon/deploy pins, ghcr.io/acme/shop@${DIGEST}, is not in ghcr.io, so flux ` +
+    `the image carbon8/deploy pins, ghcr.io/acme/shop@${DIGEST}, is not in ghcr.io, so flux ` +
     'would roll the app to an image that does not exist. push to main, wait for its build to go ' +
-    'green in the actions tab, then run this again: vibecarbon configure cicd prod';
+    'green in the actions tab, then run this again: carbon8 configure cicd prod';
 
-  it('no vibecarbon/deploy branch yet refuses before asking ghcr: push to main, wait, rerun', async () => {
+  it('no carbon8/deploy branch yet refuses before asking ghcr: push to main, wait, rerun', async () => {
     const { fetched, run } = check(PRIVATE, {}, null);
     const err = await run().catch((e) => e);
     expect(err?.message).toBe(
-      'Acme/Shop has no vibecarbon/deploy branch yet, and that branch is what flux runs: the ' +
+      'Acme/Shop has no carbon8/deploy branch yet, and that branch is what flux runs: the ' +
         'build workflow makes it on main once the tests pass and the image is pushed, with the ' +
         'image pinned to that build. on a first run this is expected: the push to main starts ' +
         'that build once ' +
-        '.github/workflows/vibecarbon-build.yml is committed (commit and push it if it is not). ' +
+        '.github/workflows/carbon8-build.yml is committed (commit and push it if it is not). ' +
         'a build that ran before this command gave it its key could not make the branch, so with ' +
         'nothing new to push, run the build workflow on main from the actions tab. ' +
         'if this command just locked the branch, it deleted the one that was there, so flux ' +
         'keeps running what it has and only its source reports an error until a build makes the ' +
         'branch again. ' +
-        'wait for the build to go green in the actions tab, then run this again: vibecarbon ' +
+        'wait for the build to go green in the actions tab, then run this again: carbon8 ' +
         'configure cicd prod',
     );
     expect(fetched).toEqual([]);
@@ -1047,10 +1047,10 @@ describe('the app image Flux rolls to is built before the handover', () => {
     });
     const err = await run().catch((e) => e);
     expect(err?.message).toBe(
-      'Acme/Shop has no vibecarbon/deploy branch yet, and that branch is what flux runs. a ' +
+      'Acme/Shop has no carbon8/deploy branch yet, and that branch is what flux runs. a ' +
         'build of main is running now, and it makes that branch once its tests pass and the ' +
         `image is pushed. watch it at ${RUN_URL}, and when it finishes, run this again: ` +
-        'vibecarbon configure cicd prod',
+        'carbon8 configure cicd prod',
     );
     expect(err?.message).not.toContain('actions tab');
     expect(runningBuild).toHaveBeenCalledWith({ owner: 'Acme', repo: 'Shop' });
@@ -1073,11 +1073,11 @@ describe('the app image Flux rolls to is built before the handover', () => {
     );
     const err = await run().catch((e) => e);
     expect(err?.message).toBe(
-      `the vibecarbon/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
+      `the carbon8/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
         `${c2.slice(0, 7)} (the commit on main with your k8s/) or a commit after it, so flux ` +
         'would run that older build. a build of main is running now, and it makes that branch ' +
         `once its tests pass and the image is pushed. watch it at ${RUN_URL}, and when it ` +
-        'finishes, run this again: vibecarbon configure cicd prod',
+        'finishes, run this again: carbon8 configure cicd prod',
     );
   });
 
@@ -1091,9 +1091,9 @@ describe('the app image Flux rolls to is built before the handover', () => {
       const { fetched, run } = check(PRIVATE, {}, { ...BUILT_BRANCH, image } as never);
       const err = await run().catch((e) => e);
       expect(err?.message, String(image)).toMatch(
-        /^the vibecarbon\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
+        /^the carbon8\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
       );
-      expect(err?.message).toMatch(/then run this again: vibecarbon configure cicd prod$/);
+      expect(err?.message).toMatch(/then run this again: carbon8 configure cicd prod$/);
       // The next green build replaces such a branch, so nothing is to delete.
       expect(err?.message).toContain('the next green build of main replaces it');
       expect(fetched).toEqual([]);
@@ -1110,12 +1110,12 @@ describe('the app image Flux rolls to is built before the handover', () => {
     );
     const err = await run().catch((e) => e);
     expect(err?.message).toBe(
-      `the vibecarbon/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
+      `the carbon8/deploy branch was built from ${c1.slice(0, 7)}, not from ` +
         `${c2.slice(0, 7)} (the commit on main with your k8s/) or a commit after it. handed ` +
         "over now, flux would run that older build's k8s/ and app until the next build. wait " +
         'for the build of ' +
         `${c2.slice(0, 7)} to go green in the actions tab (if it fails, fix it and push), then ` +
-        'run this again: vibecarbon configure cicd prod',
+        'run this again: carbon8 configure cicd prod',
     );
     expect(fetched).toEqual([]);
   });
@@ -1138,7 +1138,7 @@ describe('the app image Flux rolls to is built before the handover', () => {
     const { fetched, run } = check(PUBLIC, {}, { ...BUILT_BRANCH, source: null } as never);
     const err = await run().catch((e) => e);
     expect(err?.message).toMatch(
-      /^the vibecarbon\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
+      /^the carbon8\/deploy branch \(bbbbbbb\) does not say which ghcr\.io\/acme\/shop build it runs/,
     );
     expect(fetched).toEqual([]);
   });
@@ -1194,7 +1194,7 @@ describe('the app image Flux rolls to is built before the handover', () => {
         .catch((e) => e);
       expect(err?.message, JSON.stringify(opts)).toBe(
         'ghcr.io no longer lets anyone pull ghcr.io/acme/shop, so it may have turned private since ' +
-          'this run began. a rerun asks for a pull token if it needs one: vibecarbon configure ' +
+          'this run began. a rerun asks for a pull token if it needs one: carbon8 configure ' +
           'cicd prod',
       );
     }
@@ -1221,14 +1221,14 @@ describe('the app image Flux rolls to is built before the handover', () => {
       .run()
       .catch((e) => e);
     expect(stored?.message).toMatch(
-      /turned down the pull token when asked whether .* is built\. a rerun checks the stored token again and asks for a new one if ghcr still turns it down: vibecarbon configure cicd prod$/,
+      /turned down the pull token when asked whether .* is built\. a rerun checks the stored token again and asks for a new one if ghcr still turns it down: carbon8 configure cicd prod$/,
     );
     // One this run asked for is stored by the handover, after this check, so it is not there.
     const typed = await check(PRIVATE, { tokens: {} })
       .run()
       .catch((e) => e);
     expect(typed?.message).toMatch(
-      /turned down the pull token when asked whether .* is built\. it was not stored, so a rerun asks for it again: vibecarbon configure cicd prod$/,
+      /turned down the pull token when asked whether .* is built\. it was not stored, so a rerun asks for it again: carbon8 configure cicd prod$/,
     );
     expect(typed?.message).not.toMatch(/stored token/);
   });
@@ -1349,7 +1349,7 @@ describe('readDeployBranch reads what the build workflow recorded', () => {
   const SHA = 'c'.repeat(40);
   const MESSAGE =
     `deploy: ghcr.io/acme/shop@${DIGEST}\n\n` +
-    `Vibecarbon-Source: ${SOURCE}\nVibecarbon-Image: ghcr.io/acme/shop@${DIGEST}\n`;
+    `Carbon8-Source: ${SOURCE}\nCarbon8-Image: ghcr.io/acme/shop@${DIGEST}\n`;
 
   it('the branch head, and the source and image its trailers record', async () => {
     const calls: string[][] = [];
@@ -1363,7 +1363,7 @@ describe('readDeployBranch reads what the build workflow recorded', () => {
       image: `ghcr.io/acme/shop@${DIGEST}`,
     });
     expect(calls).toEqual([
-      ['api', 'repos/acme/shop/git/ref/heads/vibecarbon/deploy', '--jq', '.object.sha'],
+      ['api', 'repos/acme/shop/git/ref/heads/carbon8/deploy', '--jq', '.object.sha'],
       ['api', `repos/acme/shop/git/commits/${SHA}`, '--jq', '.message'],
     ]);
   });
@@ -1372,7 +1372,7 @@ describe('readDeployBranch reads what the build workflow recorded', () => {
     const gh = vi.fn(async (args: string[]) =>
       args[1].includes('/git/ref/')
         ? SHA
-        : `deploy\n\nVibecarbon-Image: ghcr.io/acme/shop@${DIGEST}\n\nsome later note\n`,
+        : `deploy\n\nCarbon8-Image: ghcr.io/acme/shop@${DIGEST}\n\nsome later note\n`,
     );
     const branch = await readDeployBranch({ owner: 'acme', repo: 'shop', gh });
     expect(branch).toEqual({ sha: SHA, source: null, image: null });
@@ -1417,7 +1417,7 @@ describe('readRunningBuild: a build of main queued or running now, read only', (
     // A GET: no -X, no -f, nothing that writes.
     expect(argv.slice(0, 2)).toEqual([
       'api',
-      'repos/acme/shop/actions/workflows/vibecarbon-build.yml/runs?branch=main&per_page=20',
+      'repos/acme/shop/actions/workflows/carbon8-build.yml/runs?branch=main&per_page=20',
     ]);
     expect(argv).not.toContain('-X');
     // jq's own string interpolation, `\\(...)`, reaches gh as written.

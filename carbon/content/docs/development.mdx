@@ -6,13 +6,13 @@ order: 3
 
 ## CLI Commands
 
-If you installed Vibecarbon globally, you can manage your dev environment with these commands:
+If you installed Carbon8 globally, you can manage your dev environment with these commands:
 
 | Command | Purpose |
 |---------|---------|
-| `vibecarbon up` | Full cold start: Docker, migrations, and dev servers |
-| `vibecarbon down` | Stop all Docker services |
-| `vibecarbon reset` | Remove containers, volumes, and built images (run `vibecarbon up` to restart) |
+| `carbon8 up` | Full cold start: Docker, migrations, and dev servers |
+| `carbon8 down` | Stop all Docker services |
+| `carbon8 reset` | Remove containers, volumes, and built images (run `carbon8 up` to restart) |
 
 These are wrappers around the `npm` scripts listed below; use whichever you prefer.
 
@@ -48,7 +48,7 @@ These are wrappers around the `npm` scripts listed below; use whichever you pref
 Vite proxies all `/api/*` requests to the Hono server, so the client can call `fetch('/api/v1/...')` without worrying about ports or CORS.
 
 Local dev services use `restart: on-failure:5`, so they don't start by
-themselves after a reboot. Run `vibecarbon up` (or `npm run dev:start`) to bring
+themselves after a reboot. Run `carbon8 up` (or `npm run dev:start`) to bring
 them back. This is deliberate: a deleted or moved project can't crash-loop in
 the background.
 
@@ -213,7 +213,7 @@ The `order` field controls sidebar position in docs. Blog and changelog entries 
 
 ## Running Multiple Projects
 
-To run two Vibecarbon projects simultaneously, set a port offset in `.env.local`:
+To run two Carbon8 projects simultaneously, set a port offset in `.env.local`:
 
 ```bash
 DEV_PORT_OFFSET=100

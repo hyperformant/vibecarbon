@@ -1,9 +1,9 @@
 /**
  * Role-aware compose-HA reconverge (HA-correctness Task 3b, rulings R11/R12).
  *
- * After `vibecarbon failover` the promoted node is still Pulumi stack
+ * After `carbon8 failover` the promoted node is still Pulumi stack
  * `<env>-standby` (WireGuard 10.99.0.2) and the retired node is still
- * `<env>-primary` (10.99.0.1). `vibecarbon deploy` then keeps the promoted node
+ * `<env>-primary` (10.99.0.1). `carbon8 deploy` then keeps the promoted node
  * serving as the primary and rebuilds the retired node as the standby:
  *
  *   - the pair is resolved by ROLE, each node keeping its stack and its birth
@@ -112,19 +112,19 @@ function respond(ip: string, command: string, input?: string): string | false {
       'PROBE_DONE',
     ].join('\n');
   }
-  if (command.includes('rm -f') && command.includes('.vibecarbon-retired')) {
+  if (command.includes('rm -f') && command.includes('.carbon8-retired')) {
     if (h.clearFails) return false;
     fence.host = false;
     fence.db = false;
     h.events.push(`unfence:${ip}`);
     return 'CLEARED';
   }
-  if (command.includes('touch') && command.includes('/.vibecarbon-retired')) {
+  if (command.includes('touch') && command.includes('/.carbon8-retired')) {
     fence.host = true;
     h.events.push(`fence:${ip}`);
     return 'OK';
   }
-  if (command.includes('touch') && command.includes('/vibecarbon-retired')) {
+  if (command.includes('touch') && command.includes('/carbon8-retired')) {
     fence.db = true;
     return 'OK';
   }
@@ -193,7 +193,7 @@ vi.mock('../../../src/lib/ssh.js', async (orig) => {
       assertSshRunArgv(argv);
       const command = argv.join(' ');
       h.calls.push({ ip, command });
-      const role = /\.vibecarbon-role/.test(command)
+      const role = /\.carbon8-role/.test(command)
         ? /printf '%s\\n' (primary|standby) > walg-role\.tmp/.exec(command)?.[1]
         : undefined;
       if (role) {
@@ -423,13 +423,13 @@ describe('planComposeHaReconverge', () => {
     ).toBeNull();
   });
 
-  it('refuses while a failover journal is set, naming vibecarbon failover', () => {
+  it('refuses while a failover journal is set, naming carbon8 failover', () => {
     const envConfig = swappedEnv({
       ha: { enabled: true, failoverInFlight: { id: 'j', target: 'standby' } },
     });
     expect(() =>
       planComposeHaReconverge({ projectName: 'myapp', environment: 'prod', envConfig }),
-    ).toThrow(/vibecarbon failover prod/);
+    ).toThrow(/carbon8 failover prod/);
   });
 });
 
@@ -528,7 +528,7 @@ describe('assertComposeHaReconvergeReady (refusals before any ssh write)', () =>
 
   it('refuses when the promoted node is still in recovery', async () => {
     await expect(ready({ promoted: true })).rejects.toThrow(
-      /still in recovery.*vibecarbon failover prod/,
+      /still in recovery.*carbon8 failover prod/,
     );
   });
 
@@ -632,11 +632,11 @@ describe('reconverge effects', () => {
     const slotOnPromoted = h.calls.some(
       (c) =>
         c.ip === PROMOTED_IP &&
-        (`${c.input ?? ''}`.includes('vibecarbon_standby_slot') ||
+        (`${c.input ?? ''}`.includes('carbon8_standby_slot') ||
           (/echo (\S+) \| base64 -d/.test(c.command) &&
             Buffer.from(c.command.match(/echo (\S+) \| base64 -d/)?.[1] ?? '', 'base64')
               .toString()
-              .includes('vibecarbon_standby_slot'))),
+              .includes('carbon8_standby_slot'))),
     );
     expect(slotOnPromoted).toBe(true);
   });
@@ -864,7 +864,7 @@ describe('the standby role is on the node before its stack starts (add-ons held 
     const E = EFFECTS as Record<string, (c: Record<string, unknown>) => Promise<void>>;
     await E.writeNodeRoles(baseCtx());
     const { composeWalgRoleWriteShell } = await import('../../../src/lib/deploy/walg-role.js');
-    const roleWrites = h.calls.filter((c) => c.command.includes('.vibecarbon-role'));
+    const roleWrites = h.calls.filter((c) => c.command.includes('.carbon8-role'));
     // After a failover the promoted node holds the primary role.
     expect(roleWrites).toEqual([
       { ip: PROMOTED_IP, command: `sh -c ${composeWalgRoleWriteShell('myapp', 'primary')}` },

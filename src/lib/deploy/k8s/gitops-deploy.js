@@ -1,5 +1,5 @@
 /**
- * The GitOps layer `vibecarbon configure cicd <env>` puts on a running k8s
+ * The GitOps layer `carbon8 configure cicd <env>` puts on a running k8s
  * cluster. It is pull only: nothing at GitHub ever connects to the cluster.
  *
  * stale-deploy-ignore: historical context.
@@ -7,10 +7,10 @@
  *
  * deployK8sGitOps, per environment: check every cluster, the branch and its
  * image before any write; commit k8s/ for the real repo, lock
- * vibecarbon/deploy and push; then hand each cluster to Flux from this
+ * carbon8/deploy and push; then hand each cluster to Flux from this
  * machine (handOverCluster), since the k8s API admits only the operator.
- * Flux runs main's newest green build from vibecarbon/deploy. Every
- * `vibecarbon deploy` still applies what Flux leaves to the CLI
+ * Flux runs main's newest green build from carbon8/deploy. Every
+ * `carbon8 deploy` still applies what Flux leaves to the CLI
  * (gitops-cluster.js), from .env; no secret or cloud token goes to GitHub.
  * Why: docs/decisions/2026-11-26-ci-cd-on-k8s-is-pull-only.md
  */
@@ -84,7 +84,7 @@ export function observabilityGitopsWarning(projectDir) {
     'Observability is installed but will NOT be deployed on the gitops/Flux path. ' +
     'For namespace isolation (H-9) it is kept out of k8s/base, and the Flux ' +
     'Kustomization for k8s/base/observability is not wired yet (tracked follow-up). ' +
-    'It deploys only via a direct `vibecarbon deploy` (k3s) today. Grafana/Prometheus/Loki ' +
+    'It deploys only via a direct `carbon8 deploy` (k3s) today. Grafana/Prometheus/Loki ' +
     'will be absent from this gitops deployment until that wiring lands.'
   );
 }
@@ -92,10 +92,10 @@ export function observabilityGitopsWarning(projectDir) {
 /**
  * Resolve the real `{owner, name}` of the deploy target repo.
  *
- * At `vibecarbon create` time both placeholders bake to `projectName`
+ * At `carbon8 create` time both placeholders bake to `projectName`
  * (see src/create.js), producing `ghcr.io/<project>/<project>` image refs
  * and `github.com/<project>/<project>` Flux URLs. Those paths only match
- * reality once `vibecarbon configure` → CI/CD has rewritten them
+ * reality once `carbon8 configure` → CI/CD has rewritten them
  * (updateImageReferences). E2E tests (and any user whose repo slug differs)
  * need the real owner/repo wired in at deploy time, which is what this
  * helper handles.
@@ -143,8 +143,8 @@ function refuseFluxPlaceholders(projectDir) {
   const upgrade = [...new Set(findings.filter((f) => f.upgradeStrips).map((f) => f.via))];
   if (upgrade.length > 0) {
     steps.push(
-      `Your ${upgrade.join(' and ')} is older than k8s/base: the one this vibecarbon ships keeps those objects out of Flux's build. ` +
-        `Run vibecarbon upgrade and take the new ${upgrade.join(' and ')} (or apply its .upgrade-new)`,
+      `Your ${upgrade.join(' and ')} is older than k8s/base: the one this carbon8 ships keeps those objects out of Flux's build. ` +
+        `Run carbon8 upgrade and take the new ${upgrade.join(' and ')} (or apply its .upgrade-new)`,
     );
   }
   for (const f of findings.filter((x) => !x.upgradeStrips)) {
@@ -172,7 +172,7 @@ function refuseFluxDeclaredReplicas(projectDir) {
   throw new Error(
     `${named} ${declared.length === 1 ? 'declares' : 'declare'} replicas:, and flux would put ` +
       'that count back every minute, over the autoscaler, a standby at zero and a restore. ' +
-      'vibecarbon writes each count itself: remove the replicas: line, commit it, then run this again',
+      'carbon8 writes each count itself: remove the replicas: line, commit it, then run this again',
   );
 }
 
@@ -180,7 +180,7 @@ function refuseFluxDeclaredReplicas(projectDir) {
  * Refuse, before anything is written or committed, a Flux cluster file that
  * still clones the repo over https. Its Secret held the deploy workflow's
  * GITHUB_TOKEN, which GitHub revokes when the job ends; the cluster file this
- * vibecarbon ships clones over ssh with the cluster's own deploy key. Only
+ * carbon8 ships clones over ssh with the cluster's own deploy key. Only
  * the url differs, so the refusal names the ssh url to put there, and the new
  * cluster file `upgrade -y` saves beside a changed one.
  *
@@ -193,9 +193,9 @@ function refuseHttpsFluxSource(projectDir, environment) {
   throw new Error(
     `${FLUX_CLUSTER_FILE} still has flux read your repo over https, which needs a token github ` +
       `takes back after every workflow run. changing its url: to ${https.ssh} is enough. the new ` +
-      'cluster file has that url too: take it with vibecarbon upgrade (upgrade -y may have left it ' +
+      'cluster file has that url too: take it with carbon8 upgrade (upgrade -y may have left it ' +
       `beside yours as ${FLUX_CLUSTER_FILE}.upgrade-new). ` +
-      `then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+      `then rerun carbon8 configure cicd ${environmentForStack(environment)}`,
   );
 }
 
@@ -217,9 +217,9 @@ function refuseOffBranchFluxSource(projectDir, environment) {
     `${FLUX_CLUSTER_FILE} has flux follow ${branch ? `the ${branch} branch` : 'no branch'}, but your ` +
       `app reaches a cluster through ${FLUX_DEPLOY_BRANCH}: the build of main pins each new image ` +
       `there. set its ref to branch: ${FLUX_DEPLOY_BRANCH}, or take the new cluster file, which ` +
-      'has that branch, with vibecarbon upgrade (upgrade -y may have left it beside yours as ' +
+      'has that branch, with carbon8 upgrade (upgrade -y may have left it beside yours as ' +
       `${FLUX_CLUSTER_FILE}.upgrade-new). ` +
-      `then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+      `then rerun carbon8 configure cicd ${environmentForStack(environment)}`,
   );
 }
 
@@ -229,7 +229,7 @@ function refuseOffBranchFluxSource(projectDir, environment) {
  * gitops-handover.test.ts; not imported, so this module stays clear of
  * ci-setup's own imports).
  */
-export const BUILD_WORKFLOW = '.github/workflows/vibecarbon-build.yml';
+export const BUILD_WORKFLOW = '.github/workflows/carbon8-build.yml';
 
 /**
  * Refuse, before anything is written or committed, a build workflow with no
@@ -266,9 +266,9 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
       `${BUILD_WORKFLOW}'s deploy-branch job pushes ${FLUX_DEPLOY_BRANCH} with the run's ` +
         `GITHUB_TOKEN, which the lock this command puts on that branch refuses, so a green build ` +
         'of main would never move it. take the new workflow, which pushes with a key only a ' +
-        'build of main can read, with vibecarbon upgrade (if you changed yours, upgrade -y ' +
+        'build of main can read, with carbon8 upgrade (if you changed yours, upgrade -y ' +
         `leaves the new one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), then commit ` +
-        `and push it to main. then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+        `and push it to main. then rerun carbon8 configure cicd ${environmentForStack(environment)}`,
     );
   }
   // Gone altogether, upgrade does not bring it back to a project whose
@@ -278,15 +278,15 @@ function refuseStaleBuildWorkflow(projectDir, environment) {
       `${BUILD_WORKFLOW} is missing, so a green build of main never moves ` +
         `${FLUX_DEPLOY_BRANCH} and flux would have nothing to run. configure cicd installs it ` +
         'again and names what to commit and push to main: ' +
-        `vibecarbon configure cicd ${environmentForStack(environment)}`,
+        `carbon8 configure cicd ${environmentForStack(environment)}`,
     );
   }
   throw new Error(
     `${BUILD_WORKFLOW} has no deploy-branch job, so a green ` +
       `build of main never moves ${FLUX_DEPLOY_BRANCH} and flux would have nothing to run. take ` +
-      'the new workflow with vibecarbon upgrade (if you changed yours, upgrade -y leaves the new ' +
+      'the new workflow with carbon8 upgrade (if you changed yours, upgrade -y leaves the new ' +
       `one beside it as ${BUILD_WORKFLOW}.upgrade-new to merge), then commit and push it to main. ` +
-      `then rerun vibecarbon configure cicd ${environmentForStack(environment)}`,
+      `then rerun carbon8 configure cicd ${environmentForStack(environment)}`,
   );
 }
 
@@ -378,8 +378,8 @@ const andList = (items) =>
 
 /**
  * "<names> <verb> <branch> there", one clause per branch the sides follow,
- * so a cluster an older vibecarbon handed over (following main) is never
- * said to follow vibecarbon/deploy.
+ * so a cluster an older carbon8 handed over (following main) is never
+ * said to follow carbon8/deploy.
  *
  * @param {string[]} names - sides Flux already runs
  * @param {FluxRuns} fluxRuns
@@ -457,7 +457,7 @@ function handoverStopLine({ sides, handed, failed, step, fluxRuns }) {
       `flux on ${failed} has its new key and follows ${FLUX_DEPLOY_BRANCH}, but has not ` +
       'finished applying it',
     counts:
-      `flux has ${failed} and runs ${FLUX_DEPLOY_BRANCH}, but the pod counts vibecarbon keeps ` +
+      `flux has ${failed} and runs ${FLUX_DEPLOY_BRANCH}, but the pod counts carbon8 keeps ` +
       'were not put back there',
   };
   sentences.push(`${states[step] ?? `${failed} may be partly handed to flux`}.`);
@@ -516,7 +516,7 @@ function handoverStopLine({ sides, handed, failed, step, fluxRuns }) {
  */
 export async function deployK8sGitOps(args) {
   const { projectDir, environment, projectName, skipCi = false, domain = null } = args;
-  const rerun = `vibecarbon configure cicd ${environment}`;
+  const rerun = `carbon8 configure cicd ${environment}`;
   // The primary first, whatever order the stacks come in: after a failover
   // the `-standby` stack is the primary.
   const sides = [...args.sides].sort(
@@ -586,7 +586,7 @@ export async function deployK8sGitOps(args) {
   // writes the digest of each green build of main into FLUX_DEPLOY_BRANCH,
   // which Flux follows. The db StatefulSet is NOT rendered here: its values
   // are per-cluster, so it stays with the CLI's deploy and the Flux base
-  // Kustomization drops it from its build (k8s/flux/clusters/*/vibecarbon.yaml).
+  // Kustomization drops it from its build (k8s/flux/clusters/*/carbon8.yaml).
   s.start('Rendering manifests for GitOps deploy');
   writeGitHubRefs(projectDir, { projectName, owner, repo, files: GITOPS_REF_FILES });
   s.stop('Manifests rendered');

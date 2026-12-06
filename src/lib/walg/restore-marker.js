@@ -2,13 +2,13 @@
  * What a restore leaves on the server while it runs, and the proof that ends
  * it. Shared by `restore` and `deploy -restore` (k3s.js).
  *
- * - k8s: keys on Secret vibecarbon-infra-secrets (RESTORE_MARKER_KEYS:
+ * - k8s: keys on Secret carbon8-infra-secrets (RESTORE_MARKER_KEYS:
  *   RESTORE_BACKUP, RESTORE_RECOVERY_CONF, RESTORE_TARGET, RESTORE_ATTEMPT,
  *   RESTORE_ORIGIN, RESTORE_LINEAGE), set and cleared together by one patch.
  *   The walg-restore init restores when RESTORE_BACKUP is set.
  * - Both tiers: an in-progress file in PGDATA (RESTORE_LAYOUT.inProgress) for
  *   the swap of the staged cluster in. A boot that finds it with no restore
- *   running stops: "restore interrupted; rerun vibecarbon restore".
+ *   running stops: "restore interrupted; rerun carbon8 restore".
  *
  * Staging and the previous cluster live inside PGDATA (a mount point cannot
  * be renamed). The previous cluster is removed only once the restored one has
@@ -28,9 +28,9 @@ async function patchMarker(ip, sshKeyPath, stringData) {
   await sshKubectl(ip, sshKeyPath, [
     'patch',
     'secret',
-    'vibecarbon-infra-secrets',
+    'carbon8-infra-secrets',
     '-n',
-    'vibecarbon',
+    'carbon8',
     '--type=merge',
     '-p',
     JSON.stringify({ stringData }),

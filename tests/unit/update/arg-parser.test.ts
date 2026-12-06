@@ -25,7 +25,7 @@ describe('update SPEC + parseFlags', () => {
 
   it('points at upgrade in its description', () => {
     expect(SPEC.description.split('\n').at(-1)).toBe(
-      "Looking for vibecarbon upgrade? That one updates your project's infrastructure files from the template.",
+      "Looking for carbon8 upgrade? That one updates your project's infrastructure files from the template.",
     );
   });
 });

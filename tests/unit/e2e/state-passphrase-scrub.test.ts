@@ -14,7 +14,7 @@ const runnerCidr = '203.0.113.7/32';
 
 describe('e2eCliEnv state passphrase scrub', () => {
   const inherited = {
-    VIBECARBON_STATE_PASSPHRASE: 'another-projects-state-passphrase-0123456789abcdef',
+    CARBON8_STATE_PASSPHRASE: 'another-projects-state-passphrase-0123456789abcdef',
     PULUMI_CONFIG_PASSPHRASE: 'another-projects-passphrase',
     PULUMI_CONFIG_PASSPHRASE_FILE: '/home/someone/other-passphrase',
     OTHER: 'kept',
@@ -22,24 +22,24 @@ describe('e2eCliEnv state passphrase scrub', () => {
 
   it('drops all three from the inherited environment', () => {
     const env = e2eCliEnv({}, inherited, { runnerCidr });
-    expect(env.VIBECARBON_STATE_PASSPHRASE).toBeUndefined();
+    expect(env.CARBON8_STATE_PASSPHRASE).toBeUndefined();
     expect(env.PULUMI_CONFIG_PASSPHRASE).toBeUndefined();
     expect(env.PULUMI_CONFIG_PASSPHRASE_FILE).toBeUndefined();
     expect(env.OTHER).toBe('kept');
   });
 
   it('drops them from the default process environment too', () => {
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', inherited.VIBECARBON_STATE_PASSPHRASE);
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', inherited.CARBON8_STATE_PASSPHRASE);
     vi.stubEnv('PULUMI_CONFIG_PASSPHRASE', inherited.PULUMI_CONFIG_PASSPHRASE);
     vi.stubEnv('PULUMI_CONFIG_PASSPHRASE_FILE', inherited.PULUMI_CONFIG_PASSPHRASE_FILE);
     const env = e2eCliEnv({}, undefined, { runnerCidr });
-    expect(Object.keys(env)).not.toContain('VIBECARBON_STATE_PASSPHRASE');
+    expect(Object.keys(env)).not.toContain('CARBON8_STATE_PASSPHRASE');
     expect(Object.keys(env)).not.toContain('PULUMI_CONFIG_PASSPHRASE');
     expect(Object.keys(env)).not.toContain('PULUMI_CONFIG_PASSPHRASE_FILE');
   });
 
   it('a scenario can still pass one explicitly', () => {
-    const env = e2eCliEnv({ VIBECARBON_STATE_PASSPHRASE: 'explicit' }, inherited, { runnerCidr });
-    expect(env.VIBECARBON_STATE_PASSPHRASE).toBe('explicit');
+    const env = e2eCliEnv({ CARBON8_STATE_PASSPHRASE: 'explicit' }, inherited, { runnerCidr });
+    expect(env.CARBON8_STATE_PASSPHRASE).toBe('explicit');
   });
 });

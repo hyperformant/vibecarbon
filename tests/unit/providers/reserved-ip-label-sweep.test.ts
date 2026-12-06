@@ -5,7 +5,7 @@
  * Destroy calls it with this project's and this stack's labels (the ones the
  * Pulumi programs stamp on the IP) to find an IP no record names: a deploy
  * killed while Pulumi was creating it leaves it out of the stack's state (the
- * pre-destroy refresh drops a pending create) and out of .vibecarbon.json.
+ * pre-destroy refresh drops a pending create) and out of .carbon8.json.
  * Another environment's or another project's IP must never be touched, an
  * IP still assigned to a server is left alone, and a listing that cannot be
  * read whole throws rather than read as "nothing left".
@@ -193,7 +193,7 @@ describe('deleteReservedIpsByLabels census', () => {
 
 const OURS = { project: 'proj', environment: 'prod' };
 const LANDSCAPE: Ip[] = [
-  { address: '203.0.113.1', labels: { ...OURS, 'managed-by': 'vibecarbon' } },
+  { address: '203.0.113.1', labels: { ...OURS, 'managed-by': 'carbon8' } },
   // Another environment of this project, including one whose name starts with ours.
   { address: '203.0.113.2', labels: { project: 'proj', environment: 'staging' } },
   { address: '203.0.113.3', labels: { project: 'proj', environment: 'prod-primary' } },
@@ -316,7 +316,7 @@ describe('hetzner: the label selector on the wire', () => {
     });
     const Hetzner = PROVIDERS.hetzner as unknown as new (t: string) => Sweeper;
     await expect(new Hetzner('token').deleteReservedIpsByLabels(OURS)).rejects.toThrow(
-      /more Floating IPs than vibecarbon reads/,
+      /more Floating IPs than carbon8 reads/,
     );
   });
 });

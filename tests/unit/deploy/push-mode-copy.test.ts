@@ -2,7 +2,7 @@
  * The compose deploy's "How would you like to deploy?" prompt says what
  * push mode does now: GitHub Actions builds the app image, and the deploy
  * has the server pull it. The workflow never deploys (it is the only one
- * vibecarbon installs, and it only builds), so a hint that says GitHub
+ * carbon8 installs, and it only builds), so a hint that says GitHub
  * Actions deploys sends the operator looking for a deploy run that never
  * comes.
  */

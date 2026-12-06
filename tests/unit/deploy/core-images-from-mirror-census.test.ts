@@ -71,7 +71,7 @@ const ADDONS = (JSON.parse(readRepoFile('services/index.json')) as Array<{ name:
 const ALLOWLIST: Record<string, string> = {
   // The generated project's own app image, built per deploy by the project.
   'ghcr.io/{{GITHUB_OWNER}}/{{PROJECT_NAME}}:main': 'project-built app image',
-  // `vibecarbon diagnose` probe pods: run by hand against a sick cluster,
+  // `carbon8 diagnose` probe pods: run by hand against a sick cluster,
   // never on the deploy path.
   [DIAG_BUSYBOX_IMAGE]: 'diagnose-only probe',
   [DIAG_NETSHOOT_IMAGE]: 'diagnose-only probe',

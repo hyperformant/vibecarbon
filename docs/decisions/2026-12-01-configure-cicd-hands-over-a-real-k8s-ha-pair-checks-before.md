@@ -44,15 +44,15 @@ Environment named for one of the environment's clusters that holds
 never a name a workflow still reads in any case, nothing while a workflow
 reads every name at once (`toJSON(secrets)`, a lookup by expression,
 `secrets: inherit`, a reusable workflow from another repo), and never
-`vibecarbon-deploy`. A 404 is a copy already gone; what stays is named,
+`carbon8-deploy`. A 404 is a copy already gone; what stays is named,
 each with its `gh` command, and a rerun finishes the job. The repo-level
 secrets v0.39.15 to v0.50.1 wrote are named, never deleted.
-`vibecarbon upgrade` removes `.github/workflows/deploy.yml` when it is
+`carbon8 upgrade` removes `.github/workflows/deploy.yml` when it is
 byte for byte one a release shipped, CRLF line endings too
 (`RETIRED_WORKFLOWS` in `src/lib/shipped-workflows.js`), and warns about
 a changed one only while it still reads `KUBECONFIG_B64`.
 
-`vibecarbon deploy` asks a cluster on record whether Flux runs it before
+`carbon8 deploy` asks a cluster on record whether Flux runs it before
 the early docker build would start, alongside provisioning
 (`fluxRunsBeforeBuild` and `earlyBuildAfterFluxProbe` in
 `src/lib/deploy/k8s/k3s.js`), and on a cluster Flux runs records no

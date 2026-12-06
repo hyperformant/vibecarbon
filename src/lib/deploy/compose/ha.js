@@ -1,7 +1,7 @@
 /**
  * Docker Compose HA Deployment Module
  *
- * Deploys Vibecarbon to 2 VPS in different regions with:
+ * Deploys Carbon8 to 2 VPS in different regions with:
  * - Docker Compose on both servers
  * - PostgreSQL streaming replication (primary → standby)
  * - Cloudflare health checks + failover (or manual DNS instructions)
@@ -182,7 +182,7 @@ export async function configurePrimaryReplication(
 /**
  * The primary side of replication that needs no restart: start this node's
  * `repl-gateway` on its own tunnel address, create or update the `replicator`
- * role and the `vibecarbon_standby_slot` physical slot, and admit replication
+ * role and the `carbon8_standby_slot` physical slot, and admit replication
  * in pg_hba (applied with `pg_reload_conf()`). Run on whichever node is the
  * ROLE primary: `configurePrimaryReplication` on a first deploy, and the
  * role-aware compose-HA reconverge on a promoted node, whose db must never be
@@ -221,7 +221,7 @@ export async function ensurePrimaryReplicationAccess(primaryIp, sshKeyPath, proj
   // persisted on the primary — if the standby falls behind by more than
   // `wal_keep_size` (512MB), primary recycles WAL segments and streaming
   // breaks silently. The standby keeps appearing "up" but stops receiving
-  // updates. A physical slot (vibecarbon_standby_slot) tells primary to
+  // updates. A physical slot (carbon8_standby_slot) tells primary to
   // hold WAL until the standby confirms receipt, closing the drift
   // window.
   //
@@ -307,7 +307,7 @@ function composeStandbyDbRebuildHint(projectName, envName) {
     "If the standby's postgres cannot start at all (a crash loop, a damaged data directory), " +
     'rebuild its db on the STANDBY server (never the primary) with ' +
     `\`docker rm -f ${projectName}-db\` then \`docker volume rm ${projectName}_db_data\` and then ` +
-    `\`vibecarbon deploy ${envName || '<env>'}\` seeds it from the primary (docs/technical.md, ` +
+    `\`carbon8 deploy ${envName || '<env>'}\` seeds it from the primary (docs/technical.md, ` +
     '"Rebuilding a compose-ha standby whose db cannot start")'
   );
 }
@@ -385,9 +385,9 @@ export function assertComposeStandbyNotPromotedOutside({
         : `its recovery state, system identifier and timeline could not be read`;
     throw new Error(
       `reseed refused: the standby ${standbyIp} is not proven in recovery and ${why}, so it ` +
-        'cannot be told apart from a primary promoted outside vibecarbon. Nothing was staged or ' +
+        'cannot be told apart from a primary promoted outside carbon8. Nothing was staged or ' +
         `stopped. Check that its db answers (ssh root@${standbyIp} 'cd /opt/${projectName} && ` +
-        `${VC_COMPOSE} exec -T db psql -U postgres -c "SELECT 1"'), then rerun \`vibecarbon deploy ${env}\`. ` +
+        `${VC_COMPOSE} exec -T db psql -U postgres -c "SELECT 1"'), then rerun \`carbon8 deploy ${env}\`. ` +
         composeStandbyDbRebuildHint(projectName, envName),
     );
   }
@@ -395,18 +395,18 @@ export function assertComposeStandbyNotPromotedOutside({
     throw new Error(
       `reseed refused: the primary ${primaryIp}'s system identifier and timeline could not be read, ` +
         `so the standby ${standbyIp} (not in recovery) cannot be proven safe to overwrite. Nothing was ` +
-        `staged or stopped. Rerun \`vibecarbon deploy ${env}\` once the primary's db answers.`,
+        `staged or stopped. Rerun \`carbon8 deploy ${env}\` once the primary's db answers.`,
     );
   }
   if (verdict === 'promoted') {
     throw new Error(
-      `reseed refused: the standby ${standbyIp} looks promoted outside vibecarbon. It is not in ` +
+      `reseed refused: the standby ${standbyIp} looks promoted outside carbon8. It is not in ` +
         `recovery and runs timeline ${target.timeline} of the same database (system identifier ` +
         `${target.systemIdentifier}) as the configured primary ${primaryIp}, which is on timeline ` +
         `${source.timeline}: it has taken writes the primary never saw, and reseeding it would ` +
         'overwrite them. Nothing was staged or stopped. If it should be the primary, adopt it with ' +
-        `\`vibecarbon failover ${env}\`; otherwise decide by hand which copy to keep (back it up ` +
-        `first), then rerun \`vibecarbon deploy ${env}\`.`,
+        `\`carbon8 failover ${env}\`; otherwise decide by hand which copy to keep (back it up ` +
+        `first), then rerun \`carbon8 deploy ${env}\`.`,
     );
   }
   return verdict;
@@ -454,7 +454,7 @@ export async function configureStandbyReplication(
   // a wal-g RESTORE overwrites the primary's PGDATA — which includes pg_replslot
   // — so the slot is wiped. The reseeded standby streams through this persistent
   // slot post-swap (primary_slot_name in its auto.conf); without it, it connects
-  // and errors `replication slot "vibecarbon_standby_slot" does not exist` and
+  // and errors `replication slot "carbon8_standby_slot" does not exist` and
   // never streams. (The basebackup itself uses a TEMPORARY slot now — see
   // buildStagedBasebackupScript — so it no longer depends on this slot; streaming
   // does.) Idempotent (IF NOT EXISTS), so it's a safe no-op on the deploy path
@@ -802,7 +802,7 @@ export const APP_TIER_RESTART_SERVICES = ['app'];
 
 /**
  * Arm the wal-g write-guard on the standby this failover is about to promote:
- * write `primary` into its role file (`/opt/<project>/.vibecarbon-role`, on
+ * write `primary` into its role file (`/opt/<project>/.carbon8-role`, on
  * the host, bound read-only into the db container) and read it back through
  * the one parser (writeComposeWalgRole). Called before the promote, while the
  * standby is still in recovery, where archive_command never runs, so the write
@@ -897,7 +897,7 @@ export async function auditComposeWalgRole({ promotedIp, sshKeyPath, projectName
 
 /**
  * POSIX sh that prints `WALG_ROLE_FILE=<role>` for a compose node's role file
- * (`/opt/<project>/.vibecarbon-role/walg-role`), read on the host through the
+ * (`/opt/<project>/.carbon8-role/walg-role`), read on the host through the
  * one parser. `<role>` is empty for a missing or unparseable file.
  *
  * @param {string} projectName
@@ -953,7 +953,7 @@ export async function demoteComposeWalgRole({ oldPrimaryIp, sshKeyPath, projectN
     warn(
       `Could not demote the old primary's wal-g write-guard (${oldPrimaryIp}): ${err.message}. ` +
         `If it comes back up it may archive into the same backup prefix as the new primary, ` +
-        `\`vibecarbon deploy\` fixes this when it converges the ex-primary to standby. ` +
+        `\`carbon8 deploy\` fixes this when it converges the ex-primary to standby. ` +
         slotDropSkippedNote(oldPrimaryIp),
     );
     return false;
@@ -1210,7 +1210,7 @@ export async function flipComposeDnsWith({ dnsProvider, token, zoneId, domain, i
 }
 
 /**
- * The compose-HA backend of `vibecarbon failover <env> -abort` (failover-abort.js).
+ * The compose-HA backend of `carbon8 failover <env> -abort` (failover-abort.js).
  * By container name throughout (`container_name: ${PROJECT_NAME}-<svc>`), so no
  * compose file resolution is involved. The standby's db is stopped: its
  * `unless-stopped` policy keeps a stopped container down through a daemon
@@ -1254,7 +1254,7 @@ export function composeFailoverAbortBackend({
   if (!primaryServer?.ip || !standbyServer?.ip) {
     throw new FailoverRefusedError(
       `Abort refused: the primary and standby of ${envName} could not be read from ` +
-        '.vibecarbon/state.json (ha.primary and ha.standby)',
+        '.carbon8/state.json (ha.primary and ha.standby)',
     );
   }
   const remoteDir = `/opt/${projectName}`;
@@ -1384,7 +1384,7 @@ export function composeFailoverAbortBackend({
 }
 
 /**
- * `vibecarbon failover <env>` on compose-ha: the shared flow
+ * `carbon8 failover <env>` on compose-ha: the shared flow
  * (failover-flow.js runFailover) through composeFailoverBackend.
  *
  * @param {object} [deps] test seams; production passes none
@@ -1441,7 +1441,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
   const standby = pair?.standby?.entry;
   if (!primary || !standby) {
     p.log.error('Could not identify primary and standby servers from config');
-    p.log.info('Ensure Compose HA deployment was set up with vibecarbon deploy -mode compose-ha');
+    p.log.info('Ensure Compose HA deployment was set up with carbon8 deploy -mode compose-ha');
     process.exit(1);
   }
   const sshKeyPath = sshKeyPathFor(envName);
@@ -1518,7 +1518,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
           throw new FailoverRefusedError(
             `Failover refused: the ${side}'s db predates the live wal-g role (no ` +
               `${WALG_ROLE_DIR} bind on ${projectName}-db at ${ip}); run ` +
-              `\`vibecarbon deploy ${envName}\` once (one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
+              `\`carbon8 deploy ${envName}\` once (one db restart), then retry. ${FAILOVER_NOT_STARTED}`,
           );
         }
       }
@@ -1622,7 +1622,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
       } catch (err) {
         return (
           `The standby could NOT be disarmed (${errorFirstLine(err)}): run ` +
-          `\`vibecarbon deploy ${envName}\` before it can push a backup.`
+          `\`carbon8 deploy ${envName}\` before it can push a backup.`
         );
       }
     },
@@ -1734,7 +1734,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
      * `--no-deps` never touches db; the one-shot setup jobs and app-migrate
      * never run. Best-effort and loud: a failed start names the command.
      * Then the add-on job, so it records every background add-on's state for
-     * `vibecarbon status`; not while the old primary still writes, since it
+     * `carbon8 status`; not while the old primary still writes, since it
      * would start the add-ons held back.
      */
     async startAddons(s, { oldPrimaryStillWriting }) {
@@ -1771,7 +1771,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
       if (jobStarted === false) {
         p.log.warn(
           `Could not start the add-on job on the new primary (${standby.ip}); ` +
-            'vibecarbon status reads its add-ons from their containers until the next deploy',
+            'carbon8 status reads its add-ons from their containers until the next deploy',
         );
       }
     },
@@ -1871,7 +1871,7 @@ export function composeFailoverBackend({ envName, envConfig, projectConfig, deps
           : `The failover is complete, but the promoted node's ACME issuer is not armed and ` +
               `${domain} does not present a trusted certificate (${tls.reason}). ` +
               `Traefik may be stopped on that node, so the site may not be serving. Check it ` +
-              `with the command in the warning above, then run \`vibecarbon deploy ${envName}\`.`,
+              `with the command in the warning above, then run \`carbon8 deploy ${envName}\`.`,
       );
     },
 

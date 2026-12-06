@@ -1,7 +1,7 @@
 /**
  * The cluster's pull credential for a private app image: the
  * `ghcr-pull-secret` the app's ServiceAccount names
- * (carbon/k8s/base/app/rbac.yaml), only in the `vibecarbon` namespace. Resolved
+ * (carbon/k8s/base/app/rbac.yaml), only in the `carbon8` namespace. Resolved
  * once by resolveGhcrPull (../ghcr-pull.js, which holds the token rules) and
  * written per cluster by ensureGhcrPullSecretOn; a package gone public
  * deletes it. assertDeployBranchBuilt and assertPinnedImageServed check the
@@ -22,7 +22,7 @@ import { FLUX_DEPLOY_BRANCH } from './unrendered-placeholders.js';
 /** The Secret the app's ServiceAccount pulls with. */
 export const GHCR_PULL_SECRET = 'ghcr-pull-secret';
 
-const NAMESPACE = 'vibecarbon';
+const NAMESPACE = 'carbon8';
 
 /** How long one gh call may take before it counts as hung. */
 const GH_TIMEOUT_MS = 60_000;
@@ -48,8 +48,8 @@ function trailer(message, key) {
 /**
  * The commit FLUX_DEPLOY_BRANCH points at, read through gh (the repo's API,
  * which configure cicd already uses for the deploy key): its sha, and the
- * main commit and pinned image its trailers record (`Vibecarbon-Source:`,
- * `Vibecarbon-Image:`, written by the build workflow's deploy-branch job).
+ * main commit and pinned image its trailers record (`Carbon8-Source:`,
+ * `Carbon8-Image:`, written by the build workflow's deploy-branch job).
  * Null when the branch does not exist: GitHub answers 404 for a ref it does
  * not have, and the repo itself is there: configure cicd reads the branch
  * before its writes only once origin's main already has HEAD, and after them
@@ -82,8 +82,8 @@ export async function readDeployBranch({ owner, repo, gh = ghApi }) {
   ]);
   return {
     sha,
-    source: trailer(message, 'Vibecarbon-Source'),
-    image: trailer(message, 'Vibecarbon-Image'),
+    source: trailer(message, 'Carbon8-Source'),
+    image: trailer(message, 'Carbon8-Image'),
   };
 }
 
@@ -119,7 +119,7 @@ export async function builtFromPushOrLater({ owner, repo, source, pushed, gh = g
 }
 
 /** The build workflow's file name, as GitHub's workflow-runs API names it. */
-const BUILD_WORKFLOW_FILE = 'vibecarbon-build.yml';
+const BUILD_WORKFLOW_FILE = 'carbon8-build.yml';
 
 /**
  * The build of main that is queued or running now on the repo, read only:
@@ -172,7 +172,7 @@ function waitForRunningBuild(build, rerun) {
 /**
  * Refuse to give an environment's clusters to Flux before the build workflow
  * has made FLUX_DEPLOY_BRANCH from `pushed` or a later commit (its
- * `Vibecarbon-Source:` trailer, builtFromPushOrLater). With no branch the
+ * `Carbon8-Source:` trailer, builtFromPushOrLater). With no branch the
  * first sync would only time out; an older one carries main's older k8s/,
  * which Flux would run until the next build. Both refuse with what to wait
  * for (a queued or running build, readRunningBuild, is named) rather than
@@ -197,7 +197,7 @@ export async function assertDeployBranchBuilt({
   runningBuild = readRunningBuild,
 }) {
   const { image } = ghcrEndpoints(owner, repo);
-  const rerun = `vibecarbon configure cicd ${environment}`;
+  const rerun = `carbon8 configure cicd ${environment}`;
   const branch = await deployBranch({ owner, repo });
   if (!branch) {
     const running = await runningBuild({ owner, repo });
@@ -211,7 +211,7 @@ export async function assertDeployBranchBuilt({
       `${owner}/${repo} has no ${FLUX_DEPLOY_BRANCH} branch yet, and that branch is what flux ` +
         `runs: the build workflow makes it on main once the tests pass and the image is pushed, ` +
         'with the image pinned to that build. on a first run this is expected: the push to main ' +
-        'starts that build once .github/workflows/vibecarbon-build.yml is committed (commit and ' +
+        'starts that build once .github/workflows/carbon8-build.yml is committed (commit and ' +
         'push it if it is not). a build that ran before this command gave it its key could not ' +
         'make the branch, so with nothing new to push, run the build workflow on main from the ' +
         'actions tab. if this command just locked the branch, it deleted the one that was there, so flux ' +
@@ -251,7 +251,7 @@ export async function assertDeployBranchBuilt({
 
 /**
  * Refuse an image ghcr does not serve to the clusters' credential: the one
- * FLUX_DEPLOY_BRANCH pins (its `Vibecarbon-Image:` trailer, by digest), or
+ * FLUX_DEPLOY_BRANCH pins (its `Carbon8-Image:` trailer, by digest), or
  * the app's pods would sit in ImagePullBackOff.
  *
  * Asked with the credential the clusters pull with: anonymously for a public
@@ -274,7 +274,7 @@ export async function assertPinnedImageServed({
   fetcher = fetchWithRetry,
 }) {
   const { image, manifest } = ghcrEndpoints(owner, repo);
-  const rerun = `vibecarbon configure cicd ${environment}`;
+  const rerun = `carbon8 configure cicd ${environment}`;
   const ref = `${image}@${digest}`;
   const anonymous = pull?.mode === 'public';
   const basic = anonymous

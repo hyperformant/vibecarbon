@@ -1,13 +1,13 @@
 /**
- * Vibecarbon Scale Command
+ * Carbon8 Scale Command
  *
  * Adjust instance types post-deploy without re-running the full deploy
- * flow. Interactive-by-default; bare `vibecarbon scale` walks the
+ * flow. Interactive-by-default; bare `carbon8 scale` walks the
  * operator through env → role → server-type prompts. Power users can
  * seed env via `-env <name>` (or positional) and server type via
  * `-type <id>` for fully-scripted scaling.
  *
- * Form rule: vibecarbon uses single-dash flags only — see
+ * Form rule: carbon8 uses single-dash flags only. See
  * memory:feedback_cli_single_dash_flags. Worker-bound flags
  * (--min-workers / --max-workers) are gone; the interactive bounds
  * prompt covers that need without tying up two top-level letters.
@@ -186,10 +186,10 @@ const SPEC = {
     },
   ],
   examples: [
-    { command: 'vibecarbon scale', description: 'prompts for env and changes' },
-    { command: 'vibecarbon scale prod', description: 'env seeded; prompts for changes' },
+    { command: 'carbon8 scale', description: 'prompts for env and changes' },
+    { command: 'carbon8 scale prod', description: 'env seeded; prompts for changes' },
     {
-      command: 'vibecarbon scale -env prod -type cx33 -y',
+      command: 'carbon8 scale -env prod -type cx33 -y',
       description: 'scripted: resize all roles to cx33',
     },
   ],
@@ -212,7 +212,7 @@ export function assertScaleNotRetired({ environment, envConfig, targetIps }) {
   if (retired.length === 0) return;
   throw new Error(
     `Refusing to scale "${environment}": a failover retired ${retired.join(', ')} and no deploy ` +
-      `has rebuilt it as the standby, so a resize would boot a stale ex-primary. run vibecarbon ` +
+      `has rebuilt it as the standby, so a resize would boot a stale ex-primary. run carbon8 ` +
       `deploy ${environment} first, then scale`,
   );
 }
@@ -230,9 +230,9 @@ export function assertScaleNotRetired({ environment, envConfig, targetIps }) {
 export function assertRecordedRegion({ environment, envConfig }) {
   if (envConfig.region) return;
   throw new Error(
-    `Refusing to scale "${environment}": its entry in .vibecarbon/state.json records no region, and a ` +
+    `Refusing to scale "${environment}": its entry in .carbon8/state.json records no region, and a ` +
       'guessed one would build servers where the environment is not. add "region" (the region it ' +
-      `was deployed in) to environments.${environment} in .vibecarbon/state.json, then scale again`,
+      `was deployed in) to environments.${environment} in .carbon8/state.json, then scale again`,
   );
 }
 
@@ -263,7 +263,7 @@ function assertTypesInCatalog(Provider, environment, types) {
   throw Object.assign(
     new Error(`${unknown} is not in ${Provider.NAME}'s server catalog, so nothing was changed`),
     {
-      hint: `run scale without -type to pick one from the list:\n  vibecarbon scale ${environment}`,
+      hint: `run scale without -type to pick one from the list:\n  carbon8 scale ${environment}`,
     },
   );
 }
@@ -298,12 +298,12 @@ export function settleStandbyScaleTypes(
     throw refusal(
       `scale picks the standby's type for ${standbyRegion} from ${Provider.NAME}'s live server catalog ` +
         'and could not read it, so nothing was changed',
-      `the catalog is read with your ${Provider.NAME} API token: check it with vibecarbon configure ` +
+      `the catalog is read with your ${Provider.NAME} API token: check it with carbon8 configure ` +
         `and that ${Provider.NAME}'s API answers, then scale again`,
     );
   }
   assertTypesInCatalog(Provider, environment, Object.values(types));
-  const retry = `\n  vibecarbon scale ${environment} -type <type>`;
+  const retry = `\n  carbon8 scale ${environment} -type <type>`;
   const standby = {};
   for (const [role, type] of Object.entries(types).filter(([, t]) => t)) {
     if (primaryRegion && !sold[primaryRegion]?.has(type)) {
@@ -346,18 +346,18 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
   // resize via the provider console.
   //
   // Pre-release scope: there is intentionally no fallback to
-  // `providerServerName` lookup or to .vibecarbon.json shapes that predate
+  // `providerServerName` lookup or to .carbon8.json shapes that predate
   // the id-persistence fix. If you see this message after a fresh
-  // `vibecarbon deploy` against an automated provider, your
-  // .vibecarbon.json is from before the fix landed — re-deploy to refresh
+  // `carbon8 deploy` against an automated provider, your
+  // .carbon8.json is from before the fix landed: re-deploy to refresh
   // the shape (it's pre-release; re-deploys are cheap).
   const resizableServers = servers.filter((s) => s.id);
   if (resizableServers.length === 0) {
-    p.log.info('No servers with a provider id found in .vibecarbon/state.json.');
+    p.log.info('No servers with a provider id found in .carbon8/state.json.');
     p.log.info(
-      'If this server was not provisioned by vibecarbon: resize it through your provider console.',
+      'If this server was not provisioned by carbon8: resize it through your provider console.',
     );
-    p.log.info('If you used automated provisioning: re-run `vibecarbon deploy` to refresh.');
+    p.log.info('If you used automated provisioning: re-run `carbon8 deploy` to refresh.');
     p.outro('');
     return;
   }
@@ -598,7 +598,7 @@ async function scaleCompose(environment, envConfig, projectConfig, options = {})
   // Read the SSH public key here (sync, no side effect); the actual Hetzner
   // registration (network I/O) is the plan's `register-ssh-key` step.
   // Project + environment is already a unique key in Hetzner; no need for
-  // an extra `vibecarbon-` prefix. The SSH key here is created by the
+  // an extra `carbon8-` prefix. The SSH key here is created by the
   // initial deploy under a Pulumi-named key (`${projectName}-${env}-${region}-key`)
   // and createSSHKey dedups by public-key bytes regardless of the requested
   // name, so the `name` we pass is mostly cosmetic — keep it aligned with
@@ -686,7 +686,7 @@ export async function buildReplacementServerArgs(
     firewalls: firewallId ? [firewallId] : [],
     userData: await Provider.getComposeUserData(),
     labels: {
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       project: projectName,
       environment,
     },
@@ -708,7 +708,7 @@ export function dropUnportableEnv(env, { log = p.log } = {}) {
     const problem = dotenvValueProblem(key, value);
     if (problem) {
       log.warn(
-        `${key} on the old server cannot be carried over: ${problem}; set it again with \`vibecarbon configure\``,
+        `${key} on the old server cannot be carried over: ${problem}; set it again with \`carbon8 configure\``,
       );
       continue;
     }
@@ -914,7 +914,7 @@ async function finishComposeCutover(ctx, { server, newIp, label, done, pushBase,
     } catch (err) {
       p.log.warn(
         `could not restart the add-on job on ${newIp} (${errorFirstLine(err)}); the add-ons keep ` +
-          'running, and vibecarbon status reads them from their containers until the next deploy',
+          'running, and carbon8 status reads them from their containers until the next deploy',
       );
     }
   });
@@ -1401,7 +1401,7 @@ async function prepareReplacementServer(ctx, server, newServerId, s, { backupS3 
     setupServer(newIp, sshKeyPath, Provider.CLOUD_INIT_READY_TIMEOUT_MS),
   );
   await assertServerFloors(newIp, sshKeyPath, { perfName: 'scale.serverFloors' });
-  // First-boot timing (`[perf] scale.server.boot.*`, VIBECARBON_PERF only):
+  // First-boot timing (`[perf] scale.server.boot.*`, CARBON8_PERF only):
   // queued now, read once the command is over (lib/deploy/boot-timing.js).
   queueBootTiming([{ ip: newIp, prefix: 'scale.server' }], sshKeyPath);
   s.stop('Docker installed');
@@ -1685,7 +1685,7 @@ async function scaleServers(ctx) {
     if (!LINEAGE_RE.test(String(liveLineage ?? ''))) {
       throw new Error(
         `scale restores ${environment}'s database onto the new server from its backup lineage, and none is on record. ` +
-          `Run \`vibecarbon deploy ${environment}\` to record it, then rerun.`,
+          `Run \`carbon8 deploy ${environment}\` to record it, then rerun.`,
       );
     }
     backupS3 = await resolveS3Config({
@@ -1842,7 +1842,7 @@ async function scaleServers(ctx) {
 
       // 11. Journal the cutover, then flip DNS. From the journal on, the
       //     database may serve from the new server: a run killed here leaves
-      //     a record no deploy lifts, and `vibecarbon scale` resumes it.
+      //     a record no deploy lifts, and `carbon8 scale` resumes it.
       server._replacement = replacementEntry(ctx, server, { newServerId, newIp });
       writeScaleCutoverJournal(
         { environment },
@@ -2057,7 +2057,7 @@ async function scaleServers(ctx) {
           `standby ${server.ip} kept; ` +
           (back === 'streaming'
             ? 'it streams from the primary again. Rerun scale once the cause is fixed.'
-            : `it is not proven streaming either, replication is degraded: run vibecarbon deploy ${environment} to rebuild it`),
+            : `it is not proven streaming either, replication is degraded: run carbon8 deploy ${environment} to rebuild it`),
       );
     }
     if (replication !== 'streaming') ctx.replicationDegraded = true;
@@ -2132,7 +2132,7 @@ async function scaleServers(ctx) {
 }
 
 /**
- * Write the scaled servers into the CURRENT .vibecarbon.json, under the
+ * Write the scaled servers into the CURRENT .carbon8.json, under the
  * config lock: a reseed's proof (ha.systemIdentifier), an unproven one
  * (replication: degraded) and the cutover journal were saved during the
  * scale, and the in-memory env config predates all of them. `extra` lands on
@@ -2158,7 +2158,7 @@ function saveScaledServers(ctx, extra = {}) {
 
 /** compose/compose-ha `update-project-config` effect: persist the scaled
  *  server identities (+ unified serverType, when every server was scaled)
- *  into .vibecarbon.json. */
+ *  into .carbon8.json. */
 async function scaleUpdateComposeConfig(ctx) {
   const { servers, targetServers, newType } = ctx;
   const allScaled = servers.every((s) => !s.id || targetServers.some((t) => t.id === s.id));
@@ -2169,7 +2169,7 @@ async function scaleUpdateComposeConfig(ctx) {
 /** The outro's tail when this HA scale left replication degraded, else ''. */
 function degradedOutroNote({ replicationDegraded, environment }) {
   return replicationDegraded
-    ? `. Replication is degraded: run vibecarbon deploy ${environment} to resync the standby`
+    ? `. Replication is degraded: run carbon8 deploy ${environment} to resync the standby`
     : '';
 }
 
@@ -2314,7 +2314,7 @@ export async function run(args) {
   const { values, positional, handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs before banner so an accidental `vibecarbon
+  // Project guard runs before banner so an accidental `carbon8
   // scale` from a parent directory emits the canonical message.
   const projectConfig = assertInProjectDir();
 
@@ -2330,7 +2330,7 @@ export async function run(args) {
     .map(([name]) => name);
 
   if (deployedEnvs.length === 0) {
-    p.log.error('No deployed environments found. Run `vibecarbon deploy` first.');
+    p.log.error('No deployed environments found. Run `carbon8 deploy` first.');
     process.exit(1);
   }
 
@@ -2382,7 +2382,7 @@ export async function run(args) {
 
   const envConfig = envs[environment];
   if (!envConfig) {
-    p.log.error(`Environment "${environment}" not found in .vibecarbon/state.json`);
+    p.log.error(`Environment "${environment}" not found in .carbon8/state.json`);
     process.exit(1);
   }
   // Both strategies work in the recorded region; there is no default to guess.
@@ -2395,7 +2395,7 @@ export async function run(args) {
   // catalog filtering that keeps ARM out of the prompts does nothing for it.
   // Reject a non-amd64 SKU here, once, for both the compose and k8s strategies
   // (scaleCompose takes options.type verbatim; scaleK8s feeds parsed.type to
-  // planK8sScaleChanges). vibecarbon is x86-64 only — see
+  // planK8sScaleChanges). carbon8 is x86-64 only: see
   // src/lib/deploy/platform.js.
   try {
     providerFor(envConfig).assertAmd64ServerType(parsed.type, '-type');
@@ -2446,7 +2446,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
   }
 
   // Per-role types are optional in the deploy. The orchestrator saves only
-  // `serverType` (the unified default) to .vibecarbon.json — the master/
+  // `serverType` (the unified default) to .carbon8.json: the master/
   // database/worker types only appear here after a previous `scale` set
   // them. Fall back to envConfig.serverType so we don't send the em-dash
   // placeholder to Pulumi: doing so triggered ~serverType against the
@@ -2612,7 +2612,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
       p.log.error(
         `the cluster's location ${region} does not sell ${unsold}, so the cluster cannot be scaled to it`,
       );
-      p.log.info(`pick a type ${region} sells:\n  vibecarbon scale ${environment} -type <type>`);
+      p.log.info(`pick a type ${region} sells:\n  carbon8 scale ${environment} -type <type>`);
       process.exit(1);
     }
   }
@@ -2723,7 +2723,7 @@ async function scaleK8s(environment, envConfig, projectConfig, parsed) {
  */
 export function scaleRerunCommand(environment, parsed) {
   return [
-    `vibecarbon scale ${environment}`,
+    `carbon8 scale ${environment}`,
     ...(parsed.type ? [`-type ${parsed.type}`] : []),
     ...(parsed.yes ? ['-y'] : []),
   ].join(' ');
@@ -2772,7 +2772,7 @@ const RETIRE_STEPS = {
     what: 'drain the worker %s',
     hint:
       "its pods need room on the cluster's other servers while it is replaced, and the app keeps " +
-      'one pod running throughout. see what is waiting from `vibecarbon shell` with ' +
+      'one pod running throughout. see what is waiting from `carbon8 shell` with ' +
       '`kubectl get pods -A -o wide`, then run the same scale again:',
   },
   stop: {
@@ -3115,7 +3115,7 @@ async function repatchClusterAutoscaler({
     p.log.warn(
       `Could not update the cluster autoscaler's worker settings (${label}): ${
         err.message?.split('\n')[0] || err
-      }. It still makes new workers with the old ones. Run \`vibecarbon deploy ${environment}\` to write them again.`,
+      }. It still makes new workers with the old ones. Run \`carbon8 deploy ${environment}\` to write them again.`,
     );
   }
 }
@@ -3378,7 +3378,7 @@ async function scaleApplyK8sChanges(ctx, { side = 'primary' } = {}) {
  * win over the record, so a replaced db node's new address gets the rule.
  *
  * A no-op unless the DATABASE node type changed: other resizes leave wg0
- * healthy. Best-effort: a failure warns (`vibecarbon deploy` restores it).
+ * healthy. Best-effort: a failure warns (`carbon8 deploy` restores it).
  */
 async function scaleReestablishHaTunnel(ctx) {
   const { environment, envConfig, projectConfig, isHA, infraChanges } = ctx;
@@ -3405,7 +3405,7 @@ async function scaleReestablishHaTunnel(ctx) {
   if (!servers || !primaryDb.dbIp || !standbyDb.dbIp) {
     p.log.warn(
       'Could not resolve HA database node IPs from config, skipping post-resize WireGuard ' +
-        're-establish. If replication is down, run `vibecarbon deploy` to restore it.',
+        're-establish. If replication is down, run `carbon8 deploy` to restore it.',
     );
     return;
   }
@@ -3434,7 +3434,7 @@ async function scaleReestablishHaTunnel(ctx) {
     apiServersAnswer = false;
     p.log.warn(
       `Could not re-establish the replication tunnel after resize: ${err.message?.split('\n')[0] || err}. ` +
-        'Run `vibecarbon deploy` to fully restore replication.',
+        'Run `carbon8 deploy` to fully restore replication.',
     );
   }
   if (apiServersAnswer) {
@@ -3456,7 +3456,7 @@ async function scaleReestablishHaTunnel(ctx) {
       s.error('WireGuard tunnel re-establish failed, continuing to readiness wait');
       p.log.warn(
         `Could not re-establish the replication tunnel after resize: ${err.message?.split('\n')[0] || err}. ` +
-          'Run `vibecarbon deploy` to fully restore replication.',
+          'Run `carbon8 deploy` to fully restore replication.',
       );
     }
   }
@@ -3475,7 +3475,7 @@ async function scaleReestablishHaTunnel(ctx) {
   } catch (err) {
     p.log.warn(
       `Could not open the replication firewall after resize: ${err.message?.split('\n')[0] || err}. ` +
-        'Run `vibecarbon deploy` to open UDP 51821 to each peer database node.',
+        'Run `carbon8 deploy` to open UDP 51821 to each peer database node.',
     );
   }
 }
@@ -3542,7 +3542,7 @@ async function scaleAwaitNewWorkers(ctx, label) {
  * scale replaced (scaleAwaitNewWorkers), then on a type change every kubelet
  * back and reporting, then the hcloud-csi-node DaemonSet rollout, then
  * (primary/single only — the standby's replica-mode app tier
- * is not expected to Ready until failover) all vibecarbon pods Ready. With
+ * is not expected to Ready until failover) all carbon8 pods Ready. With
  * `side`, only that k8s-ha cluster: the plan waits for the standby before the
  * primary is resized.
  *
@@ -3553,7 +3553,7 @@ async function scaleVerifyK8sReady(ctx, { side } = {}) {
   const { environment, envConfig, region, secondaryRegion, isHA, Provider, infraChanges } = ctx;
 
   // A resize returns once the VM is up, before Postgres finishes its start and
-  // WAL replay, so wait for every vibecarbon pod Ready (the db's probe is
+  // WAL replay, so wait for every carbon8 pod Ready (the db's probe is
   // pg_isready on 5432). Clusters come from resolveHaClusterRoles, so the
   // ACTING roles are verified after a failover, each tagged `isStandby`.
   // Why: docs/decisions/2026-04-29-k8s-scale-waits-for-the-primary-s-pods-never-bounces-them-and.md
@@ -3680,13 +3680,13 @@ async function scaleVerifyK8sReady(ctx, { side } = {}) {
       continue;
     }
     const podSpinner = spinner();
-    podSpinner.start(`Waiting for vibecarbon pods to be Ready (${label})`);
+    podSpinner.start(`Waiting for carbon8 pods to be Ready (${label})`);
     try {
       await perfAsync('scale.waitForPodsReady', async () =>
         runCommand(
           kubectlArgv(kubeconfigPath, [
             '-n',
-            'vibecarbon',
+            'carbon8',
             'wait',
             '--for=condition=Ready',
             'pods',
@@ -3717,14 +3717,14 @@ async function scaleVerifyK8sReady(ctx, { side } = {}) {
       // just "kubectl wait timed out" with no signal as to which
       // controller is wedged.
       try {
-        runCommand(kubectlArgv(kubeconfigPath, ['-n', 'vibecarbon', 'get', 'pods', '-o', 'wide']), {
+        runCommand(kubectlArgv(kubeconfigPath, ['-n', 'carbon8', 'get', 'pods', '-o', 'wide']), {
           silent: false,
           ignoreError: true,
         });
         runCommand(
           kubectlArgv(kubeconfigPath, [
             '-n',
-            'vibecarbon',
+            'carbon8',
             'get',
             'events',
             '--sort-by=.lastTimestamp',
@@ -3742,13 +3742,13 @@ async function scaleVerifyK8sReady(ctx, { side } = {}) {
           [
             'bash',
             '-c',
-            `KCFG="${kubeconfigPath}"; for pod in $(kubectl --kubeconfig "$KCFG" -n vibecarbon get pods --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\\/\\1$/ {print $1}'); do
+            `KCFG="${kubeconfigPath}"; for pod in $(kubectl --kubeconfig "$KCFG" -n carbon8 get pods --no-headers 2>/dev/null | awk '$2 !~ /^([0-9]+)\\/\\1$/ {print $1}'); do
   echo "=== describe $pod ===";
-  kubectl --kubeconfig "$KCFG" -n vibecarbon describe pod "$pod" 2>&1 | head -n 80;
+  kubectl --kubeconfig "$KCFG" -n carbon8 describe pod "$pod" 2>&1 | head -n 80;
   echo "=== logs $pod (current) ===";
-  kubectl --kubeconfig "$KCFG" -n vibecarbon logs "$pod" --tail=80 --all-containers 2>&1 | head -n 200;
+  kubectl --kubeconfig "$KCFG" -n carbon8 logs "$pod" --tail=80 --all-containers 2>&1 | head -n 200;
   echo "=== logs $pod (previous) ===";
-  kubectl --kubeconfig "$KCFG" -n vibecarbon logs "$pod" --tail=80 --all-containers --previous 2>&1 | head -n 200;
+  kubectl --kubeconfig "$KCFG" -n carbon8 logs "$pod" --tail=80 --all-containers --previous 2>&1 | head -n 200;
 done`,
           ],
           { silent: false, ignoreError: true },
@@ -3767,7 +3767,7 @@ done`,
  * if it does not, the scale stops with the primary untouched. No type change,
  * nothing to prove. With `after: 'primary'` the proof runs again; a failure
  * then records replication degraded (failover refuses it) and tells the user
- * to resync with vibecarbon deploy, without failing the scale.
+ * to resync with carbon8 deploy, without failing the scale.
  * Why: docs/decisions/2026-12-02-ha-scale-resizes-the-standby-first-and-settles-each-side-s.md
  * and docs/decisions/2026-12-02-k8s-scale-records-each-resize-before-waiting-k8s-ha-proves.md
  *
@@ -3797,7 +3797,7 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
     p.log.warn(
       `DEGRADED HA: the primary was resized, but the standby is not streaming from it (last state: ` +
         `${lastState || 'no replica connected'}). Disaster recovery is NOT guaranteed, and failover ` +
-        `refuses the standby until it streams again. Run vibecarbon deploy ${environment} to resync it`,
+        `refuses the standby until it streams again. Run carbon8 deploy ${environment} to resync it`,
     );
     return;
   }
@@ -3806,7 +3806,7 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
     throw new Error(
       `the standby was resized but is not streaming from the primary (last state: ` +
         `${lastState || 'no replica connected'}), so scale stopped before resizing the primary, which ` +
-        `still serves. The standby's new sizes are recorded. Run vibecarbon deploy ${environment} to ` +
+        `still serves. The standby's new sizes are recorded. Run carbon8 deploy ${environment} to ` +
         `resync it, then: ${ctx.rerunCommand}`,
     );
   }
@@ -3815,7 +3815,7 @@ async function scaleVerifyStandbyStreaming(ctx, { after = 'standby' } = {}) {
 
 /**
  * k8s/k8s-ha `update-project-config` effect: save the new server types and
- * autoscaler bounds to .vibecarbon.json (a resize keeps each address; a
+ * autoscaler bounds to .carbon8.json (a resize keeps each address; a
  * replaced k8s-ha database node's new addresses go on its `ha` record, and a
  * replaced worker's on its `servers[]` entry). Runs straight after the last
  * resize, before any readiness wait, so
@@ -3920,8 +3920,8 @@ async function scaleUpdateK8sConfig(ctx, { side } = {}) {
         }),
         ...(newValues.masterType && { masterServerType: newValues.masterType }),
         ...(newValues.dbType && { dbServerType: newValues.dbType }),
-        // Phase 8: persist CA bounds so subsequent `vibecarbon deploy` and
-        // `vibecarbon scale` runs replay the operator's most recent choice
+        // Phase 8: persist CA bounds so subsequent `carbon8 deploy` and
+        // `carbon8 scale` runs replay the operator's most recent choice
         // rather than falling back to defaults.
         ...(newValues.minWorkers != null && { minWorkers: newValues.minWorkers }),
         ...(newValues.maxWorkers != null && { maxWorkers: newValues.maxWorkers }),
@@ -3948,7 +3948,7 @@ async function scaleFinishK8sOutro(ctx) {
     environment: ctx.environment,
   });
   p.outro(
-    `${c.success('Scale complete!')} The new sizes are recorded in .vibecarbon/state.json${degradedOutroNote(ctx)}`,
+    `${c.success('Scale complete!')} The new sizes are recorded in .carbon8/state.json${degradedOutroNote(ctx)}`,
   );
 }
 

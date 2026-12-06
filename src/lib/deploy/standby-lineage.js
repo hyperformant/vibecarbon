@@ -125,7 +125,7 @@ export function standbyLineageVerdict({ target, source, standbyIp, discardable =
 export function discardableReseedLine({ standbyIp, target, envName }) {
   return (
     `the standby ${standbyIp} runs timeline ${target.timeline} of the database ` +
-    `(system identifier ${target.systemIdentifier}) that \`vibecarbon failover ${envName || '<env>'} ` +
+    `(system identifier ${target.systemIdentifier}) that \`carbon8 failover ${envName || '<env>'} ` +
     '-abort` recorded as discardable when it kept the old primary: reseeding it from the primary'
   );
 }

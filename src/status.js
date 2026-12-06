@@ -1,13 +1,13 @@
 /**
- * Vibecarbon Status Command
+ * Carbon8 Status Command
  * Shows project and deployment status (it never prompts). Run in a terminal
  * outside CI, it first lets the operator's current address through the
  * deployed environments' firewalls, as `shell` and `diagnose` do.
  *
  * Usage:
- *   vibecarbon status                    # Show all status info
- *   vibecarbon status -env prod          # Show specific environment
- *   vibecarbon status -json              # Machine-readable output
+ *   carbon8 status                    # Show all status info
+ *   carbon8 status -env prod          # Show specific environment
+ *   carbon8 status -json              # Machine-readable output
  *
  * Local-dev checks are context-sensitive: skipped when stdout is not a
  * TTY OR when `-json` is set (CI / scripting paths don't want them),
@@ -43,7 +43,7 @@ import { haTierOf, reconcileRetiredFence } from './lib/deploy/retired-fence.js';
 import { isComposeTier, isHATier, tierOrNull } from './lib/deploy/tier-registry.js';
 import { operatorScopesForProviderAndDns } from './lib/dns-provider.js';
 import { parseDotenv } from './lib/dotenv.js';
-import { findOrphanStacks, listVibecarbonStacks } from './lib/local-stacks.js';
+import { findOrphanStacks, listCarbon8Stacks } from './lib/local-stacks.js';
 import { checkOperatorConfig, readOperatorVar } from './lib/operator-env.js';
 import {
   ensureOperatorIpAccessWarnAll,
@@ -102,9 +102,9 @@ const SPEC = {
     { name: 'json', boolean: true, description: 'Machine-readable JSON output' },
   ],
   examples: [
-    { command: 'vibecarbon status', description: 'Show full project status' },
-    { command: 'vibecarbon status prod', description: 'Show only production' },
-    { command: 'vibecarbon status -json', description: 'JSON output for CI / scripting' },
+    { command: 'carbon8 status', description: 'Show full project status' },
+    { command: 'carbon8 status prod', description: 'Show only production' },
+    { command: 'carbon8 status -json', description: 'JSON output for CI / scripting' },
   ],
 };
 
@@ -185,7 +185,7 @@ async function checkHttpEndpoint(url, timeout = 2000, fetchImpl = fetch) {
  * Health of this project's local Docker stack, from Docker's point of view.
  *
  * Enumerates `docker ps -a` for containers prefixed `${projectName}-` so the
- * table shows the whole stack — core services, `vibecarbon add` add-ons, and
+ * table shows the whole stack: core services, `carbon8 add` add-ons, and
  * containers that have exited (which the old running-only listing hid).
  * Health comes from the compose healthcheck verdict in Docker's status
  * string.
@@ -279,7 +279,7 @@ async function checkLocalDev(projectName) {
     checkHttpEndpoint(`http://localhost:${ports.api}/api/health`, 2000),
     checkHttpEndpoint(`http://localhost:${ports.vite}`, 2000),
     checkDockerContainers(projectName),
-    Promise.resolve().then(() => findOrphanStacks(listVibecarbonStacks())),
+    Promise.resolve().then(() => findOrphanStacks(listCarbon8Stacks())),
   ]);
 
   const api =
@@ -447,10 +447,10 @@ export function writeFenceRow(envConfig, replication, envName) {
   const marker = envConfig?.ha?.writeFence;
   if (!marker && replication?.writeFenced !== 'on') return null;
   const why = envConfig?.ha?.failoverInFlight
-    ? 'a failover is in flight; vibecarbon failover finishes it'
+    ? 'a failover is in flight; carbon8 failover finishes it'
     : marker?.cutover
-      ? `a compose scale stopped mid-cutover; rerun vibecarbon scale${envName ? ` ${envName}` : ''} to finish or roll it back`
-      : 'an interrupted failover or scale left it; vibecarbon deploy lifts it';
+      ? `a compose scale stopped mid-cutover; rerun carbon8 scale${envName ? ` ${envName}` : ''} to finish or roll it back`
+      : 'an interrupted failover or scale left it; carbon8 deploy lifts it';
   return `database write-fenced: the primary refuses writes (${why})`;
 }
 
@@ -466,7 +466,7 @@ export function standbyImageRow(envConfig, envName) {
   if (envConfig?.degradedCause !== DEGRADED_CAUSE.STANDBY_IMAGE_MISSING) return null;
   return (
     'app image missing on the standby: failover refuses it until ' +
-    `vibecarbon deploy${envName ? ` ${envName}` : ''} copies it`
+    `carbon8 deploy${envName ? ` ${envName}` : ''} copies it`
   );
 }
 
@@ -507,14 +507,14 @@ export function replicationSlotRow(slot, envName) {
   if (slot === 'none') {
     return {
       level: 'warn',
-      text: `none: nothing holds WAL for the standby, run vibecarbon deploy ${envName} to create it`,
+      text: `none: nothing holds WAL for the standby, run carbon8 deploy ${envName} to create it`,
     };
   }
   const text = `${slot.walStatus}, ${Math.round(slot.retainedBytes / 1024 ** 2)} MB retained`;
   if (slot.walStatus === 'lost') {
     return {
       level: 'error',
-      text: `${text}: the standby fell more than ${cap} behind and cannot catch up, run vibecarbon deploy ${envName} to reseed`,
+      text: `${text}: the standby fell more than ${cap} behind and cannot catch up, run carbon8 deploy ${envName} to reseed`,
     };
   }
   if (slot.walStatus === 'unreserved') {
@@ -1639,7 +1639,7 @@ async function showGlobalStatus(args) {
 
   if (registry.projects.length === 0) {
     p.log.info('No registered projects.');
-    p.log.info(`Get started: ${c.info('vibecarbon create my-app')}`);
+    p.log.info(`Get started: ${c.info('carbon8 create my-app')}`);
     return;
   }
 
@@ -1663,7 +1663,7 @@ async function showGlobalStatus(args) {
 
   console.log('');
   p.log.info(
-    `${c.dim('Run')} ${c.info('vibecarbon status')} ${c.dim('from inside a project for detailed info.')}`,
+    `${c.dim('Run')} ${c.info('carbon8 status')} ${c.dim('from inside a project for detailed info.')}`,
   );
 }
 
@@ -1911,15 +1911,15 @@ async function main(argv = []) {
 
   // Operator-IP access (H-2). The address was let through above, before the
   // remote reads, as `shell` and `diagnose` do; this line only summarizes
-  // the allowlist and points at `vibecarbon access`.
+  // the allowlist and points at `carbon8 access`.
   const cidrs = projectConfig.operatorCidrs ?? [];
   if (cidrs.length === 0) {
     p.log.warn(
-      `Access: no operator CIDRs configured. Run ${c.info('vibecarbon access add <cidr>')} or set ALLOWED_SSH_IPS before deploy.`,
+      `Access: no operator CIDRs configured. Run ${c.info('carbon8 access add <cidr>')} or set ALLOWED_SSH_IPS before deploy.`,
     );
   } else {
     p.log.info(
-      `Access: ${cidrs.length} CIDR${cidrs.length === 1 ? '' : 's'} in allowlist (see ${c.info('vibecarbon access')} for details).`,
+      `Access: ${cidrs.length} CIDR${cidrs.length === 1 ? '' : 's'} in allowlist (see ${c.info('carbon8 access')} for details).`,
     );
   }
 
@@ -1947,7 +1947,7 @@ async function main(argv = []) {
 
   if (envEntries.length === 0 && !args.env) {
     p.log.info(
-      `${c.dim('No environments deployed yet. Run')} ${c.info('vibecarbon deploy')} ${c.dim('to get started.')}`,
+      `${c.dim('No environments deployed yet. Run')} ${c.info('carbon8 deploy')} ${c.dim('to get started.')}`,
     );
   }
 

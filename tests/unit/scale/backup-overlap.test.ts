@@ -265,7 +265,7 @@ describe('scaleServers — the final backup runs after the write fence (H6)', ()
     );
     try {
       await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
-        'promoted, but the first base backup on the new timeline failed: the backup was skipped (in-recovery); run vibecarbon backup prod now',
+        'promoted, but the first base backup on the new timeline failed: the backup was skipped (in-recovery); run carbon8 backup prod now',
       );
       // The new server serves; the old one is kept (demoted) for the operator.
       expect(provider.deleteServer).not.toHaveBeenCalled();

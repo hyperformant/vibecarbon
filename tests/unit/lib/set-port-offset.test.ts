@@ -43,7 +43,7 @@ describe('setPortOffset', () => {
   it('adds the missing VITE twin to a pre-twin .env.local (upgrade path)', () => {
     writeFileSync(
       join(dir, '.env.local'),
-      'SOME_KEY="x"\n\n# Port offset (set by vibecarbon up to avoid conflicts)\nDEV_PORT_OFFSET="100"\n',
+      'SOME_KEY="x"\n\n# Port offset (set by carbon8 up to avoid conflicts)\nDEV_PORT_OFFSET="100"\n',
     );
     setPortOffset(100, dir);
     const content = envLocal();
@@ -93,7 +93,7 @@ describe('setPortOffset', () => {
     setPortOffset(100, dir);
     const content = envLocal();
     expect(content).toBe(
-      '# Port offset (set by vibecarbon up to avoid conflicts)\nDEV_PORT_OFFSET=100\nVITE_DEV_PORT_OFFSET=100\n',
+      '# Port offset (set by carbon8 up to avoid conflicts)\nDEV_PORT_OFFSET=100\nVITE_DEV_PORT_OFFSET=100\n',
     );
     expect(parseDotenv(content)).toEqual({ DEV_PORT_OFFSET: '100', VITE_DEV_PORT_OFFSET: '100' });
   });

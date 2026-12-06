@@ -48,7 +48,7 @@ const LOCAL_ARGV_COMPOSE: Record<string, string> = {
   'src/upgrade.js': 'reads the local dev stack status before an upgrade',
   'src/remove.js': 'stops a removed add-on service in the local dev stack',
   'src/lib/compose-project-name.js': 'takes down a local stack under its old project name',
-  'src/lib/status/compose-ps.js': 'reads the local dev stack status for `vibecarbon status`',
+  'src/lib/status/compose-ps.js': 'reads the local dev stack status for `carbon8 status`',
 };
 
 function walk(dir: string, keep: (f: string) => boolean): string[] {

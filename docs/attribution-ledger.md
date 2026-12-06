@@ -54,7 +54,7 @@ independent subsystems in one leg (BuildKit dial-stdio, the admin-user tunnel,
 a verification check's own probe): sshd refusing a connection BURST at the
 door, exactly the MaxStartups mechanism the two proven-ours family members
 already pointed at. Root fix: every provisioned node now installs
-`/etc/ssh/sshd_config.d/99-vibecarbon-concurrency.conf` (MaxStartups 100:30:200,
+`/etc/ssh/sshd_config.d/99-carbon8-concurrency.conf` (MaxStartups 100:30:200,
 MaxSessions 64; census-walked), and the build wrapper multiplexes via
 ControlMaster. Verification: the provider that failed four consecutive runs on
 three distinct ssh-death signatures went fully green on the first

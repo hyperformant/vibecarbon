@@ -9,7 +9,7 @@ describe('rowsFromDockerPs', () => {
     const listing = [
       'letsgo-db\trunning\tUp 1 hour (healthy)',
       'letsgo-app\texited\tExited (128) 24 minutes ago',
-      'vibecarbon-app\trunning\tUp 2 hours (healthy)',
+      'carbon8-app\trunning\tUp 2 hours (healthy)',
       '',
     ].join('\n');
     expect(rowsFromDockerPs(listing, 'letsgo')).toEqual([

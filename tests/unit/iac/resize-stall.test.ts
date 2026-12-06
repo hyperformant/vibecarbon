@@ -28,7 +28,7 @@ const START = Date.parse('2026-11-27T16:28:00Z');
 const TYPE = 'vultr:index/instance:Instance';
 const DB_ID = 'bea05fc1-e5e1-4df9-ac87-1bfe8ea886c3';
 const WORKER_ID = '0c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5';
-const RERUN = 'vibecarbon scale prod -type vc2-4c-8gb -y';
+const RERUN = 'carbon8 scale prod -type vc2-4c-8gb -y';
 
 type State = { poweredOn: boolean | null; plan: string | null; detail?: string };
 type Script = (minutesIn: number) => State | Error;
@@ -547,7 +547,7 @@ describe('the message', () => {
     newPlan: 'vc2-4c-8gb',
     offMinutes: 1,
     since: new Date('2026-11-27T12:35:40Z'),
-    rerunCommand: 'vibecarbon scale prod',
+    rerunCommand: 'carbon8 scale prod',
   };
 
   it('the master: named, and one minute is singular', () => {

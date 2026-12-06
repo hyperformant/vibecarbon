@@ -1,11 +1,11 @@
 /**
  * The build workflow's deploy-branch job (carbon/.github/workflows/
- * vibecarbon-build.yml): on a green build of main it moves vibecarbon/deploy,
+ * carbon8-build.yml): on a green build of main it moves carbon8/deploy,
  * the branch Flux follows, to main's commit with the app image pinned to the
  * digest just pushed.
  *
  * Two halves. The shape: no job's GITHUB_TOKEN writes to the repo, the job
- * takes its key from the vibecarbon-deploy environment and pushes over ssh
+ * takes its key from the carbon8-deploy environment and pushes over ssh
  * trusting only GitHub's published host keys, when it runs, what it waits
  * on, and that its branch is the one the CLI and the cluster file name. The
  * ordering property, run for real: the job's own script, pulled out of the
@@ -65,7 +65,7 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 
-const WORKFLOW = 'carbon/.github/workflows/vibecarbon-build.yml';
+const WORKFLOW = 'carbon/.github/workflows/carbon8-build.yml';
 const workflow = loadYaml(readRepoFile(WORKFLOW)) as Workflow;
 const job = workflow.jobs['deploy-branch'];
 const pinStep = (job?.steps ?? []).find((s) => s.run) as Step;
@@ -96,7 +96,7 @@ describe('the deploy-branch job: its shape', () => {
       expect(other.permissions?.contents ?? 'read', name).toBe('read');
     }
     expect(job.environment).toBe(DEPLOY_BRANCH_ENVIRONMENT);
-    expect(DEPLOY_BRANCH_ENVIRONMENT).toBe('vibecarbon-deploy');
+    expect(DEPLOY_BRANCH_ENVIRONMENT).toBe('carbon8-deploy');
     // git and nothing from the project: no action but checkout, no npm, so
     // nothing the project ships runs beside the key.
     expect(job.steps?.filter((s) => s.uses).map((s) => s.uses)).toEqual(['actions/checkout@v4']);
@@ -122,7 +122,7 @@ describe('the deploy-branch job: its shape', () => {
 
   it('moves one at a time, with the full history checked out for the ancestry checks', () => {
     expect(job.concurrency).toEqual({
-      group: 'vibecarbon-deploy-branch',
+      group: 'carbon8-deploy-branch',
       'cancel-in-progress': false,
     });
     // A newer push cancels an older run's test and build, never its
@@ -217,7 +217,7 @@ function git(cwd: string, ...args: string[]): string {
 /**
  * A bare origin whose main has `n` commits, and a full clone of it. Each
  * commit writes `deployment` as k8s/base/app/deployment.yaml, or, with
- * `template`, the template's whole k8s/ tree as `vibecarbon create` fills it.
+ * `template`, the template's whole k8s/ tree as `carbon8 create` fills it.
  */
 function repos(n: number, { deployment = DEPLOYMENT, template = false } = {}): Repos {
   const root = createTempDir('vc-deploy-branch-');
@@ -350,7 +350,7 @@ function runStep(
   };
 }
 
-/** What origin's vibecarbon/deploy holds: its parent and its trailers. */
+/** What origin's carbon8/deploy holds: its parent and its trailers. */
 function deployed(origin: string) {
   const ref = `refs/heads/${FLUX_DEPLOY_BRANCH}`;
   const r = spawnSync('git', ['rev-parse', '--verify', '-q', ref], {
@@ -363,8 +363,8 @@ function deployed(origin: string) {
     git(origin, 'log', '-1', `--format=%(trailers:key=${key},valueonly)`, ref).trim();
   return {
     parent: git(origin, 'rev-parse', `${ref}^`),
-    source: trailer('Vibecarbon-Source'),
-    image: trailer('Vibecarbon-Image'),
+    source: trailer('Carbon8-Source'),
+    image: trailer('Carbon8-Image'),
     deployment: git(origin, 'show', `${ref}:k8s/base/app/deployment.yaml`),
     files: git(origin, 'diff', '--name-only', `${ref}^`, ref),
   };
@@ -418,7 +418,7 @@ describe('the deploy-branch job: what it does to the branch', () => {
         'GlobalKnownHostsFile=/dev/null',
       ]),
     );
-    expect(args[args.indexOf('-i') + 1]).toMatch(/\/runner-temp\/vibecarbon-deploy\.[^/]+\/key$/);
+    expect(args[args.indexOf('-i') + 1]).toMatch(/\/runner-temp\/carbon8-deploy\.[^/]+\/key$/);
     // The key file is the secret's, readable by the runner's user alone,
     // and it is gone once the step ends.
     expect(ssh?.keyMode).toBe('600');
@@ -434,7 +434,7 @@ describe('the deploy-branch job: what it does to the branch', () => {
     });
     expect(status).toBe(1);
     expect(out).toContain(
-      `::error::github refused the push to ${FLUX_DEPLOY_BRANCH}. if vibecarbon configure cicd ` +
+      `::error::github refused the push to ${FLUX_DEPLOY_BRANCH}. if carbon8 configure cicd ` +
         'ran during this build, it replaced the deploy key this job had read, so the old one no ' +
         'longer works. the next push to main moves the branch with the new key, or rerun this job',
     );
@@ -569,7 +569,7 @@ describe('the deploy-branch job: main reset, and what it refuses', () => {
     const { status, out, ssh } = runStep(r.work, r.commits[0], DIGEST(1), { key: '' });
     expect(status, out).toBe(0);
     expect(out).toContain(
-      `::notice::no ${DEPLOY_BRANCH_KEY_SECRET} yet, so ${FLUX_DEPLOY_BRANCH} is not made. the key comes with vibecarbon configure cicd <env>`,
+      `::notice::no ${DEPLOY_BRANCH_KEY_SECRET} yet, so ${FLUX_DEPLOY_BRANCH} is not made. the key comes with carbon8 configure cicd <env>`,
     );
     expect(ssh).toBeNull();
     expect(deployed(r.origin)).toBeNull();
@@ -582,7 +582,7 @@ describe('the deploy-branch job: main reset, and what it refuses', () => {
     const { status, out, ssh } = runStep(r.work, r.commits[1], DIGEST(2), { key: '' });
     expect(status, out).toBe(1);
     expect(out).toContain(
-      `::error::this job has no ${DEPLOY_BRANCH_KEY_SECRET}, so ${FLUX_DEPLOY_BRANCH} cannot move and this build does not deploy. a new key comes with vibecarbon configure cicd <env>`,
+      `::error::this job has no ${DEPLOY_BRANCH_KEY_SECRET}, so ${FLUX_DEPLOY_BRANCH} cannot move and this build does not deploy. a new key comes with carbon8 configure cicd <env>`,
     );
     expect(ssh).toBeNull();
     expect(deployed(r.origin)).toEqual(before);

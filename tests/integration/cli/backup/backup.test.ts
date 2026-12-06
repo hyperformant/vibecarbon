@@ -1,10 +1,10 @@
 /**
- * vibecarbon backup — flag matrix against a real project.
+ * carbon8 backup — flag matrix against a real project.
  */
 import { afterEach, beforeEach, describe, it } from 'vitest';
 import { assertExitWith, destroyRealProject, realProject, runCli } from '../../_harness/index.js';
 
-describe('vibecarbon backup', () => {
+describe('carbon8 backup', () => {
   let project: string;
   beforeEach(() => {
     project = realProject({ envs: ['prod'], withDeployedState: true });

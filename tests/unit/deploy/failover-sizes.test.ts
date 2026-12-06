@@ -46,7 +46,7 @@ describe('keptStandbySizes', () => {
     });
     expect(kept).toMatchObject({ master: 'cx33', db: 'cx23', worker: 'cx23', live: true });
     expect(kept.lines).toEqual([
-      `the standby's master runs cx33, not cx23 as .vibecarbon/state.json records, so it stays on cx33: ${NEVER_RESIZES_WHY}.`,
+      `the standby's master runs cx33, not cx23 as .carbon8/state.json records, so it stays on cx33: ${NEVER_RESIZES_WHY}.`,
     ]);
   });
 
@@ -114,7 +114,7 @@ describe('keptStandbySizes', () => {
     });
     expect(kept).toMatchObject({ worker: 'cpx31', drain: [], asked: null });
     expect(kept.lines).toEqual([
-      "the standby's 2 workers run cpx31, as the unfinished run of this failover brought them up, so they stay: the promoted app may run on them. to change their size once the failover has finished, run this after `vibecarbon deploy prod` has rebuilt the old primary, since scale waits for that. it sizes every role on both clusters to <id>, so leave off -type and -y to pick each role's size:\n  vibecarbon scale prod -type <id> -y",
+      "the standby's 2 workers run cpx31, as the unfinished run of this failover brought them up, so they stay: the promoted app may run on them. to change their size once the failover has finished, run this after `carbon8 deploy prod` has rebuilt the old primary, since scale waits for that. it sizes every role on both clusters to <id>, so leave off -type and -y to pick each role's size:\n  carbon8 scale prod -type <id> -y",
     ]);
     expect(kept.lines[0]).not.toMatch(/pass -server-type/);
     // On the spec already: nothing to say.
@@ -204,12 +204,12 @@ describe('the refusal lines and their hint', () => {
   });
 
   it('the hint: a should-never-happen guard, a bug to report, never scale, and the rerun on its own line', () => {
-    const hint = resizeGuardHint('vibecarbon failover prod -server-type cx33');
+    const hint = resizeGuardHint('carbon8 failover prod -server-type cx33');
     expect(hint).toBe(
-      'this check should never fire, so it is a bug in vibecarbon: please report it at https://github.com/hyperformant/vibecarbon/issues with this log so it gets fixed. nothing was changed. a newer vibecarbon may already fix it, so update with npm i -g vibecarbon and run the same failover again:\n  vibecarbon failover prod -server-type cx33',
+      'this check should never fire, so it is a bug in carbon8: please report it at https://github.com/hyperformant/carbon8/issues with this log so it gets fixed. nothing was changed. a newer carbon8 may already fix it, so update with npm i -g carbon8 and run the same failover again:\n  carbon8 failover prod -server-type cx33',
     );
-    expect(hint).not.toMatch(/vibecarbon scale/);
-    expect(resizeGuardHint('vibecarbon failover prod', { drained: true })).toMatch(
+    expect(hint).not.toMatch(/carbon8 scale/);
+    expect(resizeGuardHint('carbon8 failover prod', { drained: true })).toMatch(
       /the primary is untouched, and the standby lost only the workers failover removed first, which the next run brings up again\./,
     );
   });
@@ -270,8 +270,8 @@ describe('promotedSizeReport', () => {
         'master: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
         'database server: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
       ],
-      next: 'run this once `vibecarbon deploy prod` has rebuilt the old primary as the standby, since scale waits for that. sizing the database server restarts it once, so pick a quiet time.',
-      command: 'vibecarbon scale prod -type cx33 -y',
+      next: 'run this once `carbon8 deploy prod` has rebuilt the old primary as the standby, since scale waits for that. sizing the database server restarts it once, so pick a quiet time.',
+      command: 'carbon8 scale prod -type cx33 -y',
     });
   });
 
@@ -288,7 +288,7 @@ describe('promotedSizeReport', () => {
     expect(report?.roles).toEqual([
       'master: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
     ]);
-    expect(report?.command).toBe('vibecarbon scale prod');
+    expect(report?.command).toBe('carbon8 scale prod');
     expect(report?.next).toMatch(/pick master cx33\.$/);
     // Every role bigger: nothing to say at all.
     expect(
@@ -350,7 +350,7 @@ describe('promotedSizeReport', () => {
     expect(report?.roles).toEqual([
       'database server: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
     ]);
-    expect(report?.command).toBe('vibecarbon scale prod');
+    expect(report?.command).toBe('carbon8 scale prod');
     expect(report?.next).toMatch(/pick database server cx33\. sizing the database server/);
   });
 
@@ -363,9 +363,9 @@ describe('promotedSizeReport', () => {
       specOf,
     });
     expect(report?.next).toBe(
-      "run this once `vibecarbon deploy prod` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick master cx33, workers cx43.",
+      "run this once `carbon8 deploy prod` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick master cx33, workers cx43.",
     );
-    expect(report?.command).toBe('vibecarbon scale prod');
+    expect(report?.command).toBe('carbon8 scale prod');
   });
 
   it('workers -server-type chose are no gap, smaller or not', () => {
@@ -396,7 +396,7 @@ describe('promotedSizeReport', () => {
     ]);
     // The master stays on cx23 in what scale would do, so one -type can't
     // cover it: the command asks.
-    expect(report?.command).toBe('vibecarbon scale prod');
+    expect(report?.command).toBe('carbon8 scale prod');
     expect(report?.next).toMatch(/pick workers cx33\.$/);
     expect(report?.next).not.toMatch(/restarts/);
   });
@@ -429,8 +429,8 @@ describe('promotedSizeReport', () => {
         "the promoted side's workers stayed on cpx31, not the cx43 you asked for with -server-type, since replacing them on a resume would have taken the app down. size them when it suits you:",
       roles: ['workers: cpx31 (4 vCPU, 8 GB) now, you asked for cx43 (8 vCPU, 16 GB)'],
       // -type cx43 would size the master and db too: it asks.
-      next: "run this once `vibecarbon deploy prod` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
-      command: 'vibecarbon scale prod',
+      next: "run this once `carbon8 deploy prod` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
+      command: 'carbon8 scale prod',
     });
   });
 
@@ -443,7 +443,7 @@ describe('promotedSizeReport', () => {
       askedWorker: 'cx43',
       specOf,
     });
-    expect(report?.command).toBe('vibecarbon scale prod -type cx43 -y');
+    expect(report?.command).toBe('carbon8 scale prod -type cx43 -y');
     expect(report?.next).not.toMatch(/restarts/);
   });
 
@@ -566,22 +566,22 @@ describe('promotedSizeReport', () => {
       asked?.next,
       ...resizeRefusalLines([{ name: 'x', role: 'db', from: 'a', to: 'b' }]),
       ...resizeRefusalLines([{ name: 'x', role: 'db', from: 'a', to: 'b' }], { drained: true }),
-      resizeGuardHint('vibecarbon failover prod'),
-      resizeGuardHint('vibecarbon failover prod', { drained: true }),
+      resizeGuardHint('carbon8 failover prod'),
+      resizeGuardHint('carbon8 failover prod', { drained: true }),
     ] as string[];
     expect(kept.lines).toHaveLength(2);
     expect(resumed.lines).toHaveLength(1);
     expect(resumedAsked.lines).toHaveLength(1);
     expect(resumedMixed.lines).toHaveLength(1);
     // A line that hands a command ends with it, on its own line.
-    expect(resumed.lines[0].split('\n').at(-1)).toBe('  vibecarbon scale <env> -type <id> -y');
+    expect(resumed.lines[0].split('\n').at(-1)).toBe('  carbon8 scale <env> -type <id> -y');
     for (const line of lines) {
       expect(line).not.toMatch(/[–—]/);
       expect(line[0]).toBe(line[0].toLowerCase());
     }
-    expect(report?.command).toMatch(/^vibecarbon scale prod( -type \S+ -y)?$/);
-    expect(resizeGuardHint('vibecarbon failover prod').split('\n').at(-1)).toBe(
-      '  vibecarbon failover prod',
+    expect(report?.command).toMatch(/^carbon8 scale prod( -type \S+ -y)?$/);
+    expect(resizeGuardHint('carbon8 failover prod').split('\n').at(-1)).toBe(
+      '  carbon8 failover prod',
     );
   });
 });

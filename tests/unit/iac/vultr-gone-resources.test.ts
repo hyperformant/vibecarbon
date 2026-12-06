@@ -19,7 +19,7 @@ vi.mock('../../../src/lib/fetch-retry.js', async (orig) => {
 import { findGoneResources } from '../../../src/lib/iac/gone-resources.js';
 import { VultrProvider } from '../../../src/lib/providers/vultr.js';
 
-const STACK = 'urn:pulumi:civ3::vibecarbon';
+const STACK = 'urn:pulumi:civ3::carbon8';
 const urn = (type: string, name: string) => `${STACK}::${type}::${name}`;
 const INSTANCE = 'vultr:index/instance:Instance';
 const VPC = 'vultr:index/vpc:Vpc';
@@ -37,7 +37,7 @@ const res = (type: string, name: string, id: string, extra: Record<string, unkno
 const STATE = {
   deployment: {
     resources: [
-      { type: 'pulumi:pulumi:Stack', urn: `${STACK}::pulumi:pulumi:Stack::vibecarbon-civ3` },
+      { type: 'pulumi:pulumi:Stack', urn: `${STACK}::pulumi:pulumi:Stack::carbon8-civ3` },
       { type: 'pulumi:providers:vultr', urn: `${STACK}::pulumi:providers:vultr::default`, id: 'p' },
       res(SSH_KEY, 'ssh-key', 'key-uuid'),
       res(VPC, 'network', 'vpc-uuid'),

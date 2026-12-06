@@ -6,7 +6,7 @@ so a rename keeps its database. `down -orphans` removes leftovers.
 **Why:** a deleted project's dev stack crash-looped for three weeks, with more
 than 2,000 restarts.
 
-**Accepted cost:** after a reboot you run `vibecarbon up` again. Production
+**Accepted cost:** after a reboot you run `carbon8 up` again. Production
 keeps `unless-stopped`.
 
 **Do not undo:** do not send the pinned project name to servers.

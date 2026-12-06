@@ -232,7 +232,7 @@ export function buildHandlers({ getGroupManager, configWatcher, provider, log })
 
     GPULabel: async (_call, callback) => {
       try {
-        callback(null, { label: 'vibecarbon.dev/gpu' });
+        callback(null, { label: 'carbon8.dev/gpu' });
       } catch (err) {
         callback(internalError(err));
       }

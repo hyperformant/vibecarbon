@@ -36,7 +36,7 @@ export function decodeHtmlEntities(value: string): string {
  * Human-facing brand name (package.json `name` is the npm slug, never the
  * brand). Files under scripts/ are upgrade-managed, so they must not
  * hardcode a create-time display-name placeholder of their own: a
- * `vibecarbon upgrade` replaces them wholesale. Resolve the name from the
+ * `carbon8 upgrade` replaces them wholesale. Resolve the name from the
  * places that do record it instead: the environment, .env.local, then the
  * <title> in index.html (`indexHtml`, null when the file is missing), the
  * last of which is what survives into the Docker build, where .env.local is

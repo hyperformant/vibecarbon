@@ -1,5 +1,5 @@
 /**
- * `vibecarbon status` shows the primary's replication slot (HA-correctness
+ * `carbon8 status` shows the primary's replication slot (HA-correctness
  * Task 7, H5): its wal_status and how much WAL it holds. The slot's WAL is
  * capped (max_slot_wal_keep_size), so a standby that stays away long enough
  * loses its slot: `lost` is an error that says how to recover.
@@ -30,7 +30,7 @@ describe('replicationSlotRow', () => {
     const row = replicationSlotRow({ walStatus: 'lost', retainedBytes: 0 }, 'prod');
     expect(row?.level).toBe('error');
     expect(row?.text).toMatch(/^lost, 0 MB retained: /);
-    expect(row?.text).toContain('run vibecarbon deploy prod to reseed');
+    expect(row?.text).toContain('run carbon8 deploy prod to reseed');
   });
 
   it('unreserved (past the cap, not yet lost) warns', () => {
@@ -42,7 +42,7 @@ describe('replicationSlotRow', () => {
   it('no slot on the primary warns with the deploy that creates it', () => {
     const row = replicationSlotRow('none', 'prod');
     expect(row?.level).toBe('warn');
-    expect(row?.text).toContain('run vibecarbon deploy prod');
+    expect(row?.text).toContain('run carbon8 deploy prod');
   });
 
   it('an unreadable slot renders no row', () => {
@@ -99,7 +99,7 @@ describe('checkReplication reads the slot on the primary', () => {
 // string literal, so compose carries it base64 on stdin, never inside -tAc "...".
 describe('the slot query names the standby slot and travels quoting-safe', () => {
   it('filters by slot_name', () => {
-    expect(REPLICATION_SLOT_HEALTH_SQL).toContain("WHERE slot_name = 'vibecarbon_standby_slot'");
+    expect(REPLICATION_SLOT_HEALTH_SQL).toContain("WHERE slot_name = 'carbon8_standby_slot'");
     expect(REPLICATION_SLOT_HEALTH_SQL).not.toMatch(/LIMIT 1|NOT temporary/);
   });
 
@@ -132,6 +132,6 @@ describe('the slot query names the standby slot and travels quoting-safe', () =>
     );
     expect(result?.slot).toEqual({ walStatus: 'extended', retainedBytes: 1024 });
     // The literal never rides a double-quoted -tAc.
-    expect(commands.some((c) => c.includes("'vibecarbon_standby_slot'"))).toBe(false);
+    expect(commands.some((c) => c.includes("'carbon8_standby_slot'"))).toBe(false);
   });
 });

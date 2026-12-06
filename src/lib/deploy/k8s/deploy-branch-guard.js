@@ -1,5 +1,5 @@
 /**
- * Who can move vibecarbon/deploy, the branch Flux applies: only a build of
+ * Who can move carbon8/deploy, the branch Flux applies: only a build of
  * main. `configure cicd` reads it (readDeployBranchGuard), then sets it up
  * (guardDeployBranch) after every refusing check and before its push.
  *
@@ -9,7 +9,7 @@
  * DEPLOY_BRANCH_GATE_VARIABLE. Never a GITHUB_TOKEN gate: any writer can get
  * one. A plan refusal (planRefused) goes on only while main is unprotected;
  * only a refused environment puts the key in a repo secret.
- * Why: docs/decisions/2026-12-01-only-a-build-of-main-can-move-vibecarbon-deploy.md
+ * Why: docs/decisions/2026-12-01-only-a-build-of-main-can-move-carbon8-deploy.md
  */
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -19,22 +19,22 @@ import { addDeployKey, listDeployKeys, sshField } from './flux-deploy-key.js';
 import { FLUX_DEPLOY_BRANCH } from './unrendered-placeholders.js';
 
 /** The Actions environment that holds the key; only main may deploy to it. */
-export const DEPLOY_BRANCH_ENVIRONMENT = 'vibecarbon-deploy';
+export const DEPLOY_BRANCH_ENVIRONMENT = 'carbon8-deploy';
 
 /** The secret the deploy-branch job pushes with (the private half). */
-export const DEPLOY_BRANCH_KEY_SECRET = 'VIBECARBON_DEPLOY_KEY';
+export const DEPLOY_BRANCH_KEY_SECRET = 'CARBON8_DEPLOY_KEY';
 
-/** The title that marks a deploy key as this one, apart from Flux's `vibecarbon flux <cluster>`. */
-export const DEPLOY_BRANCH_KEY_TITLE = 'vibecarbon deploy branch';
+/** The title that marks a deploy key as this one, apart from Flux's `carbon8 flux <cluster>`. */
+export const DEPLOY_BRANCH_KEY_TITLE = 'carbon8 deploy branch';
 
 /** The ruleset's name, the one thing that finds it again on a rerun. */
-export const DEPLOY_BRANCH_RULESET = 'vibecarbon deploy branch';
+export const DEPLOY_BRANCH_RULESET = 'carbon8 deploy branch';
 
 /**
  * The repo variable that turns the build's deploy-branch job on (`'true'`):
  * only a repo `configure cicd` set up runs the job.
  */
-export const DEPLOY_BRANCH_GATE_VARIABLE = 'VIBECARBON_GITOPS';
+export const DEPLOY_BRANCH_GATE_VARIABLE = 'CARBON8_GITOPS';
 
 /** The one branch whose builds may move FLUX_DEPLOY_BRANCH. */
 const SOURCE_BRANCH = 'main';
@@ -73,7 +73,7 @@ const planRefused = (err) =>
   answered(err, 403) &&
   /upgrade to github pro|make this repository public/i.test(String(err?.stderr ?? ''));
 
-/** The error for a vibecarbon/deploy the first lock could not confirm gone. */
+/** The error for a carbon8/deploy the first lock could not confirm gone. */
 const RACED = 'DEPLOY_BRANCH_RACED';
 
 /** gh `--jq '... | @json'` output, one JSON object per line. */
@@ -516,7 +516,7 @@ export async function readDeployBranchGuard({ owner, repo, environment }) {
     throw unknown('you have admin rights', err);
   }
   if (admin === 'false') {
-    throw notAdmin({ owner, repo, rerun: `vibecarbon configure cicd ${environment}` });
+    throw notAdmin({ owner, repo, rerun: `carbon8 configure cicd ${environment}` });
   }
   let gate;
   try {
@@ -607,7 +607,7 @@ export async function guardDeployBranch({
   warn = (line) => p.log.warn(line),
 }) {
   const slug = `${owner}/${repo}`;
-  const rerun = `vibecarbon configure cicd ${environment}`;
+  const rerun = `carbon8 configure cicd ${environment}`;
   await assertRepoAdmin({ owner, repo, rerun });
 
   let envOk = true;
@@ -791,7 +791,7 @@ function rotatedKeysLine({ slug, found, removed }) {
         : `removed ${removed} of them (the rest below)`;
   return (
     `found ${found} older "${DEPLOY_BRANCH_KEY_TITLE}" ${keys} on ${slug} and ${gone}: ` +
-    'vibecarbon keeps exactly one key with that title, the new one only the build holds, so ' +
+    'carbon8 keeps exactly one key with that title, the new one only the build holds, so ' +
     `no other copy can move ${FLUX_DEPLOY_BRANCH}`
   );
 }

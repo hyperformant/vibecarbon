@@ -107,7 +107,7 @@ const TEMPLATE_APP_ONLY_KEYS: Record<string, string> = {
   GRAFANA_URL:
     'services/observability/compose/docker-compose.yml:49 — GF_SERVER_ROOT_URL falls back ' +
     'to the operator GRAFANA_URL. The observability module lives outside carbon/, copied in ' +
-    'by `vibecarbon add observability`.',
+    'by `carbon8 add observability`.',
   // The n8n and Metabase keys (N8N_ENCRYPTION_KEY, N8N_HOST, N8N_PROTOCOL, N8N_WEBHOOK_URL,
   // N8N_EDITOR_BASE_URL, N8N_DB_PASSWORD, METABASE_DB_PASSWORD, METABASE_SITE_URL) left
   // carbon/.env.example while those add-ons are parked (src/add.js): a parked add-on is named in
@@ -344,7 +344,7 @@ describe('env docs census — reverse: every documented key is a registry entry 
 
 describe('env docs census — supporting files exist where expected', () => {
   it('carbon/.env.local.example opens with the do-not-copy warning (A9: create writes real secrets into .env.local)', () => {
-    // `vibecarbon create` writes the generated infra secrets (JWT_SECRET,
+    // `carbon8 create` writes the generated infra secrets (JWT_SECRET,
     // POSTGRES_PASSWORD, ...) into .env.local; a `cp .env.local.example
     // .env.local` — the reflex every other .example file invites — would
     // wipe them, and nothing can regenerate them for a running database.
@@ -356,12 +356,12 @@ describe('env docs census — supporting files exist where expected', () => {
     expect(lines[firstProse]).toMatch(/^# DO NOT copy this file over \.env\.local/);
     const header = lines.slice(0, 40).join('\n');
     // (Wrapped at 80 columns, hence the tolerant join.)
-    expect(header).toMatch(/Append the keys you need, or run\s+(# )?`vibecarbon configure`\./);
+    expect(header).toMatch(/Append the keys you need, or run\s+(# )?`carbon8 configure`\./);
     // The header may no longer claim every documented key stays off the
     // server unqualified — ACME_CA_SERVER moved to .env.example (A1) and the
     // sentence has to scope itself to THESE keys.
     expect(header).not.toMatch(/none of them are ever written to a deployed server/);
-    expect(header).toMatch(/VIBECARBON_SKIP_CONFIG_SHAPES=1/);
+    expect(header).toMatch(/CARBON8_SKIP_CONFIG_SHAPES=1/);
   });
 
   it('carbon/_gitignore does not ignore .env.local.example', () => {

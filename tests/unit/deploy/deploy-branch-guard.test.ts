@@ -1,7 +1,7 @@
 /**
- * Only a build of main can move vibecarbon/deploy (deploy-branch-guard.js):
+ * Only a build of main can move carbon8/deploy (deploy-branch-guard.js):
  * `configure cicd <env>` gives the repo a write deploy key whose private half
- * lives only in the vibecarbon-deploy environment, which only main may
+ * lives only in the carbon8-deploy environment, which only main may
  * deploy to, and a ruleset whose only bypass is a deploy key. A rerun
  * rotates the key and updates the ruleset in place. Where GitHub can't lock
  * the branch, an unprotected main goes on with one line, and a protected one
@@ -71,16 +71,16 @@ type GitHub = {
   lastSecret: string | null;
   /** classic protection on main, a 404 for a main that doesn't exist, or a plan refusal. */
   classic: 'true' | 'false' | '404' | 'plan';
-  /** Whether vibecarbon/deploy exists. */
+  /** Whether carbon8/deploy exists. */
   branch: boolean;
-  /** A write deploy key pushes vibecarbon/deploy while the ruleset is made. */
+  /** A write deploy key pushes carbon8/deploy while the ruleset is made. */
   branchRaced: boolean;
   /** The repo's Actions variables. */
   variables: Record<string, string>;
   failVariable: string | null;
   /** stderr for a refused delete of a ruleset, or null when it takes it. */
   failRulesetDelete: string | null;
-  /** stderr for a failed read of vibecarbon/deploy, or null when it answers. */
+  /** stderr for a failed read of carbon8/deploy, or null when it answers. */
   refReadFails: string | null;
   /** The ruleset POST answers with no id (it is made all the same). */
   postNoId: boolean;
@@ -227,15 +227,15 @@ function fake(gh: GitHub) {
       const made = gh.nextId++;
       return gh.postNoId ? '\n' : `${made}\n`;
     }
-    if (path === `${REPO}/git/refs/heads/vibecarbon/deploy` && method === 'DELETE') {
+    if (path === `${REPO}/git/refs/heads/carbon8/deploy` && method === 'DELETE') {
       if (!gh.branch) fail('gh: Reference does not exist (HTTP 422)');
       gh.branch = false;
       return '';
     }
-    if (path === `${REPO}/git/ref/heads/vibecarbon/deploy` && method === 'GET') {
+    if (path === `${REPO}/git/ref/heads/carbon8/deploy` && method === 'GET') {
       if (gh.refReadFails) fail(gh.refReadFails);
       if (!gh.branch) fail('gh: Not Found (HTTP 404)');
-      return 'refs/heads/vibecarbon/deploy\n';
+      return 'refs/heads/carbon8/deploy\n';
     }
     if (path.startsWith(`${REPO}/rulesets/`) && method === 'DELETE') {
       if (gh.failRulesetDelete) fail(gh.failRulesetDelete);
@@ -386,10 +386,10 @@ async function guard(gh: GitHub, keep: { store: 'environment' | 'repository' } |
 
 /** The ruleset as it was proven on github.com on 2026-12-01, spelled out. */
 const VERIFIED_RULESET = {
-  name: 'vibecarbon deploy branch',
+  name: 'carbon8 deploy branch',
   target: 'branch',
   enforcement: 'active',
-  conditions: { ref_name: { include: ['refs/heads/vibecarbon/deploy'], exclude: [] } },
+  conditions: { ref_name: { include: ['refs/heads/carbon8/deploy'], exclude: [] } },
   rules: [
     { type: 'creation' },
     { type: 'update' },
@@ -444,7 +444,7 @@ describe('generateDeployBranchKeyPair', () => {
 describe('guardDeployBranch: a first setup', () => {
   it('makes the environment, its main-only policy and the ruleset, then the key and its secret', async () => {
     const gh = newGitHub({
-      keys: [{ id: 3, title: 'vibecarbon flux prod', read_only: true }],
+      keys: [{ id: 3, title: 'carbon8 flux prod', read_only: true }],
     });
     const { value, error, infos, warns } = await guard(gh);
     expect(error).toBeNull();
@@ -454,9 +454,9 @@ describe('guardDeployBranch: a first setup', () => {
       'GET /environment/deployment-branch-policies',
       'POST /environment/deployment-branch-policies',
       'GET /rulesets',
-      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'DELETE /git/refs/heads/carbon8/deploy',
       'POST /rulesets',
-      'GET /git/ref/heads/vibecarbon/deploy',
+      'GET /git/ref/heads/carbon8/deploy',
       'POST /keys',
       'secret set environment',
       `variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`,
@@ -465,13 +465,13 @@ describe('guardDeployBranch: a first setup', () => {
     ]);
     expect(gh.policies).toEqual([{ id: 500, name: 'main', type: 'branch' }]);
     // The build's deploy-branch job runs only where this is set.
-    expect(gh.variables).toEqual({ VIBECARBON_GITOPS: 'true' });
+    expect(gh.variables).toEqual({ CARBON8_GITOPS: 'true' });
     expect(gh.rulesetBodies).toEqual([VERIFIED_RULESET]);
     expect(deployBranchRuleset()).toEqual(VERIFIED_RULESET);
     // One write key, ours, beside Flux's read-only one; its private half in
     // the environment's secret only.
     const ours = gh.keys.filter((key) => key.title === DEPLOY_BRANCH_KEY_TITLE);
-    expect(ours).toEqual([{ id: 502, title: 'vibecarbon deploy branch', read_only: false }]);
+    expect(ours).toEqual([{ id: 502, title: 'carbon8 deploy branch', read_only: false }]);
     expect([...gh.secrets]).toEqual(['environment']);
     const added = h.calls.find(
       ({ argv }) => argv.includes('POST') && argv.includes(`${REPO}/keys`),
@@ -501,9 +501,9 @@ describe('guardDeployBranch: a first setup', () => {
     expect(error).toBeNull();
     const order = steps();
     const at = (step: string) => order.indexOf(step);
-    expect(at('DELETE /git/refs/heads/vibecarbon/deploy')).toBeGreaterThan(at('GET /rulesets'));
-    expect(at('POST /rulesets')).toBe(at('DELETE /git/refs/heads/vibecarbon/deploy') + 1);
-    expect(at('GET /git/ref/heads/vibecarbon/deploy')).toBe(at('POST /rulesets') + 1);
+    expect(at('DELETE /git/refs/heads/carbon8/deploy')).toBeGreaterThan(at('GET /rulesets'));
+    expect(at('POST /rulesets')).toBe(at('DELETE /git/refs/heads/carbon8/deploy') + 1);
+    expect(at('GET /git/ref/heads/carbon8/deploy')).toBe(at('POST /rulesets') + 1);
     expect(gh.branch).toBe(false);
   });
 
@@ -511,16 +511,16 @@ describe('guardDeployBranch: a first setup', () => {
     const gh = newGitHub({ branch: true, branchRaced: true });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'vibecarbon/deploy came back on acme/shop the moment its lock was made, so something else ' +
+      'carbon8/deploy came back on acme/shop the moment its lock was made, so something else ' +
         'can push it: another deploy key with write access, or someone pushing at that very ' +
         'moment. nothing was handed to flux, and the lock was taken off again, so the next run ' +
         'starts clean and deletes the branch before it locks it. check the deploy keys on the ' +
-        'repo (gh repo deploy-key list), then run this again: vibecarbon configure cicd prod',
+        'repo (gh repo deploy-key list), then run this again: carbon8 configure cicd prod',
     );
     expect(steps().slice(-4)).toEqual([
-      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'DELETE /git/refs/heads/carbon8/deploy',
       'POST /rulesets',
-      'GET /git/ref/heads/vibecarbon/deploy',
+      'GET /git/ref/heads/carbon8/deploy',
       'DELETE /rulesets/501',
     ]);
     expect(gh.rulesets).toEqual([]);
@@ -532,7 +532,7 @@ describe('guardDeployBranch: a first setup', () => {
     gh.branchRaced = false;
     const rerun = await guard(gh);
     expect(rerun.error).toBeNull();
-    expect(steps()).toContain('DELETE /git/refs/heads/vibecarbon/deploy');
+    expect(steps()).toContain('DELETE /git/refs/heads/carbon8/deploy');
     expect(steps()).toContain('POST /rulesets');
     expect(steps().some((step) => step.startsWith('PUT /rulesets'))).toBe(false);
     expect(gh.branch).toBe(false);
@@ -547,13 +547,13 @@ describe('guardDeployBranch: a first setup', () => {
     });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'vibecarbon/deploy came back on acme/shop the moment its lock was made, so something else ' +
+      'carbon8/deploy came back on acme/shop the moment its lock was made, so something else ' +
         'can push it: another deploy key with write access, or someone pushing at that very ' +
         'moment. nothing was handed to flux. the lock could not be taken off again (gh: Server ' +
         'Error (HTTP 502)), and while it stays, the next run keeps that branch instead of ' +
-        'deleting it first. delete the "vibecarbon deploy branch" ruleset in the repo\'s ' +
+        'deleting it first. delete the "carbon8 deploy branch" ruleset in the repo\'s ' +
         'settings, check the deploy keys on the repo (gh repo deploy-key list), then run this ' +
-        'again: vibecarbon configure cicd prod',
+        'again: carbon8 configure cicd prod',
     );
     expect(steps().at(-1)).toBe('DELETE /rulesets/501');
     expect(gh.keys).toEqual([]);
@@ -563,7 +563,7 @@ describe('guardDeployBranch: a first setup', () => {
     const gh = newGitHub({ branch: true });
     const { value, error } = await guard(gh);
     expect(error).toBeNull();
-    expect(steps()).toContain('GET /git/ref/heads/vibecarbon/deploy');
+    expect(steps()).toContain('GET /git/ref/heads/carbon8/deploy');
     expect(steps().some((step) => step.startsWith('DELETE /rulesets'))).toBe(false);
     expect(gh.rulesets.map((r) => r.name)).toEqual([DEPLOY_BRANCH_RULESET]);
     expect(value?.locked).toBe(true);
@@ -573,16 +573,16 @@ describe('guardDeployBranch: a first setup', () => {
     const gh = newGitHub({ refReadFails: 'gh: Server Error (HTTP 502)' });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github did not confirm that vibecarbon/deploy was gone on acme/shop once its lock was ' +
+      'github did not confirm that carbon8/deploy was gone on acme/shop once its lock was ' +
         'made (gh: Server Error (HTTP 502)), so nothing was handed to flux. the lock was taken ' +
         'off again, since a branch github did not confirm was gone must not stay behind it, so ' +
         'the next run starts clean and deletes the branch before it locks it. run this again: ' +
-        'vibecarbon configure cicd prod',
+        'carbon8 configure cicd prod',
     );
     expect(steps().slice(-4)).toEqual([
-      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'DELETE /git/refs/heads/carbon8/deploy',
       'POST /rulesets',
-      'GET /git/ref/heads/vibecarbon/deploy',
+      'GET /git/ref/heads/carbon8/deploy',
       'DELETE /rulesets/501',
     ]);
     expect(gh.rulesets).toEqual([]);
@@ -593,18 +593,18 @@ describe('guardDeployBranch: a first setup', () => {
   it('a POST that names no ruleset id: the lock comes off by its name, and the run stops', async () => {
     const gh = newGitHub({
       postNoId: true,
-      rulesets: [{ id: 7, name: 'vibecarbon deploy branch', source_type: 'Organization' }],
+      rulesets: [{ id: 7, name: 'carbon8 deploy branch', source_type: 'Organization' }],
     });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github made the lock on vibecarbon/deploy on acme/shop without saying which ruleset it ' +
+      'github made the lock on carbon8/deploy on acme/shop without saying which ruleset it ' +
         'is, so the branch could not be checked, and nothing was handed to flux. the lock was ' +
         'taken off again, since a branch github did not confirm was gone must not stay behind ' +
         'it, so the next run starts clean and deletes the branch before it locks it. run this ' +
-        'again: vibecarbon configure cicd prod',
+        'again: carbon8 configure cicd prod',
     );
     expect(steps().slice(-4)).toEqual([
-      'DELETE /git/refs/heads/vibecarbon/deploy',
+      'DELETE /git/refs/heads/carbon8/deploy',
       'POST /rulesets',
       'GET /rulesets',
       'DELETE /rulesets/501',
@@ -621,12 +621,12 @@ describe('guardDeployBranch: a first setup', () => {
     });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github did not confirm that vibecarbon/deploy was gone on acme/shop once its lock was ' +
+      'github did not confirm that carbon8/deploy was gone on acme/shop once its lock was ' +
         'made (gh: Server Error (HTTP 502)), so nothing was handed to flux. the lock could not ' +
         'be taken off again (gh: Server Error (HTTP 503)), and while it stays, the next run ' +
-        'keeps that branch instead of deleting it first. delete the "vibecarbon deploy branch" ' +
+        'keeps that branch instead of deleting it first. delete the "carbon8 deploy branch" ' +
         "ruleset in the repo's settings, check the deploy keys on the repo (gh repo deploy-key " +
-        'list), then run this again: vibecarbon configure cicd prod',
+        'list), then run this again: carbon8 configure cicd prod',
     );
   });
 
@@ -634,34 +634,34 @@ describe('guardDeployBranch: a first setup', () => {
     const gh = newGitHub({ failVariable: 'gh: Server Error (HTTP 502)' });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github took the new deploy key on acme/shop but not the VIBECARBON_GITOPS variable (gh: ' +
-        'Server Error (HTTP 502)), which turns on the build job that moves vibecarbon/deploy, so ' +
-        'nothing was handed to flux. try again in a minute: vibecarbon configure cicd prod',
+      'github took the new deploy key on acme/shop but not the CARBON8_GITOPS variable (gh: ' +
+        'Server Error (HTTP 502)), which turns on the build job that moves carbon8/deploy, so ' +
+        'nothing was handed to flux. try again in a minute: carbon8 configure cicd prod',
     );
     expect(steps().at(-1)).toBe(`variable set ${DEPLOY_BRANCH_GATE_VARIABLE}`);
   });
 
   it('the names match: ours apart from Flux, the environment and the secret the job reads', () => {
-    expect(DEPLOY_BRANCH_ENVIRONMENT).toBe('vibecarbon-deploy');
-    expect(DEPLOY_BRANCH_KEY_SECRET).toBe('VIBECARBON_DEPLOY_KEY');
-    expect(DEPLOY_BRANCH_GATE_VARIABLE).toBe('VIBECARBON_GITOPS');
-    expect(DEPLOY_BRANCH_KEY_TITLE).toBe('vibecarbon deploy branch');
-    expect(DEPLOY_BRANCH_KEY_TITLE).not.toMatch(/^vibecarbon flux /);
+    expect(DEPLOY_BRANCH_ENVIRONMENT).toBe('carbon8-deploy');
+    expect(DEPLOY_BRANCH_KEY_SECRET).toBe('CARBON8_DEPLOY_KEY');
+    expect(DEPLOY_BRANCH_GATE_VARIABLE).toBe('CARBON8_GITOPS');
+    expect(DEPLOY_BRANCH_KEY_TITLE).toBe('carbon8 deploy branch');
+    expect(DEPLOY_BRANCH_KEY_TITLE).not.toMatch(/^carbon8 flux /);
   });
 
   it('someone who is not an admin is stopped before anything is written', async () => {
     const { error } = await guard(newGitHub({ admin: 'false' }));
     expect(error?.message).toBe(
-      "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds a " +
+      "keeping carbon8/deploy to main's builds needs admin rights on acme/shop: it adds a " +
         'deploy key, an environment and a ruleset there. ask an admin to give you admin, or to ' +
-        'run vibecarbon configure cicd prod',
+        'run carbon8 configure cicd prod',
     );
     expect(steps()).toEqual(['GET /']);
     h.calls.length = 0;
     const unread = await guard(newGitHub({ adminRefused: 'gh: Server Error (HTTP 502)' }));
     expect(unread.error?.message).toBe(
       'github would not say what you may change on acme/shop (gh: Server Error (HTTP 502)), so ' +
-        'nothing was changed there or handed to flux. try again in a minute: vibecarbon ' +
+        'nothing was changed there or handed to flux. try again in a minute: carbon8 ' +
         'configure cicd prod',
     );
     expect(steps()).toEqual(['GET /']);
@@ -671,15 +671,15 @@ describe('guardDeployBranch: a first setup', () => {
     const forbidden = await guard(newGitHub({ failKeyAdd: 'gh: Not Found (HTTP 404)' }));
     expect(forbidden.error?.message).toBe(
       'adding a deploy key to acme/shop needs admin rights on the repo. ask an admin to give ' +
-        'you admin, or to run vibecarbon configure cicd prod',
+        'you admin, or to run carbon8 configure cicd prod',
     );
     h.calls.length = 0;
     const gh = newGitHub({ failKeyAdd: 'gh: Validation Failed (HTTP 422)' });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github would not add the "vibecarbon deploy branch" deploy key to acme/shop (gh: ' +
-        'Validation Failed (HTTP 422)), so vibecarbon/deploy still moves with the key it had, ' +
-        'if any, and nothing was handed to flux. run this again: vibecarbon configure cicd prod',
+      'github would not add the "carbon8 deploy branch" deploy key to acme/shop (gh: ' +
+        'Validation Failed (HTTP 422)), so carbon8/deploy still moves with the key it had, ' +
+        'if any, and nothing was handed to flux. run this again: carbon8 configure cicd prod',
     );
     expect(steps().at(-1)).toBe('POST /keys');
     expect(gh.secrets.size).toBe(0);
@@ -690,8 +690,8 @@ describe('guardDeployBranch: a rerun', () => {
   it('rotates the key, updates the ruleset in place and puts the policy back to main alone', async () => {
     const gh = newGitHub({
       rulesets: [
-        { id: 7, name: 'vibecarbon deploy branch', source_type: 'Organization' },
-        { id: 8, name: 'vibecarbon deploy branch', source_type: 'Repository' },
+        { id: 7, name: 'carbon8 deploy branch', source_type: 'Organization' },
+        { id: 8, name: 'carbon8 deploy branch', source_type: 'Repository' },
         { id: 9, name: 'protect main', source_type: 'Repository' },
       ],
       policies: [
@@ -700,9 +700,9 @@ describe('guardDeployBranch: a rerun', () => {
         { id: 22, name: 'main', type: 'tag' },
       ],
       keys: [
-        { id: 5, title: 'vibecarbon deploy branch', read_only: false },
-        { id: 6, title: 'vibecarbon deploy branch', read_only: false },
-        { id: 3, title: 'vibecarbon flux prod', read_only: true },
+        { id: 5, title: 'carbon8 deploy branch', read_only: false },
+        { id: 6, title: 'carbon8 deploy branch', read_only: false },
+        { id: 3, title: 'carbon8 flux prod', read_only: true },
       ],
       secrets: new Set(['environment']),
     });
@@ -749,14 +749,14 @@ describe('guardDeployBranch: a rerun', () => {
 
   it('a secret github would not take stops the run, and the old key stays', async () => {
     const gh = newGitHub({
-      keys: [{ id: 5, title: 'vibecarbon deploy branch', read_only: false }],
+      keys: [{ id: 5, title: 'carbon8 deploy branch', read_only: false }],
       failSecretSet: 'gh: Server Error (HTTP 502)',
     });
     const { error } = await guard(gh);
     expect(error?.message).toBe(
-      'github took the new "vibecarbon deploy branch" deploy key on acme/shop but not the ' +
-        'secret that holds it (gh: Server Error (HTTP 502)), so vibecarbon/deploy still moves ' +
-        'with the key it had, if any. the next run replaces both: vibecarbon configure cicd prod',
+      'github took the new "carbon8 deploy branch" deploy key on acme/shop but not the ' +
+        'secret that holds it (gh: Server Error (HTTP 502)), so carbon8/deploy still moves ' +
+        'with the key it had, if any. the next run replaces both: carbon8 configure cicd prod',
     );
     expect(steps().at(-1)).toBe('secret set environment');
     expect(gh.keys.map((key) => key.id)).toEqual([5, 502]);
@@ -764,7 +764,7 @@ describe('guardDeployBranch: a rerun', () => {
 
   it('an old key it could not remove is said once, and the run goes on', async () => {
     const gh = newGitHub({
-      keys: [{ id: 5, title: 'vibecarbon deploy branch', read_only: false }],
+      keys: [{ id: 5, title: 'carbon8 deploy branch', read_only: false }],
       failKeyDelete: 'gh: Server Error (HTTP 500)',
     });
     const { value, error, warns } = await guard(gh);
@@ -772,8 +772,8 @@ describe('guardDeployBranch: a rerun', () => {
     expect(value?.removed).toEqual([]);
     // Named once, by id with its own command, and not again as another writer.
     expect(warns).toEqual([
-      'the build has its new deploy key, but an old "vibecarbon deploy branch" key on acme/shop ' +
-        'was not removed (gh: Server Error (HTTP 500)). it can still move vibecarbon/deploy, ' +
+      'the build has its new deploy key, but an old "carbon8 deploy branch" key on acme/shop ' +
+        'was not removed (gh: Server Error (HTTP 500)). it can still move carbon8/deploy, ' +
         'though the secret no longer holds its private half, and the next configure cicd ' +
         'removes it. to remove it now:\ngh repo deploy-key delete 5 --repo acme/shop',
     ]);
@@ -787,14 +787,14 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
   const freePrivate = (over: Partial<GitHub> = {}) =>
     newGitHub({ rulesetsListRefused: PLAN, rulesetRefused: PLAN, mainRules: PLAN, ...over });
   const LOCKED_HERE =
-    "vibecarbon/deploy is not locked to main's builds on acme/shop: this repo's github plan " +
+    "carbon8/deploy is not locked to main's builds on acme/shop: this repo's github plan " +
     'offers no rulesets or branch protection, so anyone who can push a branch can push it.';
   const NOTHING_LOST =
     ' main is not protected either, so anyone who can push to main can already change what ' +
     'flux runs, and nothing is lost.';
   const TO_LOCK =
     'github pro, team or enterprise, and a public one on any plan. to lock both, protect main ' +
-    'there, then run vibecarbon configure cicd prod';
+    'there, then run carbon8 configure cicd prod';
 
   it('a free private repo keeps the key in the main-only environment, and says the branch is open', async () => {
     const gh = freePrivate({ branch: true, secrets: new Set(['repository']) });
@@ -816,7 +816,7 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
     ]);
     expect(infos).toEqual([
       `${LOCKED_HERE} the key the build pushes with is still main's alone, in the ` +
-        `vibecarbon-deploy environment.${NOTHING_LOST} a private repo gets rulesets on ${TO_LOCK}`,
+        `carbon8-deploy environment.${NOTHING_LOST} a private repo gets rulesets on ${TO_LOCK}`,
     ]);
     // The key never leaves the environment for want of a ruleset, and a
     // repo copy an earlier run left is removed.
@@ -825,7 +825,7 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
     // No ruleset can follow, so the branch is not deleted: any writer could
     // push it again, and deleting it would only cost a build.
     expect(gh.branch).toBe(true);
-    expect(gh.variables).toEqual({ VIBECARBON_GITOPS: 'true' });
+    expect(gh.variables).toEqual({ CARBON8_GITOPS: 'true' });
     expect(value).toEqual({
       locked: false,
       store: 'environment',
@@ -880,9 +880,9 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
     const { value, error, infos } = await guard(gh);
     expect(error).toBeNull();
     expect(infos).toEqual([
-      "vibecarbon/deploy has its ruleset on acme/shop, but this repo's github plan offers no " +
+      "carbon8/deploy has its ruleset on acme/shop, but this repo's github plan offers no " +
         'environments, so the build keeps its key in a repo secret, which a workflow on any ' +
-        `branch can read, and with it move vibecarbon/deploy.${NOTHING_LOST} a private repo ` +
+        `branch can read, and with it move carbon8/deploy.${NOTHING_LOST} a private repo ` +
         `gets environments on ${TO_LOCK}`,
     ]);
     expect(value?.store).toBe('repository');
@@ -912,10 +912,10 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
       const { error, infos } = await guard(gh);
       expect(error?.message).toBe(
         "main is protected on acme/shop, but this repo's github plan offers no rulesets, which " +
-          "keep vibecarbon/deploy to main's builds. without them anyone who can push a branch " +
+          "keep carbon8/deploy to main's builds. without them anyone who can push a branch " +
           "could change what flux runs and skip main's review, so nothing was handed to flux. a " +
           'private repo gets them on github pro, team or enterprise, and a public one on any ' +
-          'plan. once it has them, run this again: vibecarbon configure cicd prod',
+          'plan. once it has them, run this again: carbon8 configure cicd prod',
       );
       expect(steps().some((step) => step === 'POST /keys' || step.startsWith('secret'))).toBe(
         false,
@@ -931,7 +931,7 @@ describe("guardDeployBranch: where this repo's plan can't lock the branch", () =
     expect(error?.message).toBe(
       "this repo's github plan offers no rulesets, and github could not say whether main is " +
         'protected on acme/shop (gh: Server Error (HTTP 502)), so nothing was handed to flux, ' +
-        'rather than leave vibecarbon/deploy open. try again in a minute: vibecarbon configure ' +
+        'rather than leave carbon8/deploy open. try again in a minute: carbon8 configure ' +
         'cicd prod',
     );
     expect(gh.keys).toEqual([]);
@@ -948,9 +948,9 @@ describe('guardDeployBranch: any other failure stops, and never moves the key', 
       const gh = newGitHub({ ...fault, secrets: new Set(['environment']) });
       const { error, infos } = await guard(gh);
       expect(error?.message).toBe(
-        'github would not set up the ruleset on vibecarbon/deploy on acme/shop (gh: Server ' +
+        'github would not set up the ruleset on carbon8/deploy on acme/shop (gh: Server ' +
           'Error (HTTP 502)), which lets only a deploy key move it, so nothing was handed to ' +
-          'flux, and the key the build had still works. try again in a minute: vibecarbon ' +
+          'flux, and the key the build had still works. try again in a minute: carbon8 ' +
           'configure cicd prod',
       );
       expect(steps().some((step) => step === 'POST /keys' || step.startsWith('secret'))).toBe(
@@ -970,9 +970,9 @@ describe('guardDeployBranch: any other failure stops, and never moves the key', 
       const gh = newGitHub({ environmentRefused: stderr, secrets: new Set(['environment']) });
       const { error } = await guard(gh);
       expect(error?.message).toBe(
-        `github would not set up the vibecarbon-deploy environment on acme/shop (${stderr}), ` +
+        `github would not set up the carbon8-deploy environment on acme/shop (${stderr}), ` +
           "which keeps the build's key from every branch but main, so nothing was handed to " +
-          'flux, and the key the build had still works. try again in a minute: vibecarbon ' +
+          'flux, and the key the build had still works. try again in a minute: carbon8 ' +
           'configure cicd prod',
       );
       expect(steps()).toEqual(['GET /', 'PUT /environment']);
@@ -985,7 +985,7 @@ describe('guardDeployBranch: other deploy keys that can write', () => {
   it('are named once, since the ruleset lets every write key through', async () => {
     const gh = newGitHub({
       keys: [
-        { id: 3, title: 'vibecarbon flux prod', read_only: true },
+        { id: 3, title: 'carbon8 flux prod', read_only: true },
         { id: 11, title: 'ci "bot"', read_only: false },
         { id: 12, title: 'release', read_only: false },
       ],
@@ -993,7 +993,7 @@ describe('guardDeployBranch: other deploy keys that can write', () => {
     const { error, warns } = await guard(gh);
     expect(error).toBeNull();
     expect(warns).toEqual([
-      'github lets every deploy key with write access move vibecarbon/deploy, and acme/shop has ' +
+      'github lets every deploy key with write access move carbon8/deploy, and acme/shop has ' +
         '2 more: "ci \\"bot\\"" (id 11), "release" (id 12). each can change what flux runs ' +
         'without a build of main, so remove any you do not need: gh repo deploy-key delete <id>',
     ]);
@@ -1128,9 +1128,9 @@ describe('readDeployBranchGuard: whether the build already has its key, read onl
     expect(value).toBeNull();
     expect(error?.code).toBe(NOT_ADMIN);
     expect(error?.message).toBe(
-      "keeping vibecarbon/deploy to main's builds needs admin rights on acme/shop: it adds a " +
+      "keeping carbon8/deploy to main's builds needs admin rights on acme/shop: it adds a " +
         'deploy key, an environment and a ruleset there. ask an admin to give you admin, or to ' +
-        'run vibecarbon configure cicd prod',
+        'run carbon8 configure cicd prod',
     );
     expect(h.calls.map(({ argv }) => argv.slice(1, 3).join(' '))).toEqual(['api repos/acme/shop']);
     // One whose rights github does not say goes on, as the lock does.
@@ -1193,9 +1193,9 @@ describe('guardDeployBranch: a rerun that finds the key in place keeps it', () =
     // Proof run 3 (D2): the rotation that removed a spare key said only
     // "The build has a new key". It says how many it found and removed, and why.
     expect(infos).toEqual([
-      'found 2 older "vibecarbon deploy branch" keys on acme/shop and removed all 2: ' +
-        'vibecarbon keeps exactly one key with that title, the new one only the build holds, ' +
-        'so no other copy can move vibecarbon/deploy',
+      'found 2 older "carbon8 deploy branch" keys on acme/shop and removed all 2: ' +
+        'carbon8 keeps exactly one key with that title, the new one only the build holds, ' +
+        'so no other copy can move carbon8/deploy',
     ]);
     expect(warns).toEqual([]);
   });
@@ -1205,9 +1205,9 @@ describe('guardDeployBranch: a rerun that finds the key in place keeps it', () =
     const gh = placed({ keyListFails: 1 });
     const { infos } = await guard(gh, KEEP);
     expect(infos).toEqual([
-      'found 1 older "vibecarbon deploy branch" key on acme/shop and removed it: ' +
-        'vibecarbon keeps exactly one key with that title, the new one only the build holds, ' +
-        'so no other copy can move vibecarbon/deploy',
+      'found 1 older "carbon8 deploy branch" key on acme/shop and removed it: ' +
+        'carbon8 keeps exactly one key with that title, the new one only the build holds, ' +
+        'so no other copy can move carbon8/deploy',
     ]);
   });
 
@@ -1229,13 +1229,13 @@ describe('guardDeployBranch: a rerun that finds the key in place keeps it', () =
     const { value, infos, warns } = await guard(gh, KEEP);
     expect(value).toMatchObject({ kept: false, removed: [] });
     expect(infos).toEqual([
-      'found 2 older "vibecarbon deploy branch" keys on acme/shop and could not remove them ' +
-        '(below): vibecarbon keeps exactly one key with that title, the new one only the build ' +
-        'holds, so no other copy can move vibecarbon/deploy',
+      'found 2 older "carbon8 deploy branch" keys on acme/shop and could not remove them ' +
+        '(below): carbon8 keeps exactly one key with that title, the new one only the build ' +
+        'holds, so no other copy can move carbon8/deploy',
     ]);
     expect(warns).toEqual([
-      'the build has its new deploy key, but old "vibecarbon deploy branch" keys on acme/shop ' +
-        'were not removed (gh: Server Error (HTTP 500)). each can still move vibecarbon/deploy, ' +
+      'the build has its new deploy key, but old "carbon8 deploy branch" keys on acme/shop ' +
+        'were not removed (gh: Server Error (HTTP 500)). each can still move carbon8/deploy, ' +
         'though the secret no longer holds their private half, and the next configure cicd ' +
         'removes them. to remove them now:\ngh repo deploy-key delete 5 --repo acme/shop\n' +
         'gh repo deploy-key delete 6 --repo acme/shop',

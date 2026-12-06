@@ -349,7 +349,7 @@ describe.skipIf(SKIPPED)(
           for (const { namespace, name, stringData } of expected(ROTATED_TOKEN)) {
             const secret = read(namespace, name);
             expect(secret.data).toEqual(stringData);
-            expect(secret.managers).toEqual(['vibecarbon-cli:Apply']);
+            expect(secret.managers).toEqual(['carbon8-cli:Apply']);
             expect(secret.annotations).not.toHaveProperty([LAST_APPLIED]);
           }
           expect(restarted()).toEqual([]);
@@ -419,7 +419,7 @@ describe.skipIf(SKIPPED)(
             const secret = read(namespace, name);
             expect(secret.data).toEqual(stringData);
             // Both applied every key; the values are the CLI's.
-            expect(secret.managers.sort()).toEqual(['vctest-other:Apply', 'vibecarbon-cli:Apply']);
+            expect(secret.managers.sort()).toEqual(['vctest-other:Apply', 'carbon8-cli:Apply']);
           }
           // The other owner's value was the one in effect.
           expect(restarted()).toEqual(READERS[providerId]);

@@ -48,11 +48,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: app-s3-vpc-egress
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-app
+      app: carbon8-app
   policyTypes:
     - Egress
   egress:
@@ -71,11 +71,11 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: db-s3-vpc-egress
-  namespace: vibecarbon
+  namespace: carbon8
 spec:
   podSelector:
     matchLabels:
-      app: vibecarbon-db
+      app: carbon8-db
   policyTypes:
     - Egress
   egress:

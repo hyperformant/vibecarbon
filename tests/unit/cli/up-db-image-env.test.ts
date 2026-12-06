@@ -8,11 +8,11 @@ import {
 } from '../../../src/lib/images.js';
 
 /**
- * Every local compose run (`vibecarbon up`, `down`, `reset`, the `compose ps`
+ * Every local compose run (`carbon8 up`, `down`, `reset`, the `compose ps`
  * probes) hands compose the CLI's db image, through the
  * environment (which compose ranks above .env). The .env never decides: a
  * project whose .env lacks the pair still starts, and a dev-channel ref a past
- * `create` persisted is replaced by the release pin once VIBECARBON_DB_IMAGE
+ * `create` persisted is replaced by the release pin once CARBON8_DB_IMAGE
  * is unset. The compose half of that precedence is proven against the real
  * compose file in tests/integration/docker/db-image-compose-env.test.ts.
  */
@@ -37,7 +37,7 @@ describe('localComposeEnv: the db image every local compose run gets', () => {
     const warn = vi.fn();
     setDbImageWarningSink(warn);
     try {
-      const env = localComposeEnv({ VIBECARBON_DB_IMAGE: DEV });
+      const env = localComposeEnv({ CARBON8_DB_IMAGE: DEV });
       expect(env).toMatchObject({
         DB_IMAGE: DEV_DB_IMAGE,
         DB_IMAGE_TAG: `${DB_IMAGE_TAG}-0123456789ab`,

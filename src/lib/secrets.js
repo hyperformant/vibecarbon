@@ -16,8 +16,8 @@ export function generatePassword(length = 32) {
 
 /**
  * Generate the per-project bucket-name salt: 6 lowercase hex chars, valid in
- * S3 bucket names without transformation. Generated once at `vibecarbon
- * create`, persisted as `bucketSalt` in `.vibecarbon.json`, and consumed by
+ * S3 bucket names without transformation. Generated once at `carbon8
+ * create`, persisted as `bucketSalt` in `.carbon8.json`, and consumed by
  * deriveProjectBucketName (src/lib/providers/s3-base.js).
  *
  * @returns {string} - e.g. "3fa9c1"

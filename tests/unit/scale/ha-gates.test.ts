@@ -34,7 +34,7 @@ describe('assertScaleNotRetired', () => {
         targetIps: ['10.0.0.2', '10.0.0.1'],
       }),
     ).toThrow(
-      /Refusing to scale "prod": a failover retired 10\.0\.0\.1 .*run vibecarbon deploy prod first, then scale/,
+      /Refusing to scale "prod": a failover retired 10\.0\.0\.1 .*run carbon8 deploy prod first, then scale/,
     );
   });
 

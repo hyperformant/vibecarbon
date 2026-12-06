@@ -11,7 +11,7 @@ import { REPO_ROOT, readRepoFile } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const REQUIRED_IGNORES = [
-  '.vibecarbon/',
+  '.carbon8/',
   '.env',
   '.env.local',
   '.env.*.local',
@@ -47,7 +47,7 @@ describe('C-2: validateGitignore helper', () => {
     const p = join(tmp, '.gitignore');
     writeFileSync(p, 'node_modules\n.env\n'); // missing several
     const missing = validateGitignore(p);
-    expect(missing).toContain('.vibecarbon/');
+    expect(missing).toContain('.carbon8/');
     expect(missing).toContain('*.key');
     expect(missing).toContain('*.tfstate');
   });
@@ -57,15 +57,15 @@ describe('C-2: validateGitignore helper', () => {
   });
 });
 
-describe('C-2: buildGitAddArgv never includes .vibecarbon or .env', () => {
-  it('stages no .env file and nothing under .vibecarbon/, even when they exist', async () => {
+describe('C-2: buildGitAddArgv never includes .carbon8 or .env', () => {
+  it('stages no .env file and nothing under .carbon8/, even when they exist', async () => {
     // The allowlist only ever returns paths that exist, so create them all.
     const { writeFileSync, mkdirSync } = await import('node:fs');
     const tmp = createTempDir('vb-allowlist-test-');
     const present = ['.env', '.env.local', '.env.example', '.env.local.example', 'package.json'];
     for (const name of present) writeFileSync(join(tmp, name), '');
-    mkdirSync(join(tmp, '.vibecarbon'));
-    writeFileSync(join(tmp, '.vibecarbon', 'deploy_key'), '');
+    mkdirSync(join(tmp, '.carbon8'));
+    writeFileSync(join(tmp, '.carbon8', 'deploy_key'), '');
     const paths = buildGitAddArgv(tmp)
       .slice(3)
       .filter((p) => !p.startsWith(':('));

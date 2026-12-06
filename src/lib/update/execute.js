@@ -130,7 +130,7 @@ const REBOOT_ARGV = [
   '--collect',
   '--timer-property=RemainAfterElapse=no',
   '--timer-property=AccuracySec=100ms',
-  '--unit=vibecarbon-update-reboot',
+  '--unit=carbon8-update-reboot',
   'systemctl',
   'reboot',
 ];

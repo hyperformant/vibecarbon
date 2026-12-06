@@ -107,7 +107,7 @@ describe("k8s-ha replication effect: the abort's discardable standby (final revi
   const seed = () => {
     dir = createTempDir('vc-discard-');
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: { prod: { ha: { enabled: true, discardableStandby: RECORD } } },

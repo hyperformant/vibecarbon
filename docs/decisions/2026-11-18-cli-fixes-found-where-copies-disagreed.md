@@ -1,7 +1,7 @@
 # 2026-11-18: CLI fixes found where copies disagreed
 
 - `diagnose` on k8s checks host keys against the environment's own
-  `.vibecarbon/known_hosts_<env>`, not the operator's `~/.ssh/known_hosts`.
+  `.carbon8/known_hosts_<env>`, not the operator's `~/.ssh/known_hosts`.
 - The compose-HA streaming check rejects a replication state it cannot
   recognise, as the k8s check did, so an ssh banner is never recorded as a
   state.

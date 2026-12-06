@@ -15,7 +15,7 @@ describe('describeArgv', () => {
       describeArgv([
         'ssh',
         '-i',
-        '/home/x/.vibecarbon/deploy_key_prod',
+        '/home/x/.carbon8/deploy_key_prod',
         '-o',
         'BatchMode=yes',
         '--',

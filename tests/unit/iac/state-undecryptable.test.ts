@@ -1,7 +1,7 @@
 /**
  * A stack this project's passphrase cannot decrypt surfaces as one typed
  * error that names the stack and says what still works, not as Pulumi's own
- * advice to set PULUMI_CONFIG_PASSPHRASE (which vibecarbon overrides).
+ * advice to set PULUMI_CONFIG_PASSPHRASE (which carbon8 overrides).
  *
  * The iac layer runs for real over the shared fake Pulumi workspace, whose
  * stack refuses the passphrase with the CLI's exact text (corpus, 2026-11-11).
@@ -42,9 +42,9 @@ describe('an undecryptable stack surfaces as StateUndecryptableError', () => {
     __resetStatePassphraseForTests();
     __resetStateProbesForTests();
     const dir = createTempDir('state-undecryptable-');
-    writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+    writeFileSync(join(dir, '.carbon8.json'), '{}\n');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
     // progressLog's line when no spinner is running.
     logged = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -72,18 +72,18 @@ describe('an undecryptable stack surfaces as StateUndecryptableError', () => {
   it('getStackOutputs: a passphrase this run made says so, with the way to bring in the real one', async () => {
     // This clone had neither the value nor its fingerprint, so this open
     // made both, and the state refuses it.
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', undefined);
-    delete process.env.VIBECARBON_STATE_PASSPHRASE;
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', undefined);
+    delete process.env.CARBON8_STATE_PASSPHRASE;
     fakePulumi.behaviour.outputs = () => {
       throw refusal('passphrase-incorrect-on-outputs');
     };
     const err = await getStackOutputs('e1', async () => ({}), BASE).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StateUndecryptableError);
     expect((err as Error).message).toContain(
-      "vibecarbon made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read the Pulumi state for e1.",
+      "carbon8 made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read the Pulumi state for e1.",
     );
     expect((err as Error).message).toContain('then run this again.');
-    expect((err as Error).message).toContain('Run `vibecarbon backup e1` first');
+    expect((err as Error).message).toContain('Run `carbon8 backup e1` first');
   });
 
   it('getStackOutputs: any other failure passes through untouched', async () => {

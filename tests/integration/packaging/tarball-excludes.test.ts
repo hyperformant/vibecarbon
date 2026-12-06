@@ -57,7 +57,7 @@ function packedFiles(): string[] {
   });
   const parsed = JSON.parse(out) as unknown;
   // npm <=11 returns an array `[{ files: [...] }]`; npm 12+ returns an object
-  // keyed by package name `{ vibecarbon: { files: [...] } }`. Handle both.
+  // keyed by package name `{ carbon8: { files: [...] } }`. Handle both.
   const entry = (
     Array.isArray(parsed) ? parsed[0] : Object.values(parsed as Record<string, unknown>)[0]
   ) as { files?: Array<{ path: string }> } | undefined;
@@ -94,7 +94,7 @@ describe('npm tarball excludes dev artifacts', () => {
     expect(files.some((p) => p.endsWith('carbon/.env.example'))).toBe(true);
     // .env.local.example is the value-free docs counterpart of .env.local
     // (gitignored) — src/create.js reads it from TEMPLATE_DIR on every
-    // `vibecarbon create`, so it must ship or a real install ENOENTs.
+    // `carbon8 create`, so it must ship or a real install ENOENTs.
     expect(files.some((p) => p.endsWith('carbon/.env.local.example'))).toBe(true);
   });
 });

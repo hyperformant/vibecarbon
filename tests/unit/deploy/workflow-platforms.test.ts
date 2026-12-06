@@ -6,7 +6,7 @@
  * adding docker/setup-qemu-action without reason.
  *
  * The arm64 images: ghcr.io/hyperformant/postgres and the wal-g image it is
- * built from, for local `vibecarbon up` on Apple Silicon. Each arch builds
+ * built from, for local `carbon8 up` on Apple Silicon. Each arch builds
  * natively (ubuntu-24.04 / ubuntu-24.04-arm via native-multiarch-image.yml),
  * is smoke-tested on its own hardware, and a merge job joins the digests. No
  * workflow sets up QEMU or leans on the runner's binfmt.
@@ -71,11 +71,11 @@ const PUBLISHED_IMAGES = [
     platforms: ['linux/amd64', 'linux/arm64'],
     consumers:
       'servers (amd64 only, src/lib/deploy/platform.js) pull the db amd64 child; the arm64 child ' +
-      'exists solely for local `vibecarbon up` on Apple Silicon, which pulls this image too. ' +
+      'exists solely for local `carbon8 up` on Apple Silicon, which pulls this image too. ' +
       'wal-g is consumed only by the db build (COPY --from, both arches). The dev channel is the ' +
-      'same build, selected only by VIBECARBON_DB_IMAGE. node-runtime is the base every app ' +
+      'same build, selected only by CARBON8_DB_IMAGE. node-runtime is the base every app ' +
       'image builds FROM: servers and amd64 CI pull the amd64 child, and the arm64 child lets ' +
-      'local `vibecarbon up` on Apple Silicon build and run the app natively.',
+      'local `carbon8 up` on Apple Silicon build and run the app natively.',
   },
   {
     workflow: '.github/workflows/publish-images.yml',
@@ -89,12 +89,12 @@ const PUBLISHED_IMAGES = [
       'carbonAutoscalerImageRef(). Never runs on a developer machine.',
   },
   {
-    workflow: 'carbon/.github/workflows/vibecarbon-build.yml',
+    workflow: 'carbon/.github/workflows/carbon8-build.yml',
     job: 'build',
     image: "the generated project's app image (ghcr.io/<owner>/<repo>)",
     platforms: ['linux/amd64'],
     consumers:
-      'servers only — pulled by `vibecarbon deploy` (compose push mode via APP_IMAGE, and the ' +
+      'servers only — pulled by `carbon8 deploy` (compose push mode via APP_IMAGE, and the ' +
       'k8s app Deployment) onto provisioned x86-64 servers.',
   },
 ] as const;
@@ -538,9 +538,9 @@ describe("test.yml builds the app FROM this commit's node runtime base", () => {
   it('builds the runtime from docker/node-runtime, then carbon FROM it, then runs node', () => {
     const runtime = at(/docker build -t "\$NODE_RUNTIME_TAG_REF" docker\/node-runtime/);
     const app = at(
-      /docker build --build-arg RUNTIME_IMAGE="\$NODE_RUNTIME_TAG_REF" -t vibecarbon-app:ci carbon/,
+      /docker build --build-arg RUNTIME_IMAGE="\$NODE_RUNTIME_TAG_REF" -t carbon8-app:ci carbon/,
     );
-    const run = at(/docker run --rm vibecarbon-app:ci node -e 1/);
+    const run = at(/docker run --rm carbon8-app:ci node -e 1/);
     expect(runtime).toBeGreaterThan(-1);
     expect(app).toBeGreaterThan(runtime);
     expect(run).toBeGreaterThan(app);

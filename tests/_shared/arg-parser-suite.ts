@@ -38,7 +38,7 @@ export function itParsesEnvSeed(SPEC: Spec) {
 }
 
 /**
- * Vibecarbon is single-dash-only: every listed `--long` form (optionally
+ * Carbon8 is single-dash-only: every listed `--long` form (optionally
  * followed by a value, space-separated) must be rejected as unknown.
  */
 export function itRejectsDoubleDash(SPEC: Spec, forms: string[]) {

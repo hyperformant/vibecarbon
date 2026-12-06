@@ -7,7 +7,7 @@ Guidance for AI coding agents working on this codebase. The **Security Rules** s
 - **Frontend**: React 19, Vite, React Router, TanStack Query, Shadcn UI, Launch UI, Tailwind CSS v4, i18next
 - **Backend**: Hono (lightweight Node.js framework), Pino logger, Zod validation, nodemailer (SMTP email)
 - **Auth/Database**: In-process auth (Better Auth, `src/server/auth/`) on your own PostgreSQL 17 (pg_cron, WAL-G backups); the API server queries Postgres directly with Drizzle ORM (node-postgres); file uploads go to S3 object storage via presigned URLs
-- **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools); extras (observability, Redis) arrive through `vibecarbon add`
+- **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools); extras (observability, Redis) arrive through `carbon8 add`
 - **Billing**: Multi-provider with Stripe, Paddle, Polar (subscriptions, checkout, webhooks, plan gating)
 - **Content**: MDX (blog, changelog, docs) with remark/rehype plugins
 - **Tooling**: Biome (lint/format), TypeScript, esbuild, Vitest
@@ -188,7 +188,7 @@ Rules:
 - **Pending migrations run in ONE transaction**, all or nothing. So statements Postgres refuses inside a transaction block (`CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`, `VACUUM`, `ALTER TYPE ... ADD VALUE` used in the same run, `CREATE DATABASE`) are not supported by this runner: use the plain form (`CREATE INDEX`, which locks writes to the table while it builds), or run the concurrent form by hand outside a migration.
 - **Never edit or delete a migration that has been applied anywhere** (deployed, or on a teammate's machine). The ledger records it as done, so an edit never runs; write a new migration instead.
 - **Renames**: `drizzle-kit generate` asks whether a column or table was renamed or dropped and re-created. Answer the prompt (a rename keeps the data), or write the `ALTER ... RENAME` in a `--custom` migration.
-- **Your `db/migrations/` is your project's own history.** It starts with the template's baseline (`0000_baseline_pre.sql`, `0001_baseline_schema.sql`, `0002_baseline_post.sql`) and grows with every `generate`. `vibecarbon upgrade` never writes to `db/migrations/**`, and a feature that brings tables (`vibecarbon add ...`) ships its schema as its own new migration appended to this history, never as an edit to an existing one.
+- **Your `db/migrations/` is your project's own history.** It starts with the template's baseline (`0000_baseline_pre.sql`, `0001_baseline_schema.sql`, `0002_baseline_post.sql`) and grows with every `generate`. `carbon8 upgrade` never writes to `db/migrations/**`, and a feature that brings tables (`carbon8 add ...`) ships its schema as its own new migration appended to this history, never as an edit to an existing one.
 - `tests/structural/migrations-drift.test.ts` (in `test:prepush`) fails when `schema.ts` has a change with no migration: run `npx drizzle-kit generate`.
 
 Migrations run against a live app, so three more rules keep a deploy from stalling or breaking it:
@@ -245,7 +245,7 @@ path to the user, in every language at once.
 **French register:** app UI uses *tu*; *vous* is reserved for `landing.*`
 marketing copy.
 
-**Changing the language set is `vibecarbon configure globalization`**, never a
+**Changing the language set is `carbon8 configure globalization`**, never a
 hand-edited file. Adding a language seeds every key with its English value, so
 parity passes immediately and `configure globalization` reports how much is
 still untranslated. English cannot be removed: it is i18next's `fallbackLng`.
@@ -360,8 +360,8 @@ Files go from the browser straight to the S3 bucket. They never touch the server
   // <a href={href} download> or <img src={href}>; URL.revokeObjectURL(href) when done
   ```
 - **Optional**: when any `S3_*` variable (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`) is missing, presign returns `503 storage_not_configured` and reads return 404. The app still boots.
-- **Local dev**: a Garage `s3` service in `docker-compose.override.yml` listens on `127.0.0.1:8333` (shifted by `DEV_PORT_OFFSET` like every other dev port, or set by `DEV_S3_PORT`; `vibecarbon up` rewrites `S3_ENDPOINT` when it picks an offset). It creates its layout, a fixed dev key and the bucket itself on every start (`--single-node --default-bucket`, idempotent, no init container). `scripts/ensure-dev-bucket.js` then puts the same CORS rule deploy sets on real buckets, and `vibecarbon create` / `scripts/dev-init.js` write the matching `S3_*` variables. Never create the dev bucket through the S3 API: Garage gives such a bucket a key-local alias and ignores its CORS on preflights.
-- **Deployed**: `vibecarbon deploy` provisions your provider's native S3 bucket and sets its CORS for `https://<your-domain>`. The bucket stays private; never add public-read ACLs or bucket policies.
+- **Local dev**: a Garage `s3` service in `docker-compose.override.yml` listens on `127.0.0.1:8333` (shifted by `DEV_PORT_OFFSET` like every other dev port, or set by `DEV_S3_PORT`; `carbon8 up` rewrites `S3_ENDPOINT` when it picks an offset). It creates its layout, a fixed dev key and the bucket itself on every start (`--single-node --default-bucket`, idempotent, no init container). `scripts/ensure-dev-bucket.js` then puts the same CORS rule deploy sets on real buckets, and `carbon8 create` / `scripts/dev-init.js` write the matching `S3_*` variables. Never create the dev bucket through the S3 API: Garage gives such a bucket a key-local alias and ignores its CORS on preflights.
+- **Deployed**: `carbon8 deploy` provisions your provider's native S3 bucket and sets its CORS for `https://<your-domain>`. The bucket stays private; never add public-read ACLs or bucket policies.
 - **NEVER** accept file bytes in a route or write them to disk. Add new file kinds in `storage.ts`, with an explicit size cap and content-type allowlist.
 
 ## Important Notes
@@ -409,7 +409,7 @@ Two cookies, two jobs. Never merge them (invariants pinned in `tests/structural/
 
 **Why this is load-bearing:** every user request's queries run through `withUserDb` as role `app_user`. RLS is what stands between one tenant's rows and another's: a missing or under-scoped policy is a live data breach, not a theoretical one. Enable RLS + write policies in the **same migration** that creates the table, before it ships.
 
-- **MUST** enable RLS on every new table: give it `pgPolicy(...)` entries in `schema.ts` (which enables RLS), or `.enableRLS()` for a server-only table with no policies. RLS on with no policies is what makes a table server-only: after every migration run the runner calls `app.revoke_server_only_tables()` (`src/server/db/migrate.ts`), which takes every privilege on such a table from every role but superusers, its owner and the app's own role `app_service`, `app_user` and any RLS-bypass add-on role included. Nothing to write in the migration. The flip side: a table that later gains its first policy does not get the add-on grants back; rerun the add-on init script (`vibecarbon up` locally) or grant them by hand
+- **MUST** enable RLS on every new table: give it `pgPolicy(...)` entries in `schema.ts` (which enables RLS), or `.enableRLS()` for a server-only table with no policies. RLS on with no policies is what makes a table server-only: after every migration run the runner calls `app.revoke_server_only_tables()` (`src/server/db/migrate.ts`), which takes every privilege on such a table from every role but superusers, its owner and the app's own role `app_service`, `app_user` and any RLS-bypass add-on role included. Nothing to write in the migration. The flip side: a table that later gains its first policy does not get the add-on grants back; rerun the add-on init script (`carbon8 up` locally) or grant them by hand
 - **MUST** give every `UPDATE`/`INSERT` policy a `WITH CHECK` that mirrors the full scope of its `USING`. Postgres evaluates `USING` (which rows you may target) and `WITH CHECK` (what the row may become) **independently**. A `WITH CHECK` that drops the org/owner scope lets a user rewrite a row they can see into a tenant they cannot, a cross-tenant takeover. Never rely on the implicit `WITH CHECK = USING` default for a boundary column.
 - **MUST** use `(SELECT app.user_id())` in RLS policies, not bare `app.user_id()`: the subquery form prevents the query planner from re-evaluating per row. User requests run as role `app_user` with `app.user_id` set for the transaction (`NULL` when anonymous); `auth.uid()` is never set on that path, so a policy reading it silently matches nothing
 - **MUST** read roles in policies via `is_super_admin()`, which reads the caller's server-controlled `"user".role` (SECURITY DEFINER, since `app_user` cannot read the auth tables)
@@ -520,8 +520,8 @@ myRoutes.post('/', async (c) => {
 ## Privileged Services
 
 - **MUST** protect the Traefik dashboard, Grafana and every other admin add-on with `super-admin-auth` (compose) / `admin-auth` (k8s) in production
-- **NEVER** give Traefik a Docker API in production, through a proxy or the socket: its routes come from files in `volumes/traefik/` (the deploy renders `vibecarbon-routes.yml`), because Docker's container reads include every container's env. The app reaches Docker only through `app-docker-proxy` (container list, logs, ping)
-- **NEVER** publish the database port: reach Postgres through `vibecarbon shell` (SSH), never a public port
+- **NEVER** give Traefik a Docker API in production, through a proxy or the socket: its routes come from files in `volumes/traefik/` (the deploy renders `carbon8-routes.yml`), because Docker's container reads include every container's env. The app reaches Docker only through `app-docker-proxy` (container list, logs, ping)
+- **NEVER** publish the database port: reach Postgres through `carbon8 shell` (SSH), never a public port
 - **NEVER** remove ForwardAuth middleware from production compose files or Kubernetes manifests
 
 ### Public Exposure (single origin)

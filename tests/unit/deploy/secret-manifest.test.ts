@@ -4,7 +4,7 @@
  *
  * It writes `data`, base64, never `stringData`: a server-side apply removes a
  * `data` key its manager leaves out and never a `stringData` one, so a key
- * the CLI stops sending (REDIS_URL after `vibecarbon remove redis`) only
+ * the CLI stops sending (REDIS_URL after `carbon8 remove redis`) only
  * leaves the Secret this way. That rule is the apiserver's, proven on k3s in
  * tests/integration/docker/k8s-secret-last-applied.test.ts; this file holds
  * the bytes.
@@ -19,13 +19,13 @@ const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
 describe('secretManifest', () => {
   it('is a Secret with each value base64 under data, quoted, one line each', () => {
-    expect(secretManifest('vibecarbon-app-secrets', { A: 'one', 'config.json': '{"a":1}' })).toBe(
+    expect(secretManifest('carbon8-app-secrets', { A: 'one', 'config.json': '{"a":1}' })).toBe(
       [
         'apiVersion: v1',
         'kind: Secret',
         'metadata:',
-        '  name: vibecarbon-app-secrets',
-        '  namespace: vibecarbon',
+        '  name: carbon8-app-secrets',
+        '  namespace: carbon8',
         'type: Opaque',
         'data:',
         `  A: "${b64('one')}"`,
@@ -126,15 +126,15 @@ describe('a key the app no longer has is absent from its manifest', () => {
   };
   const render = (envLocal: Record<string, string>) => ({
     app: secretValues(
-      secretManifest('vibecarbon-app-secrets', buildAppSecretData({ envLocal, s3Config })),
+      secretManifest('carbon8-app-secrets', buildAppSecretData({ envLocal, s3Config })),
     ),
     infra: secretValues(
-      secretManifest('vibecarbon-infra-secrets', buildInfraSecretData({ envLocal, s3Config })),
+      secretManifest('carbon8-infra-secrets', buildInfraSecretData({ envLocal, s3Config })),
     ),
   });
   const base = { BETTER_AUTH_SECRET: 'x', DB_PASSWORD: 'y', REDIS_PASSWORD: 'vctest-redis' };
 
-  // `vibecarbon remove redis` writes REDIS_ENABLED=false and leaves the
+  // `carbon8 remove redis` writes REDIS_ENABLED=false and leaves the
   // password (tests/integration/cli/remove/remove.test.ts drives the command).
   it('remove redis: REDIS_URL leaves the app Secret, and REDIS_PASSWORD stays in the infra one', () => {
     const on = render({ ...base, REDIS_ENABLED: 'true' });

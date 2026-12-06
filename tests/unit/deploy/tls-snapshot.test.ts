@@ -345,13 +345,13 @@ describe('inspectK8sTlsSecret', () => {
 
 describe('buildRestoredTlsSecret', () => {
   const out = buildRestoredTlsSecret(k8sSecretJson({}), {
-    namespace: 'vibecarbon',
+    namespace: 'carbon8',
     issuerName: 'letsencrypt-prod',
   }) as { type: string; metadata: Record<string, unknown> };
   it('is a named kubernetes.io/tls secret', () => {
     expect(out.type).toBe('kubernetes.io/tls');
-    expect(out.metadata.name).toBe('vibecarbon-tls');
-    expect(out.metadata.namespace).toBe('vibecarbon');
+    expect(out.metadata.name).toBe('carbon8-tls');
+    expect(out.metadata.namespace).toBe('carbon8');
   });
   // cert-manager v1.21.3 keeps Secrets labelled controller.cert-manager.io/fao
   // in a typed cache and the rest in a metadata cache. A restored Secret
@@ -369,7 +369,7 @@ describe('buildRestoredTlsSecret', () => {
       'cert-manager.io/issuer-name': 'letsencrypt-prod',
       'cert-manager.io/issuer-kind': 'ClusterIssuer',
       'cert-manager.io/issuer-group': 'cert-manager.io',
-      'cert-manager.io/certificate-name': 'vibecarbon-tls',
+      'cert-manager.io/certificate-name': 'carbon8-tls',
       'cert-manager.io/common-name': 'app.example.com',
       'cert-manager.io/alt-names': 'app.example.com,*.app.example.com',
       'cert-manager.io/ip-sans': '',
@@ -443,7 +443,7 @@ describe('certificateDetailsAnnotations', () => {
 });
 
 describe('buildRestoredTlsSecret errors', () => {
-  const opts = { namespace: 'vibecarbon', issuerName: 'i' };
+  const opts = { namespace: 'carbon8', issuerName: 'i' };
   it('throws a fixed message that never echoes unparsable input', () => {
     expect(() => buildRestoredTlsSecret('{oops SECRETTEXT', opts)).toThrow(
       'snapshot secret is unparsable',

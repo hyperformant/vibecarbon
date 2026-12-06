@@ -52,7 +52,7 @@ describe('verify-scale resolution pin wiring', () => {
     expect(LIFECYCLE).not.toContain("stepName === 'verify-scale'");
   });
 
-  it('pins compose modes only, to the post-scale server from .vibecarbon.json', () => {
+  it('pins compose modes only, to the post-scale server from .carbon8.json', () => {
     const helper = LIFECYCLE.match(/function postScaleResolutionPin\(\)[\s\S]*?\n {2}}\n/)?.[0];
     expect(helper, 'postScaleResolutionPin').toBeTruthy();
     expect(helper).toContain("config.mode.startsWith('compose')");

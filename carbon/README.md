@@ -4,11 +4,11 @@ A full-stack application: a React 19 single-page app, a Hono API with authentica
 
 ## Quick Start
 
-Install the Vibecarbon CLI globally (once), then start everything with a single command:
+Install the Carbon8 CLI globally (once), then start everything with a single command:
 
 ```bash
-npm install -g vibecarbon
-vibecarbon up
+npm install -g carbon8
+carbon8 up
 ```
 
 `up` starts the Docker services, runs the database migrations, and launches both dev servers.
@@ -20,7 +20,7 @@ vibecarbon up
 | API docs | http://localhost:3000/api/docs |
 | Traefik dashboard | http://traefik.localhost |
 
-Sign in with the admin email and password you chose during `vibecarbon create`.
+Sign in with the admin email and password you chose during `carbon8 create`.
 
 ## Tech Stack
 
@@ -36,7 +36,7 @@ Sign in with the admin email and password you chose during `vibecarbon create`.
 
 ## Architecture
 
-Traefik is the only public entrance, and it sends every public path to one place: the app. The API handles sign-in itself (Better Auth runs in-process at `/api/auth`) and queries PostgreSQL directly, running each user's queries under row-level security, so the same policies decide what every request can see. The database has no public port; you reach it over `vibecarbon shell`.
+Traefik is the only public entrance, and it sends every public path to one place: the app. The API handles sign-in itself (Better Auth runs in-process at `/api/auth`) and queries PostgreSQL directly, running each user's queries under row-level security, so the same policies decide what every request can see. The database has no public port; you reach it over `carbon8 shell`.
 
 ```mermaid
 flowchart TD
@@ -85,7 +85,7 @@ flowchart TD
 - **Documentation**: MDX-powered docs with sidebar navigation, full-text search (Cmd+K), and prev/next links
 - **Documentation Visibility**: Super-admin toggles in Admin → Settings for the User Docs surface (`/docs`) and the API Docs surface (`/api/docs` and `/api/openapi.json`); both default to on
 - **Legal Pages**: Privacy policy and terms of service with placeholder support
-- **i18n**: Internationalized throughout, ships English-only; add languages with `vibecarbon configure globalization`
+- **i18n**: Internationalized throughout, ships English-only; add languages with `carbon8 configure globalization`
 - **Analytics**: Privacy-friendly product analytics via Plausible (cookie-free, no cross-site tracking)
 - **SEO**: Meta tags, Open Graph, sitemap.xml, robots.txt, RSS feed
 - **AI-Ready**: Pre-configured rules for Claude Code, Cursor, Windsurf, and GitHub Copilot
@@ -161,7 +161,7 @@ db/
 ## Deployment
 
 ```bash
-vibecarbon deploy
+carbon8 deploy
 ```
 
 The bare command opens a guided prompt for environment, provider, region, and deploy mode, then provisions the infrastructure, ships the images, and configures TLS. Not every cloud offers every mode:
@@ -191,7 +191,7 @@ An environment is bound to the provider it was first deployed with, and `-provid
 
 ## Running Multiple Projects
 
-To run multiple vibecarbon projects simultaneously on the same machine, configure port offsets in `.env.local`:
+To run multiple carbon8 projects simultaneously on the same machine, configure port offsets in `.env.local`:
 
 ```bash
 # Shift all ports by 100 (Vite: 5273, API: 3100, Postgres: 5532)
@@ -217,7 +217,7 @@ DEV_DB_PORT=5532
 ## Default Credentials
 
 The admin account created during setup:
-- **Email**: (provided during `vibecarbon create`)
-- **Password**: (provided during `vibecarbon create`)
+- **Email**: (provided during `carbon8 create`)
+- **Password**: (provided during `carbon8 create`)
 
 This account has `super_admin` role for accessing `/admin/*` routes.

@@ -78,7 +78,7 @@ export async function reachServer(ctx, node) {
     throw new Error(
       `Timed out waiting for SSH on ${node.ip}: the server exists, but no SSH connection ` +
         'succeeded. check that this machine can reach port 22 there, then rerun ' +
-        `vibecarbon deploy ${ctx.environment ?? '<env>'}`,
+        `carbon8 deploy ${ctx.environment ?? '<env>'}`,
     );
   }
   if (node.fresh) await seedKnownHosts(knownHostsPathForKey(ctx.sshKeyPath), node.ip);

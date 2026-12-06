@@ -8,7 +8,7 @@
  * it, or when it was named `<project>-lb`. A substring is not an owner:
  * `app-prod` is inside `myapp-prod-…` (another project) and `app-prod2-…` /
  * `app-prod-eu-…` (another environment), and `<project>-lb` names every
- * environment of the project at once. Nothing vibecarbon creates is named
+ * environment of the project at once. Nothing carbon8 creates is named
  * that way (CSI volumes are `pvc-…`, and no manifest has a LoadBalancer
  * Service), so those matches could only ever fire on somebody else's
  * resource. Same class as #449 (a role word inside a CSI volume name):

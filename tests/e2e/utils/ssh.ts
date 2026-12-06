@@ -291,14 +291,14 @@ export function extractRegistryMirrorAddress(registriesYaml: string): string | n
 }
 
 /**
- * Configuration structure for a single environment within .vibecarbon.json.
+ * Configuration structure for a single environment within .carbon8.json.
  * Only the fields relevant to server IP extraction are typed here.
  *
  * For k8s deployments the orchestrator now persists ONE entry per role
  * (master + database + worker-N), so iterating `servers[].ip` already
  * fans out to every node. The `dbIp` field on the master entry is
  * kept for back-compat with failover.js's existing lookup; we read it
- * here too so older `.vibecarbon.json` files that pre-date the multi-
+ * here too so older `.carbon8.json` files that pre-date the multi-
  * entry persistence still get the db node covered.
  */
 interface EnvConfig {
@@ -321,7 +321,7 @@ interface ProjectConfig {
 }
 
 /**
- * Get the server IP(s) for an environment from the .vibecarbon.json config.
+ * Get the server IP(s) for an environment from the .carbon8.json config.
  *
  * Returns every node's public IP that the test could meaningfully resize
  * or probe — for k8s/k8s-HA that means master + database + each worker
@@ -375,7 +375,7 @@ export function getServerIps(projectDir: string, env: string): string[] {
 /**
  * Get the SSH key path for a deployed environment, or null when no key file
  * exists. The path itself comes from the CLI's own helper (src/lib/ssh.js
- * sshKeyPathFor): every deploy mode writes `.vibecarbon/deploy_key_<env>`.
+ * sshKeyPathFor): every deploy mode writes `.carbon8/deploy_key_<env>`.
  */
 export function getSshKeyPath(projectDir: string, env: string): string | null {
   const path = sshKeyPathFor(env, projectDir);

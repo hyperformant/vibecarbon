@@ -6,7 +6,7 @@ import { isDocker as runtimeIsDocker, isKubernetes as runtimeIsKubernetes } from
 export type { HostMaintenance, HostServer };
 
 /** The reporter's node annotation (src/lib/host-state.js HOST_STATE_ANNOTATION). */
-const HOST_STATE_ANNOTATION = 'vibecarbon.dev/host-state';
+const HOST_STATE_ANNOTATION = 'carbon8.dev/host-state';
 /** The compose host dir, bind-mounted read-only. */
 const COMPOSE_STATE_DIR = '/host-status';
 const COMPOSE_STATE_FILE = `${COMPOSE_STATE_DIR}/state.json`;
@@ -95,7 +95,7 @@ function serverFromState(name: string, state: HostState | null): HostServer {
 }
 
 function envName(): string | null {
-  const v = process.env.VIBECARBON_ENV;
+  const v = process.env.CARBON8_ENV;
   return v && ENV_NAME_PATTERN.test(v) ? v : null;
 }
 

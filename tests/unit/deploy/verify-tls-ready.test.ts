@@ -4,7 +4,7 @@
  * wait out a CA). It looks for a trusted apex certificate for the first-look
  * budget, then sets ctx.tlsState, which the orchestrator persists as
  * envConfig.tls. A pending state is one warning naming the reason and
- * `vibecarbon status`; the compose server's tls-retry cron, or cert-manager on
+ * `carbon8 status`; the compose server's tls-retry cron, or cert-manager on
  * k8s, finishes issuance in the background.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -117,13 +117,13 @@ describe('verifyTlsReady: untrusted on managed DNS', () => {
     );
   });
 
-  it('warns once: TLS pending, the reason and `vibecarbon status`', async () => {
+  it('warns once: TLS pending, the reason and `carbon8 status`', async () => {
     await EFFECTS.verifyTlsReady(ctx());
     expect(warn).toHaveBeenCalledTimes(1);
     const msg = String(warn.mock.calls[0][0]);
     expect(msg).toContain('TLS pending');
     expect(msg).toContain('self-signed certificate');
-    expect(msg).toContain('`vibecarbon status`');
+    expect(msg).toContain('`carbon8 status`');
     // The Traefik log tail travels with the warning, as it did with the abort.
     expect(msg).toContain('unable to obtain ACME certificate');
   });
@@ -179,7 +179,7 @@ describe('verifyTlsReady: manual DNS', () => {
     expect(msg).toContain('every 30 minutes for 24 hours');
     expect(msg).toContain('Once app.example.com points at this server');
     // The command on its own indented line, nothing glued to it.
-    expect(msg.split('\n')).toContain('  vibecarbon deploy prod');
+    expect(msg.split('\n')).toContain('  carbon8 deploy prod');
   });
 });
 
@@ -217,12 +217,12 @@ describe.each(['k8s', 'k8s-ha'])('verifyTlsReady: %s', (tier) => {
         };
   const k8sCtx = (over: Record<string, unknown> = {}) =>
     ctx({ tier, environment: 'prod', envConfig, serverIp: undefined, ...over });
-  const kubeconfig = (stack: string) => join(dir, '.vibecarbon', `kubeconfig-${stack}`);
+  const kubeconfig = (stack: string) => join(dir, '.carbon8', `kubeconfig-${stack}`);
 
   beforeEach(() => {
     dir = createTempDir('vc-verify-tls-k8s-');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
-    mkdirSync(join(dir, '.vibecarbon'));
+    mkdirSync(join(dir, '.carbon8'));
     // The tier's own files; on k8s-ha both sides', and the look must pick the serving one.
     for (const stack of tier === 'k8s' ? ['prod'] : ['prod-primary', 'prod-standby']) {
       writeFileSync(kubeconfig(stack), '');
@@ -263,7 +263,7 @@ describe.each(['k8s', 'k8s-ha'])('verifyTlsReady: %s', (tier) => {
   });
 
   it('no kubeconfig on disk: the look runs without a watchdog', async () => {
-    rmSync(join(dir, '.vibecarbon'), { recursive: true, force: true });
+    rmSync(join(dir, '.carbon8'), { recursive: true, force: true });
     H.wait.mockResolvedValue({ trusted: true, elapsedMs: 1_000 });
     await EFFECTS.verifyTlsReady(k8sCtx());
     const [, opts] = H.wait.mock.calls[0] as [string, Record<string, unknown>];
@@ -297,10 +297,10 @@ describe.each(['k8s', 'k8s-ha'])('verifyTlsReady: %s', (tier) => {
     expect(msg).toMatch(/^TLS pending: app\.example\.com does not serve a trusted certificate yet/);
     expect(msg).toContain('order errored: 403 orderNotReady');
     expect(msg).toContain('cert-manager keeps retrying issuance');
-    expect(msg).toContain('`vibecarbon status`');
+    expect(msg).toContain('`carbon8 status`');
     expect(msg).not.toContain('Traefik/ACME log tail');
     expect(msg).not.toContain('port 80');
-    expect(msg).not.toContain('vibecarbon deploy prod');
+    expect(msg).not.toContain('carbon8 deploy prod');
     expect(msg).not.toContain('\u2014');
     expect(H.ssh).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();

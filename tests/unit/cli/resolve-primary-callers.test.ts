@@ -48,15 +48,15 @@ describe('AmbiguousPrimaryError is actionable', () => {
     const err = errorOf(() => resolvePrimary(noRoles(), { env: 'prod' }));
     expect(err).toBeInstanceOf(AmbiguousPrimaryError);
     expect(err?.message).toMatch(/^prod: /);
-    expect(err?.message).toMatch(/Run `vibecarbon deploy prod` to record the server roles\.$/);
+    expect(err?.message).toMatch(/Run `carbon8 deploy prod` to record the server roles\.$/);
   });
 
   it('both roles on one stack: names the record to fix, never a deploy', () => {
     const err = errorOf(() => resolvePrimary(twoPrimaries(), { env: 'prod' }));
     expect(err).toBeInstanceOf(AmbiguousPrimaryError);
     expect(err?.message).toMatch(/^prod: ha\.primary and ha\.standby both name stack prod-primary/);
-    expect(err?.message).toMatch(/in \.vibecarbon\/state\.json to the stack serving each role/);
-    expect(err?.message).not.toMatch(/vibecarbon deploy/);
+    expect(err?.message).toMatch(/in \.carbon8\/state\.json to the stack serving each role/);
+    expect(err?.message).not.toMatch(/carbon8 deploy/);
   });
 
   it('returns the matched servers[] record as entry', () => {
@@ -164,7 +164,7 @@ describe('status surfaces a rejected check', () => {
         replication: { status: 'rejected', reason: new AmbiguousPrimaryError('x.', 'prod') },
         containers: { status: 'fulfilled', value: null },
       }),
-    ).toEqual({ replication: expect.stringMatching(/^prod: x\. Run `vibecarbon deploy prod`/) });
+    ).toEqual({ replication: expect.stringMatching(/^prod: x\. Run `carbon8 deploy prod`/) });
     expect(rejectedChecks({ replication: { status: 'fulfilled', value: null } })).toBeNull();
   });
 });

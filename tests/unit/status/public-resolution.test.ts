@@ -1,5 +1,5 @@
 /**
- * `vibecarbon status` resolves the app domain the way deploy does: through
+ * `carbon8 status` resolves the app domain the way deploy does: through
  * public DNS (makePublicDnsLookup), never the operator's system resolver.
  *
  * Why (DO k8s-ha e2e, 2026-11-02): deploy's health and TLS probes passed, and

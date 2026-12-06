@@ -1,7 +1,7 @@
 /**
  * The WAL-archive wrapper is one script deployed two ways:
  * carbon/volumes/db/wal-archive.sh (bind-mounted by compose) and its copy in
- * the `vibecarbon-wal-archive` ConfigMap. The k8s copy once drifted and lost
+ * the `carbon8-wal-archive` ConfigMap. The k8s copy once drifted and lost
  * the wal-g role write-guard and its pg_is_in_recovery() gate, so a standby
  * (or one briefly primary after an unseeded first boot) pushed WAL into the
  * primary's WALG_S3_PREFIX. This dedents the ConfigMap's block and compares it
@@ -105,7 +105,7 @@ describe('wal-archive.sh is byte-identical across compose and k8s', () => {
       expect(source).toBeGreaterThan(-1);
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion in the script text, not a JS placeholder
       expect(source).toBeLessThan(body.indexOf('case "${WALG_S3_PREFIX:-}" in'));
-      expect(source).toBeLessThan(body.indexOf('st cat vibecarbon-fence.json'));
+      expect(source).toBeLessThan(body.indexOf('st cat carbon8-fence.json'));
     }
   });
 
@@ -177,7 +177,7 @@ describe('a changed wal-archive.sh actually reaches the running db pod', () => {
 
   it('stamps the ConfigMap sha into the POD TEMPLATE, so a change rolls the pod', () => {
     const template = sts.slice(sts.indexOf('  template:'), sts.indexOf('    spec:'));
-    expect(template).toContain('vibecarbon.dev/wal-archive-sha: "{{WAL_ARCHIVE_SHA}}"');
+    expect(template).toContain('carbon8.dev/wal-archive-sha: "{{WAL_ARCHIVE_SHA}}"');
   });
 
   it('hashes the shipped ConfigMap file and renders it into the StatefulSet', () => {
@@ -208,7 +208,7 @@ describe('a changed wal-archive.sh actually reaches the running db pod', () => {
     );
     try {
       expect(readFileSync(join(rendered, 'db/statefulset.yaml'), 'utf-8')).toContain(
-        `vibecarbon.dev/wal-archive-sha: "${after}"`,
+        `carbon8.dev/wal-archive-sha: "${after}"`,
       );
     } finally {
       rmSync(rendered, { recursive: true, force: true });
@@ -504,7 +504,7 @@ describe('wal-archive.sh when every push fails', () => {
       });
     const gap = () => {
       try {
-        return readFileSync(join(pgdata, 'vibecarbon-wal-gap'), 'utf-8');
+        return readFileSync(join(pgdata, 'carbon8-wal-gap'), 'utf-8');
       } catch {
         return null;
       }
@@ -551,7 +551,7 @@ describe('wal-archive.sh when every push fails', () => {
   it('a gap record that cannot be written is said so, still exit 0', () => {
     const { run, pgdata } = setup('gap-unwritable');
     // A directory at the record's path makes the append fail.
-    mkdirSync(join(pgdata, 'vibecarbon-wal-gap'));
+    mkdirSync(join(pgdata, 'carbon8-wal-gap'));
     const r = run({
       VC_WAL_GUARD_TOTAL_BYTES: String(100 * GiB),
       VC_WAL_GUARD_FREE_BYTES: String(1 * GiB),
@@ -615,7 +615,7 @@ describe('wal-archive.sh role guard', () => {
     const pgdata = join(work, `pgdata-guard-${n}`);
     mkdirSync(join(pgdata, 'pg_wal'), { recursive: true });
     writeFileSync(join(pgdata, 'pg_wal', SEG), 'x');
-    if (retired) writeFileSync(join(pgdata, 'vibecarbon-retired'), '');
+    if (retired) writeFileSync(join(pgdata, 'carbon8-retired'), '');
     const roleDir = join(work, `guard-role-${n}`);
     mkdirSync(roleDir, { recursive: true });
     const file = join(roleDir, 'walg-role');
@@ -643,7 +643,7 @@ describe('wal-archive.sh role guard', () => {
     });
     let gap: string | null = null;
     try {
-      gap = readFileSync(join(pgdata, 'vibecarbon-wal-gap'), 'utf-8');
+      gap = readFileSync(join(pgdata, 'carbon8-wal-gap'), 'utf-8');
     } catch {}
     return { ...r, walg: readFileSync(calls, 'utf-8'), gap };
   };
@@ -727,14 +727,14 @@ describe('wal-archive.sh role guard', () => {
         expect(i, s).toBeGreaterThan(-1);
         return i;
       };
-      expect(at('vibecarbon-retired" ]')).toBeLessThan(at('walg-env.sh}"'));
+      expect(at('carbon8-retired" ]')).toBeLessThan(at('walg-env.sh}"'));
       expect(at('walg-env.sh}"')).toBeLessThan(at('""|s3:///*)'));
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion in the script text, not a JS placeholder
       expect(at('""|s3:///*)')).toBeLessThan(at('case "${VC_WALG_ROLE:-}" in'));
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion in the script text, not a JS placeholder
       expect(at('case "${VC_WALG_ROLE:-}" in')).toBeLessThan(at('SELECT pg_is_in_recovery()'));
-      expect(at('SELECT pg_is_in_recovery()')).toBeLessThan(at('st cat vibecarbon-fence.json'));
-      expect(at('st cat vibecarbon-fence.json')).toBeLessThan(at('wal-push "$WAL_PATH"'));
+      expect(at('SELECT pg_is_in_recovery()')).toBeLessThan(at('st cat carbon8-fence.json'));
+      expect(at('st cat carbon8-fence.json')).toBeLessThan(at('wal-push "$WAL_PATH"'));
     }
   });
 });

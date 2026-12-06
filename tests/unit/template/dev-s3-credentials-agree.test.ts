@@ -61,7 +61,7 @@ describe('dev S3 credentials agree across the Garage service, dev-init.js and cr
     expect(devInitCredentials()).toEqual(expected);
   });
 
-  it('vibecarbon create writes the key Garage imports', () => {
+  it('carbon8 create writes the key Garage imports', () => {
     expect(createCredentials()).toEqual(expected);
   });
 });

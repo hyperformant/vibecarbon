@@ -1,5 +1,5 @@
 /**
- * The IDENTITY of an environment: the `.vibecarbon.json` fields that say what
+ * The IDENTITY of an environment: the `.carbon8.json` fields that say what
  * it is — placement, domain, DNS backend, its app and backup buckets, server
  * sizing — as opposed to what currently exists (servers, the state bucket,
  * deploy state, HA topology).

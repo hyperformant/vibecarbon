@@ -49,7 +49,7 @@ jobs:
       # deployment.yaml, which is nodeSelector-pinned to
       # node-role.kubernetes.io/control-plane — i.e. it only ever runs on a
       # provisioned k3s control-plane server, never on a developer machine.
-      # vibecarbon standardizes on x86-64 servers (2026-07-30): DigitalOcean
+      # carbon8 standardizes on x86-64 servers (2026-07-30): DigitalOcean
       # offers no ARM instances at all, and Hetzner ARM is 4 SKUs in 3 of 6
       # locations behind a "limited availability" tier. No arm64 consumer
       # exists, so building one is pure QEMU tax.

@@ -377,17 +377,17 @@ describe('ARM guard', () => {
     );
   });
 
-  // Every raw-input path (deploy prompt's -server-type and .vibecarbon.json
+  // Every raw-input path (deploy prompt's -server-type and .carbon8.json
   // chain, scale -type, failover -server-type and its persisted standby spec,
   // scale/converge's persisted per-role types) calls the polymorphic
   // Provider.assertAmd64ServerType with its own source label. The call sites
   // themselves are pinned in tests/unit/deploy/amd64-only.test.ts.
   it.each([
     '-server-type',
-    '.vibecarbon/state.json serverType',
-    '.vibecarbon/state.json workerServerType',
+    '.carbon8/state.json serverType',
+    '.carbon8/state.json workerServerType',
     '-type',
-    '.vibecarbon/state.json ha.standbyWorkerSpec.serverType',
+    '.carbon8/state.json ha.standbyWorkerSpec.serverType',
   ])('rejects STANDARD2-A2C-8G through %s', (source) => {
     expect(() => ScalewayProvider.assertAmd64ServerType('STANDARD2-A2C-8G', source)).toThrow(
       `${source}: 'STANDARD2-A2C-8G' is an ARM (aarch64) Scaleway server type.`,
@@ -750,7 +750,7 @@ describe("deleteServer deletes only the configured project's server", () => {
       expect(err).toBeInstanceOf(Error);
       expect((err as Error).message).toBe(
         `Failed to delete server: reading server srv-1 in fr-par-1 answered HTTP ${status}: ` +
-          'refused, so vibecarbon could not confirm it is in ' +
+          'refused, so carbon8 could not confirm it is in ' +
           `SCALEWAY_DEFAULT_PROJECT_ID's project ${SCALEWAY_TEST_PROJECT}. Nothing was ` +
           'terminated or deleted; run this again once Scaleway answers',
       );
@@ -765,7 +765,7 @@ describe("deleteServer deletes only the configured project's server", () => {
     const { sweepEnvironmentServers } = await import('../../../src/lib/destroy/server-sweep.js');
     const { createLeakLedger } = await import('../../../src/lib/destroy/leak-ledger.js');
     const tags = [
-      encodeLabel('managed-by', 'vibecarbon'),
+      encodeLabel('managed-by', 'carbon8'),
       encodeLabel('project', 'acme'),
       encodeLabel('environment', 'prod'),
     ];
@@ -943,7 +943,7 @@ describe('a server lookup a zone refused is never read as gone', () => {
           id: 'srv-x',
           name: 'acme-prod',
           zone: 'fr-par-1',
-          tags: encodeLabels({ 'managed-by': 'vibecarbon', project: 'acme', environment: 'prod' }),
+          tags: encodeLabels({ 'managed-by': 'carbon8', project: 'acme', environment: 'prod' }),
         },
       ],
       complete: true,
@@ -1145,11 +1145,11 @@ describe('a server still terminating when deleteServer stops waiting', () => {
     const slow = byAddress['203.0.113.20'];
     expect(slow).toMatchObject({ severity: 'leak', resourceClass: 'reserved-ip' });
     expect(slow.reason).toContain(
-      'still attached to server proj-prod, which was still terminating when vibecarbon stopped waiting after 2 minutes',
+      'still attached to server proj-prod, which was still terminating when carbon8 stopped waiting after 2 minutes',
     );
     expect(slow.hint).toBe(
-      'Run `vibecarbon destroy prod` again once the server is gone: the environment stays in ' +
-        '.vibecarbon/state.json, and that destroy releases it. Or release it in the Scaleway ' +
+      'Run `carbon8 destroy prod` again once the server is gone: the environment stays in ' +
+        '.carbon8/state.json, and that destroy releases it. Or release it in the Scaleway ' +
         'console after the server is deleted.',
     );
     // A server nobody asked to terminate keeps the old wording.

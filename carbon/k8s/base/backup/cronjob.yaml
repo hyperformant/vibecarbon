@@ -15,7 +15,7 @@
 # Result marker (src/lib/walg/backup-result.js; same contract as
 # carbon/backup/compose-backup.sh): a run that exits 0 prints exactly one
 # BACKUP_RESULT=pushed:<name> or BACKUP_RESULT=skipped:<reason> line, which
-# `vibecarbon backup` and destroy read from the Job logs. The pushed line comes
+# `carbon8 backup` and destroy read from the Job logs. The pushed line comes
 # before retention, so a retention failure still names the base; it exits 3.
 #
 # One backup at a time per database: every Job (the schedule, and each
@@ -39,12 +39,12 @@ metadata:
     # Deploy-owned (see spec.schedule): Flux never garbage-collects the live one.
     kustomize.toolkit.fluxcd.io/prune: disabled
   labels:
-    app: vibecarbon-backup
+    app: carbon8-backup
     component: backup
 spec:
   # DEPLOY-owned, per environment: the CLI deploy fills this in
   # from the environment backup config, on a GitOps cluster too. Flux does not build this object (see
-  # the vibecarbon-base patches in k8s/flux/clusters/*), so it never sees
+  # the carbon8-base patches in k8s/flux/clusters/*), so it never sees
   # the placeholder.
   schedule: "{{BACKUP_SCHEDULE}}"
   concurrencyPolicy: Forbid
@@ -66,7 +66,7 @@ spec:
       template:
         metadata:
           labels:
-            app: vibecarbon-backup
+            app: carbon8-backup
             component: backup
         spec:
           restartPolicy: Never
@@ -87,30 +87,30 @@ spec:
                 - name: BACKUP_RETENTION_DAYS
                   valueFrom:
                     configMapKeyRef:
-                      name: vibecarbon-backup-settings
+                      name: carbon8-backup-settings
                       key: BACKUP_RETENTION_DAYS
                       # Optional only so the script below can say what is wrong
                       # and name the fix; there is no default retention.
                       optional: true
                 # The retirement marker (HA-correctness R7): a failover retired
-                # this cluster, and the CLI patched VIBECARBON_ROLE=retired into
-                # vibecarbon-config when it next reached it. Read per job, so a
+                # this cluster, and the CLI patched CARBON8_ROLE=retired into
+                # carbon8-config when it next reached it. Read per job, so a
                 # patched ConfigMap reaches the next run with no restart.
-                - name: VIBECARBON_ROLE
+                - name: CARBON8_ROLE
                   valueFrom:
                     configMapKeyRef:
-                      name: vibecarbon-config
-                      key: VIBECARBON_ROLE
+                      name: carbon8-config
+                      key: CARBON8_ROLE
                       optional: true
-                # Where the TLS snapshot step below saves the vibecarbon-tls
+                # Where the TLS snapshot step below saves the carbon8-tls
                 # Secret (s3://<backup bucket>/backups/<project>/<env>/tls/<ca>).
                 # In the deploy-owned settings ConfigMap, never in
-                # vibecarbon-config, which Flux resets from git. Unset: no
+                # carbon8-config, which Flux resets from git. Unset: no
                 # snapshot.
                 - name: TLS_SNAPSHOT_S3_PREFIX
                   valueFrom:
                     configMapKeyRef:
-                      name: vibecarbon-backup-settings
+                      name: carbon8-backup-settings
                       key: TLS_SNAPSHOT_S3_PREFIX
                       optional: true
               command:
@@ -122,20 +122,20 @@ spec:
                   # timeline the promoted cluster has left: a base backup plus
                   # delete before from here would land in, and prune, the
                   # promoted cluster backups. Refuse loudly, never a skip, before
-                  # kubectl exec reaches wal-g. vibecarbon deploy rebuilds this
+                  # kubectl exec reaches wal-g. carbon8 deploy rebuilds this
                   # cluster as the standby and clears the marker once it streams.
-                  if [ "${VIBECARBON_ROLE:-}" = "retired" ]; then
-                    echo "retired node: backups refused (run vibecarbon deploy to rebuild it as the standby)" >&2
+                  if [ "${CARBON8_ROLE:-}" = "retired" ]; then
+                    echo "retired node: backups refused (run carbon8 deploy to rebuild it as the standby)" >&2
                     exit 1
                   fi
                   RETAIN="${BACKUP_RETENTION_DAYS:-}"
-                  # No default: the days come from the vibecarbon-backup-settings
+                  # No default: the days come from the carbon8-backup-settings
                   # ConfigMap that a deploy creates per environment. It is spliced
                   # into the db-container script and its date arithmetic, so only a
                   # positive whole number of days is accepted.
                   case "$RETAIN" in
                     ""|*[!0-9]*|0|0[0-9]*)
-                      echo "BACKUP_RETENTION_DAYS from ConfigMap vibecarbon-backup-settings is missing or not a positive whole number of days (got: $RETAIN). Every deploy writes it, so deploy this environment again: vibecarbon deploy <env>" >&2
+                      echo "BACKUP_RETENTION_DAYS from ConfigMap carbon8-backup-settings is missing or not a positive whole number of days (got: $RETAIN). Every deploy writes it, so deploy this environment again: carbon8 deploy <env>" >&2
                       exit 1
                       ;;
                   esac
@@ -152,7 +152,7 @@ spec:
                   # a standby (in recovery) so only the primary takes base backups.
                   # Exit 75 is the lock skip (marker printed): the Job completes.
                   rc=0
-                  kubectl exec -n vibecarbon statefulset/db -c db -- env "LOCK_WAIT=$LOCK_WAIT" bash -c '
+                  kubectl exec -n carbon8 statefulset/db -c db -- env "LOCK_WAIT=$LOCK_WAIT" bash -c '
                     set -euo pipefail
                     # ONE BACKUP AT A TIME per database, whichever Job runs this:
                     # the lock is a file in the db container, held for the whole
@@ -185,7 +185,7 @@ spec:
                     # PG, which is why this only bit backup-push. RCA 2026-05-30.)
                     export PGUSER=postgres PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
                     # This database lineage folder: walg-env.sh (mounted from the
-                    # vibecarbon-wal-archive ConfigMap) turns WALG_S3_PREFIX_BASE into
+                    # carbon8-wal-archive ConfigMap) turns WALG_S3_PREFIX_BASE into
                     # the folder named by the system identifier in PGDATA, so the push,
                     # the fence read and the retention act on this lineage only. One it
                     # cannot read exits 1 with no marker. WALG_ENV_SH exists for the
@@ -206,7 +206,7 @@ spec:
                         exit 0
                         ;;
                       *)
-                        echo "backup refused: no wal-g role in ${VC_WALG_ROLE_FILE:-/var/lib/vibecarbon/role/walg-role} (vibecarbon deploy writes it)." >&2
+                        echo "backup refused: no wal-g role in ${VC_WALG_ROLE_FILE:-/var/lib/carbon8/role/walg-role} (carbon8 deploy writes it)." >&2
                         exit 1
                         ;;
                     esac
@@ -236,17 +236,17 @@ spec:
                         ;;
                     esac
                     # BACKUP-PREFIX FENCE (src/lib/deploy/backup-fence.js): a failover wrote
-                    # vibecarbon-fence.json into this prefix, naming the promoted primary database
+                    # carbon8-fence.json into this prefix, naming the promoted primary database
                     # and the timeline it promoted onto. An old primary that rebooted unreached is
                     # the same database on an OLDER timeline: its base backup would become LATEST
                     # and its retention would prune the promoted node backups. Refuse loudly.
                     # No fence object (an env that never failed over) is allowed; one that cannot
                     # be read refuses, since nothing then proves this node is the primary.
-                    fence="$(wal-g st cat vibecarbon-fence.json 2>&1)" || {
+                    fence="$(wal-g st cat carbon8-fence.json 2>&1)" || {
                       case "$fence" in
                         *"not found in storage"*) fence="" ;;
                         *)
-                          echo "backup refused: could not read the backup-prefix fence (vibecarbon-fence.json): $fence" >&2
+                          echo "backup refused: could not read the backup-prefix fence (carbon8-fence.json): $fence" >&2
                           exit 1
                           ;;
                       esac
@@ -261,7 +261,7 @@ spec:
                         exit 1
                       fi
                       if [ "$local_sysid" = "$fence_sysid" ] && [ "$((16#$local_tl))" -lt "$fence_tl" ]; then
-                        echo "backup prefix fenced to another primary (timeline $fence_tl): this node is on timeline $((16#$local_tl)), a primary a failover retired; backups refused (run vibecarbon status, then vibecarbon deploy to rebuild it as the standby)" >&2
+                        echo "backup prefix fenced to another primary (timeline $fence_tl): this node is on timeline $((16#$local_tl)), a primary a failover retired; backups refused (run carbon8 status, then carbon8 deploy to rebuild it as the standby)" >&2
                         exit 1
                       fi
                     fi
@@ -299,7 +299,7 @@ spec:
                     # run 33319907805 is the day one broke every backup).
                     RETAIN_DAYS='"${RETAIN}"'
                     retain_rc=0
-                    retain_out="$( { cutoff="$(date -u -d "@$(( $(date +%s) - RETAIN_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)" && [ -n "$cutoff" ] && wal-g delete garbage BACKUPS --confirm && list="$(wal-g backup-list --detail --json)" && target="$(printf "%s" "$list" | tr "}" "\n" | sed -n "s/.*\"backup_name\":\"\([^\"]*\)\".*\"finish_time\":\"\([^\"]*\)\".*/\2 \1/p" | awk -v c="$cutoff" "substr(\$1,1,19) <= substr(c,1,19)" | sort | tail -n 1 | cut -d " " -f 2)" && { if [ -n "$target" ]; then wal-g delete before FIND_FULL "$target" --confirm; else echo "no base backup is older than ${RETAIN_DAYS} days, nothing to delete"; fi; } && { [ -z "$fence" ] || [ "$(wal-g st cat vibecarbon-fence.json 2>&1)" = "$fence" ] || { echo "the backup-prefix fence (vibecarbon-fence.json) changed or vanished during retention"; false; }; }; } 2>&1)" || retain_rc=$?
+                    retain_out="$( { cutoff="$(date -u -d "@$(( $(date +%s) - RETAIN_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)" && [ -n "$cutoff" ] && wal-g delete garbage BACKUPS --confirm && list="$(wal-g backup-list --detail --json)" && target="$(printf "%s" "$list" | tr "}" "\n" | sed -n "s/.*\"backup_name\":\"\([^\"]*\)\".*\"finish_time\":\"\([^\"]*\)\".*/\2 \1/p" | awk -v c="$cutoff" "substr(\$1,1,19) <= substr(c,1,19)" | sort | tail -n 1 | cut -d " " -f 2)" && { if [ -n "$target" ]; then wal-g delete before FIND_FULL "$target" --confirm; else echo "no base backup is older than ${RETAIN_DAYS} days, nothing to delete"; fi; } && { [ -z "$fence" ] || [ "$(wal-g st cat carbon8-fence.json 2>&1)" = "$fence" ] || { echo "the backup-prefix fence (carbon8-fence.json) changed or vanished during retention"; false; }; }; } 2>&1)" || retain_rc=$?
                     printf "%s\n" "$retain_out" >&2
                     # The push. wal-g logs to stderr only, and names the base on a
                     # Started line and, once the sentinel is written, on a Wrote
@@ -327,7 +327,7 @@ spec:
                     # user directory, so a root write there could follow a planted symlink. A
                     # symlinked record is refused. A failure here only warns: the base is in
                     # the bucket.
-                    gap="$PGDATA/vibecarbon-wal-gap"
+                    gap="$PGDATA/carbon8-wal-gap"
                     if [ -e "$gap" ] || [ -e "$gap.clearing" ] || [ -L "$gap" ] || [ -L "$gap.clearing" ]; then
                       gosu postgres sh -c "
                         g=\"\$1\"; s=\"\$2\"
@@ -347,7 +347,7 @@ spec:
                   ' || rc=$?
                   # TLS SNAPSHOT: after a run that reached the push (0, its
                   # skips included, 3, base pushed with retention failed, and
-                  # 75, another Job holds the lock), save the vibecarbon-tls
+                  # 75, another Job holds the lock), save the carbon8-tls
                   # Secret beside the base, never after a refusal or a failed
                   # push (1). The Secret streams from kubectl straight into
                   # wal-g st put in the db container (which holds the bucket
@@ -359,9 +359,9 @@ spec:
                   if [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || [ "$rc" -eq 75 ]; then
                     tls_prefix="${TLS_SNAPSHOT_S3_PREFIX:-}"
                     if ! [[ "$tls_prefix" =~ ^s3://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$ ]]; then
-                      echo "tls snapshot skipped: no valid TLS_SNAPSHOT_S3_PREFIX in ConfigMap vibecarbon-backup-settings" >&2
+                      echo "tls snapshot skipped: no valid TLS_SNAPSHOT_S3_PREFIX in ConfigMap carbon8-backup-settings" >&2
                     else
-                      tls_issuer="$(timeout 60 kubectl get secret vibecarbon-tls -n vibecarbon -o jsonpath="{.metadata.annotations.cert-manager\.io/issuer-name}" 2>/dev/null)" || tls_issuer=""
+                      tls_issuer="$(timeout 60 kubectl get secret carbon8-tls -n carbon8 -o jsonpath="{.metadata.annotations.cert-manager\.io/issuer-name}" 2>/dev/null)" || tls_issuer=""
                       # The prefix ends in its CA folder (tls/prod or
                       # tls/staging); the issuer CA is staging when its name
                       # says so (caSlug). A snapshot under the other folder
@@ -369,16 +369,16 @@ spec:
                       tls_ca="${tls_prefix##*/}"
                       tls_issuer_ca=prod
                       if [[ "$tls_issuer" == *staging* ]]; then tls_issuer_ca=staging; fi
-                      if [ -z "$tls_issuer" ] || [ "$tls_issuer" = "vibecarbon-standby-selfsigned" ]; then
-                        echo "tls snapshot skipped: Secret vibecarbon-tls is missing or not issued by an ACME issuer (issuer: ${tls_issuer:-none})" >&2
+                      if [ -z "$tls_issuer" ] || [ "$tls_issuer" = "carbon8-standby-selfsigned" ]; then
+                        echo "tls snapshot skipped: Secret carbon8-tls is missing or not issued by an ACME issuer (issuer: ${tls_issuer:-none})" >&2
                       elif [ "$tls_issuer_ca" != "$tls_ca" ]; then
-                        echo "tls snapshot skipped: Secret vibecarbon-tls was issued by ${tls_issuer}, another CA than the ${tls_ca} folder of the snapshot prefix" >&2
+                        echo "tls snapshot skipped: Secret carbon8-tls was issued by ${tls_issuer}, another CA than the ${tls_ca} folder of the snapshot prefix" >&2
                       # Bounded (busybox timeout), so a hung exec cannot run
                       # the Job into its deadline. The upload bound is the
                       # shorter one: if the read hangs, the upload is killed
                       # first and never completes an object from a short stream.
-                      elif timeout 130 kubectl get secret vibecarbon-tls -n vibecarbon -o json |
-                        timeout 120 kubectl exec -i -n vibecarbon statefulset/db -c db -- env WALG_S3_PREFIX="$TLS_SNAPSHOT_S3_PREFIX" wal-g st put -s -f --no-compress --no-encrypt k8s-secret.json >&2; then
+                      elif timeout 130 kubectl get secret carbon8-tls -n carbon8 -o json |
+                        timeout 120 kubectl exec -i -n carbon8 statefulset/db -c db -- env WALG_S3_PREFIX="$TLS_SNAPSHOT_S3_PREFIX" wal-g st put -s -f --no-compress --no-encrypt k8s-secret.json >&2; then
                         echo "tls snapshot saved to ${tls_prefix}/k8s-secret.json" >&2
                       else
                         tls_rc=$?

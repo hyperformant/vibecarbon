@@ -87,7 +87,7 @@ const CARRIERS: Record<Tier, { carrier: string; before: Record<string, string> }
     carrier: 'check-db-ledger',
     before: {
       'provision-server': 'only on a new server, which boots with the setting',
-      'persist-provisioned-server': 'writes .vibecarbon.json',
+      'persist-provisioned-server': 'writes .carbon8.json',
       'start-dns-update': 'the DNS provider API',
       'setup-server': 'waits for the ready marker and dockerd, reads the boot pull status',
     },
@@ -97,7 +97,7 @@ const CARRIERS: Record<Tier, { carrier: string; before: Record<string, string> }
     before: {
       'open-state-backend': 'the object storage API',
       'provision-servers': 'a new server boots with the setting; a recorded one gets no up',
-      'persist-pending-config': 'writes .vibecarbon.json',
+      'persist-pending-config': 'writes .carbon8.json',
       'start-dns-update': 'the DNS provider API',
       'wait-for-ssh': 'an ssh connect, and ssh-keyscan for a new server',
       'setup-server': 'waits for the ready marker and dockerd, reads the boot pull status',

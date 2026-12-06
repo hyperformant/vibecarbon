@@ -42,11 +42,11 @@ coverage
 # Docker volumes (data persisted here)
 volumes/db/data
 
-# Secrets path retired 2026-04-20: vibecarbon-secrets is no longer
-# rendered into the repo at create-time. `vibecarbon deploy <env>` applies
+# Secrets path retired 2026-04-20: carbon8-secrets is no longer
+# rendered into the repo at create-time. `carbon8 deploy <env>` applies
 # the cluster's secrets from .env, on a GitOps cluster too.
 
-# `vibecarbon upgrade` writes these (src/upgrade.js): .upgrade-backup is
+# `carbon8 upgrade` writes these (src/upgrade.js): .upgrade-backup is
 # your pre-upgrade copy of a file it replaced, .upgrade-new is the incoming
 # template content for files it left in place for manual review. Diff
 # against them and delete — neither belongs in project history.
@@ -55,21 +55,21 @@ volumes/db/data
 
 # The CLI's project-config write (updateProjectConfig): a lock held for the
 # few milliseconds of a write, and the temp file it renames over
-# .vibecarbon.json. Only a killed command leaves one behind; the next write
+# .carbon8.json. Only a killed command leaves one behind; the next write
 # reuses or removes it.
-.vibecarbon.json.lock
-.vibecarbon.json.lock.break
-.vibecarbon.json.tmp
+.carbon8.json.lock
+.carbon8.json.lock.break
+.carbon8.json.tmp
 
-# Vibecarbon infra state — deploy keys, kubeconfig, terraform state, certs.
+# Carbon8 infra state: deploy keys, kubeconfig, terraform state, certs.
 # Never commit any of these; several contain live credentials.
-.vibecarbon/
+.carbon8/
 *.key
 *.tfstate
 *.tfstate.*
 
-# Common secret-bearing files — block by default; the vibecarbon scanner
-# also gates `vibecarbon deploy` and `vibecarbon add` against these, but
+# Common secret-bearing files: block by default; the carbon8 scanner
+# also gates `carbon8 deploy` and `carbon8 add` against these, but
 # the gitignore is the first line of defense (a file ignored here never
 # even reaches `git add`).
 kubeconfig

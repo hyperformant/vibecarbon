@@ -31,12 +31,7 @@ export const ADDON_REPLICAS = 1;
  * @param {{ namespace?: string, kind?: string, name: string, replicas: number }} args
  * @returns {string[]}
  */
-export function replicasPatchArgv({
-  namespace = 'vibecarbon',
-  kind = 'deployment',
-  name,
-  replicas,
-}) {
+export function replicasPatchArgv({ namespace = 'carbon8', kind = 'deployment', name, replicas }) {
   if (!Number.isSafeInteger(replicas) || replicas < 0) {
     throw new Error(`replicasPatchArgv: ${kind}/${name} needs a whole count, got ${replicas}`);
   }
@@ -59,7 +54,7 @@ export function replicasPatchArgv({
  * @param {{ namespace?: string, kind?: string, name: string, replicas: number }} args
  * @returns {string}
  */
-export function replicasCommand({ namespace = 'vibecarbon', kind = 'deployment', name, replicas }) {
+export function replicasCommand({ namespace = 'carbon8', kind = 'deployment', name, replicas }) {
   const [, , , target, , , patch, manager] = replicasPatchArgv({ namespace, kind, name, replicas });
   return `kubectl -n ${namespace} patch ${target} --type=merge -p '${patch}' ${manager}`;
 }
@@ -83,7 +78,7 @@ export function replicasCommand({ namespace = 'vibecarbon', kind = 'deployment',
  */
 export async function raiseReplicasTo({ env, workloads, kubectl }) {
   const raised = [];
-  const namespaces = [...new Set(workloads.map((w) => w.namespace ?? 'vibecarbon'))];
+  const namespaces = [...new Set(workloads.map((w) => w.namespace ?? 'carbon8'))];
   for (const namespace of namespaces) {
     const out = await kubectl(
       [
@@ -103,7 +98,7 @@ export async function raiseReplicasTo({ env, workloads, kubectl }) {
         .filter(([name, count]) => name && /^\d+$/.test(count ?? ''))
         .map(([name, count]) => [name, Number(count)]),
     );
-    for (const w of workloads.filter((x) => (x.namespace ?? 'vibecarbon') === namespace)) {
+    for (const w of workloads.filter((x) => (x.namespace ?? 'carbon8') === namespace)) {
       const current = live.get(w.name);
       if (current === undefined || current >= w.replicas) continue;
       await kubectl(replicasPatchArgv({ namespace, name: w.name, replicas: w.replicas }), {

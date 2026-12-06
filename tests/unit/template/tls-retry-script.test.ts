@@ -5,7 +5,7 @@
  * retired node or disarmed issuer; waits, uncounted, while the apex does not
  * resolve here; never restarts a Traefik under 5 minutes old (that abandons
  * an in-flight order); gives up after 48 restarts (24 h), shown by
- * `vibecarbon status`. It logs only state changes.
+ * `carbon8 status`. It logs only state changes.
  * Runs the real script under bash with PATH shims for `docker`, `getent`
  * and `hostname`, answering from fixture files.
  */
@@ -95,7 +95,7 @@ function project(f: Fixture = {}) {
     ahosts(resolvesV6.length ? resolvesV6 : resolvesV4.map((ip) => `::ffff:${ip}`)),
   );
   writeFileSync(join(fx, 'host'), `${hostAddrs.join(' ')} \n`);
-  if (retired) writeFileSync(join(dir, '.vibecarbon-retired'), '');
+  if (retired) writeFileSync(join(dir, '.carbon8-retired'), '');
   // A stand-in for the snapshot script: records its run, prints a marker on stdout.
   mkdirSync(join(dir, 'backup'));
   writeFileSync(

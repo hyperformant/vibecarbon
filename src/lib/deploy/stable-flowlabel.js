@@ -23,7 +23,7 @@ let prefix;
 
 /**
  * The snippet's commands, its comment lines left out: write
- * /etc/sysctl.d/99-vibecarbon-stable-flowlabel.conf and apply it. POSIX sh,
+ * /etc/sysctl.d/99-carbon8-stable-flowlabel.conf and apply it. POSIX sh,
  * ending in a newline.
  *
  * @returns {string}

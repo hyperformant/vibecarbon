@@ -1,17 +1,17 @@
 /**
- * Census: every workflow job that pushes vibecarbon/deploy, the branch Flux
+ * Census: every workflow job that pushes carbon8/deploy, the branch Flux
  * applies, does it with the key only a build of main can read
  * (deploy-branch-guard.js). Today that is the build workflow's
  * deploy-branch job; this holds the next one to the same line.
  *
  * A job that names the branch and runs `git push` (or any action but
  * checkout, which could push for it) is a writer. A writer must:
- * - declare the vibecarbon-deploy environment, the one place the key is;
+ * - declare the carbon8-deploy environment, the one place the key is;
  * - run on main only;
  * - give its GITHUB_TOKEN no `contents: write` (any writer can mint such a
  *   token from a branch of their own, so it is never the gate), and inherit
  *   no workflow default that does;
- * - read the key from VIBECARBON_DEPLOY_KEY and push over ssh to
+ * - read the key from CARBON8_DEPLOY_KEY and push over ssh to
  *   git@github.com, never to `origin` or an https url;
  * - trust only the pinned host keys: StrictHostKeyChecking=yes, its own
  *   known_hosts file, no global one, never accept-new, no ssh-keyscan;
@@ -70,7 +70,7 @@ function triggers(workflow: Workflow): string[] {
 }
 
 const DIRS = ['carbon/.github/workflows', '.github/workflows'];
-const BUILD = 'carbon/.github/workflows/vibecarbon-build.yml';
+const BUILD = 'carbon/.github/workflows/carbon8-build.yml';
 
 /** Every workflow file, repo-relative. */
 function workflowFiles(): string[] {
@@ -208,7 +208,7 @@ function census(text: string, file: string, extraTriggers: string[] = []) {
   return { writers, problems };
 }
 
-describe('census: who pushes vibecarbon/deploy', () => {
+describe('census: who pushes carbon8/deploy', () => {
   it('every writer in every workflow uses the main-only key over pinned ssh', () => {
     const writers: string[] = [];
     const problems: string[] = [];
@@ -289,8 +289,8 @@ describe('census bite: each way the job could go wrong is caught', () => {
     expect(
       bite(
         text.replace(
-          '      - name: Pin the app image and move vibecarbon/deploy\n',
-          '      - uses: some/action@v1\n      - name: Pin the app image and move vibecarbon/deploy\n',
+          '      - name: Pin the app image and move carbon8/deploy\n',
+          '      - uses: some/action@v1\n      - name: Pin the app image and move carbon8/deploy\n',
         ),
       ),
     ).toEqual([`${where} runs some/action@v1 beside the key`]);
@@ -381,7 +381,7 @@ describe('census bite: each way the job could go wrong is caught', () => {
       '      contents: write',
       '    steps:',
       '      - uses: actions/checkout@v4',
-      '      - run: git push --force origin HEAD:refs/heads/vibecarbon/deploy',
+      '      - run: git push --force origin HEAD:refs/heads/carbon8/deploy',
       '  peek:',
       '    runs-on: ubuntu-latest',
       '    steps:',

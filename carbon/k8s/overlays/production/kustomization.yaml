@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-namespace: vibecarbon
+namespace: carbon8
 
 resources:
   - ../../base
@@ -11,12 +11,12 @@ labels:
       environment: production
 
 configMapGenerator:
-  - name: vibecarbon-config
+  - name: carbon8-config
     behavior: merge
     # No SITE_URL: the app's address is per environment, in the app Secret
-    # `vibecarbon deploy <env>` writes (vibecarbon-app-secrets).
+    # `carbon8 deploy <env>` writes (carbon8-app-secrets).
     literals:
-      - PROJECT_NAME=vibecarbon
+      - PROJECT_NAME=carbon8
       # The `db` Service in front of the db StatefulSet (base/db/service.yaml).
       - DB_HOST=db
       - DB_PORT=5432
@@ -26,12 +26,12 @@ images:
   - name: ghcr.io/{{GITHUB_OWNER}}/{{PROJECT_NAME}}
     newTag: main
 
-# The db StatefulSet stays with the vibecarbon CLI's deploy, which renders its
+# The db StatefulSet stays with the carbon8 CLI's deploy, which renders its
 # per-cluster values (image, StorageClass, S3 endpoint and region, wal-g
 # prefix, the wal-archive ConfigMap sha; see base/db/statefulset.yaml). A Flux Kustomization pointed at an overlay built
 # on this one would otherwise apply the unrendered placeholders, and the
 # apply is rejected outright (volumeClaimTemplates are immutable). Same
-# delete patch as vibecarbon-base in flux/clusters/*/vibecarbon.yaml; the
+# delete patch as carbon8-base in flux/clusters/*/carbon8.yaml; the
 # db Services and NetworkPolicy carry no placeholders and stay.
 patches:
   - patch: |

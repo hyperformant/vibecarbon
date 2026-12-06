@@ -4,4 +4,4 @@
 # the NIC, and on some boots waits 30 s with k3s queued behind it. A server's
 # settings do not change between its boots, so they are read when the server
 # is new; a NIC attached later is still configured (hotplug).
-printf 'updates:\n  network:\n    when: [boot-new-instance, hotplug]\n' > /etc/cloud/cloud.cfg.d/99-vibecarbon-network-once.cfg
+printf 'updates:\n  network:\n    when: [boot-new-instance, hotplug]\n' > /etc/cloud/cloud.cfg.d/99-carbon8-network-once.cfg

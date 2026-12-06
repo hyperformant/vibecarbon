@@ -66,7 +66,7 @@ vi.mock('../../../src/lib/command.js', async (orig) => ({
   runCommand: () => '',
 }));
 vi.mock('../../../src/lib/ci-setup.js', () => ({
-  // Stage 1 is faked, so only .vibecarbon.json is read before it (cicd-uncommitted.test.ts drives the line).
+  // Stage 1 is faked, so only .carbon8.json is read before it (cicd-uncommitted.test.ts drives the line).
   CICD_WRITTEN_FILES: [],
   detectGitHubUsername: () => 'acme',
   getGitHubRepo: () => ({ owner: 'acme', name: 'proj' }),
@@ -145,7 +145,7 @@ function project(prod: Record<string, unknown>, kubeconfigs: string[]) {
   mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
   writeFileSync(join(dir, BUILD_WORKFLOW), readRepoFile(`carbon/${BUILD_WORKFLOW}`));
   for (const stack of kubeconfigs) {
-    writeFileSync(join(dir, '.vibecarbon', `kubeconfig-${stack}`), 'apiVersion: v1\n');
+    writeFileSync(join(dir, '.carbon8', `kubeconfig-${stack}`), 'apiVersion: v1\n');
   }
 }
 
@@ -160,7 +160,7 @@ beforeEach(() => {
   m.order.length = 0;
   vi.clearAllMocks();
   dir = createTempDir('vc-cicd-gate-');
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
   project(envConfig, ['prod']);
   cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir);
   vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -202,7 +202,7 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
       sides: [
         {
           envName: 'prod',
-          kubeconfigPath: expect.stringMatching(/\.vibecarbon\/kubeconfig-prod$/),
+          kubeconfigPath: expect.stringMatching(/\.carbon8\/kubeconfig-prod$/),
           role: 'primary',
         },
       ],
@@ -218,9 +218,9 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
     });
     expect(said(m.outro)).toEqual([
       expect.stringContaining(
-        'flux now runs vibecarbon/deploy on prod. a push to main deploys once its build is green: ' +
+        'flux now runs carbon8/deploy on prod. a push to main deploys once its build is green: ' +
           'the build pins your image there. after you change a secret or the infrastructure, run ' +
-          'vibecarbon deploy prod',
+          'carbon8 deploy prod',
       ),
     ]);
   });
@@ -305,24 +305,24 @@ describe('configure cicd <k8s env> lets the operator in first', () => {
   it('a record that cannot be written after a finished handover is said, and the run still succeeds', async () => {
     // Flux has every side: a failed note in the project's record is no handover stop.
     m.deploy.mockImplementationOnce(async () => {
-      writeFileSync(join(dir, '.vibecarbon.json'), '{ not json\n');
+      writeFileSync(join(dir, '.carbon8.json'), '{ not json\n');
       return { committed: true, pushed: true, handed: ['prod'] };
     });
     await run();
     expect(m.log.error).not.toHaveBeenCalled();
     expect(said(m.log.warn)).toEqual([
       expect.stringMatching(
-        /^flux has prod, but vibecarbon could not note in \.vibecarbon\/state\.json that ci\/cd ships the code there \(.*is not valid JSON.*\), so status may still name the last deployed commit\. the next deploy reads the cluster and notes it: vibecarbon deploy prod$/,
+        /^flux has prod, but carbon8 could not note in \.carbon8\/state\.json that ci\/cd ships the code there \(.*is not valid JSON.*\), so status may still name the last deployed commit\. the next deploy reads the cluster and notes it: carbon8 deploy prod$/,
       ),
     ]);
     expect(said(m.outro)).toEqual([
-      expect.stringContaining('flux now runs vibecarbon/deploy on prod.'),
+      expect.stringContaining('flux now runs carbon8/deploy on prod.'),
     ]);
   });
 });
 
 describe('configure cicd records that ci/cd ships the code once flux has the side that serves', () => {
-  /** prod as .vibecarbon.json now holds it. */
+  /** prod as .carbon8.json now holds it. */
   const recorded = () => readProjectConfigFile(dir).environments.prod;
 
   it('a handover that finishes: cicd set, and the commit an earlier deploy recorded dropped', async () => {
@@ -336,7 +336,7 @@ describe('configure cicd records that ci/cd ships the code once flux has the sid
   it('a stop after the primary was handed over records it; a stop before records nothing', async () => {
     project({ ...haEnvConfig, deployedCommit: 'a'.repeat(40) }, ['prod-primary', 'prod-standby']);
     m.deploy.mockRejectedValueOnce(
-      Object.assign(new Error('flux has prod-primary and runs vibecarbon/deploy there.'), {
+      Object.assign(new Error('flux has prod-primary and runs carbon8/deploy there.'), {
         handed: ['prod-primary'],
       }),
     );
@@ -367,8 +367,8 @@ describe('configure cicd records that ci/cd ships the code once flux has the sid
 });
 
 describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is here', () => {
-  const PRIMARY = /\.vibecarbon\/kubeconfig-prod-primary$/;
-  const STANDBY = /\.vibecarbon\/kubeconfig-prod-standby$/;
+  const PRIMARY = /\.carbon8\/kubeconfig-prod-primary$/;
+  const STANDBY = /\.carbon8\/kubeconfig-prod-standby$/;
 
   it('a k8s-ha record as the deploy writes it finds both kubeconfigs and hands over both sides', async () => {
     // `kubernetes` plus ha.enabled: no deploy records `k8s-ha`.
@@ -401,7 +401,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(said(m.log.warn)).toEqual([]);
     expect(said(m.log.error)).toEqual([]);
     expect(said(m.outro)).toEqual([
-      expect.stringContaining('flux now runs vibecarbon/deploy on prod-primary and prod-standby.'),
+      expect.stringContaining('flux now runs carbon8/deploy on prod-primary and prod-standby.'),
     ]);
   });
 
@@ -431,34 +431,34 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
     expect(m.gate.mock.calls[0][0].sides).toEqual(['prod-primary']);
     // Said once, before the gate: which side, why, and how to fetch it.
     expect(said(m.log.warn)).toEqual([
-      'skipping prod-standby: its kubeconfig (.vibecarbon/kubeconfig-prod-standby) is not on ' +
+      'skipping prod-standby: its kubeconfig (.carbon8/kubeconfig-prod-standby) is not on ' +
         'this machine, so this run cannot reach that cluster. a deploy from here fetches it: ' +
-        'vibecarbon deploy prod\nthen hand it over with: vibecarbon configure cicd prod',
+        'carbon8 deploy prod\nthen hand it over with: carbon8 configure cicd prod',
     ]);
     const [outro] = said(m.outro);
-    expect(outro).toContain('flux now runs vibecarbon/deploy on prod-primary.');
+    expect(outro).toContain('flux now runs carbon8/deploy on prod-primary.');
     expect(outro).toContain('prod-standby was skipped');
     expect(outro).not.toMatch(/on [^.]*prod-standby/);
-    expect(outro).toMatch(/run vibecarbon deploy prod$/);
+    expect(outro).toMatch(/run carbon8 deploy prod$/);
   });
 
   it('with neither it stops, naming both paths, with the command last', async () => {
     project(haEnvConfig, []);
     await expect(run()).rejects.toThrow(new Exit(1));
     const [message] = said(m.log.error);
-    expect(message).toContain('.vibecarbon/kubeconfig-prod-primary');
-    expect(message).toContain('.vibecarbon/kubeconfig-prod-standby');
+    expect(message).toContain('.carbon8/kubeconfig-prod-primary');
+    expect(message).toContain('.carbon8/kubeconfig-prod-standby');
     // The record already has the mode, so the command has no -mode flag.
-    expect(message).toMatch(/: vibecarbon deploy prod$/);
+    expect(message).toMatch(/: carbon8 deploy prod$/);
     expect(m.gate).not.toHaveBeenCalled();
     expect(m.deploy).not.toHaveBeenCalled();
   });
 
   it('a single k8s env with no kubeconfig stops the same way', async () => {
-    rmSync(join(dir, '.vibecarbon', 'kubeconfig-prod'));
+    rmSync(join(dir, '.carbon8', 'kubeconfig-prod'));
     await expect(run()).rejects.toThrow(new Exit(1));
     expect(said(m.log.error)).toEqual([
-      expect.stringMatching(/\.vibecarbon\/kubeconfig-prod is missing.*: vibecarbon deploy prod$/),
+      expect.stringMatching(/\.carbon8\/kubeconfig-prod is missing.*: carbon8 deploy prod$/),
     ]);
     expect(m.gate).not.toHaveBeenCalled();
   });
@@ -467,7 +467,7 @@ describe('configure cicd <k8s-ha env> hands over each side whose kubeconfig is h
 describe('configure cicd refuses what is wrong in the project before it asks anything', () => {
   it('a cluster file still on https refuses with no prompt, no gate and no pull token resolve', async () => {
     setTTY(true);
-    const clusterFile = join(dir, 'k8s', 'flux', 'clusters', 'primary', 'vibecarbon.yaml');
+    const clusterFile = join(dir, 'k8s', 'flux', 'clusters', 'primary', 'carbon8.yaml');
     mkdirSync(join(clusterFile, '..'), { recursive: true });
     writeFileSync(
       clusterFile,
@@ -475,7 +475,7 @@ describe('configure cicd refuses what is wrong in the project before it asks any
         'apiVersion: source.toolkit.fluxcd.io/v1',
         'kind: GitRepository',
         'metadata:',
-        '  name: vibecarbon',
+        '  name: carbon8',
         '  namespace: flux-system',
         'spec:',
         '  url: https://github.com/acme/proj',

@@ -1,5 +1,5 @@
 /**
- * `vibecarbon status` shows the side a failover retired (HA-correctness Task 6):
+ * `carbon8 status` shows the side a failover retired (HA-correctness Task 6):
  * fenced or not, whether this run just fenced it, and its disk clock (pg_wal
  * grows while archiving is refused) with how long it has been retired.
  */

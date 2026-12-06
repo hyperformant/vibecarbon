@@ -1,5 +1,5 @@
 /**
- * The TLS row of `vibecarbon status`: does the domain serve a trusted
+ * The TLS row of `carbon8 status`: does the domain serve a trusted
  * certificate right now, and if not, is issuance still being retried?
  *
  * A live TLS probe (probeTlsTrustOnce) always beats envConfig.tls, which stays
@@ -56,11 +56,11 @@ export function parseTlsRetryState(out) {
  */
 function retryFacts({ state, count }, envName) {
   if (state === 'gave-up') {
-    return { kind: 'gave-up', count, command: `vibecarbon deploy ${envName}` };
+    return { kind: 'gave-up', count, command: `carbon8 deploy ${envName}` };
   }
   // The primary's Traefik runs the standby's disarmed issuer: no retry can
   // ever issue, and a deploy re-arms it.
-  if (state === 'disarmed') return { kind: 'disarmed', command: `vibecarbon deploy ${envName}` };
+  if (state === 'disarmed') return { kind: 'disarmed', command: `carbon8 deploy ${envName}` };
   if (state === 'waiting-dns') return { kind: 'waiting-dns' };
   // States in which the cron does not restart traefik at all.
   if (state === 'no-traefik' || state === 'no-cmd' || state === 'no-age') return { kind: state };

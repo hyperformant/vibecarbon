@@ -188,7 +188,7 @@ describe('a Vultr k8s destroy whose PersistentVolume capture failed', () => {
           },
           spinner,
           tracker: { spinner: () => spinner },
-          cwd: '/tmp/vibecarbon-vultr-orphan-volume-nowhere',
+          cwd: '/tmp/carbon8-vultr-orphan-volume-nowhere',
         },
         {},
       );

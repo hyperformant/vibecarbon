@@ -1,7 +1,7 @@
 /**
  * `-json` stdout purity, CLI-wide.
  *
- * DO e2e 2026-11-02: `vibecarbon status -json` printed a clack `│` gutter and
+ * DO e2e 2026-11-02: `carbon8 status -json` printed a clack `│` gutter and
  * `●  ✓ Using Spaces credentials from ...` ahead of the JSON, because status
  * reaches the guided-setup credential resolvers and they log through
  * `p.log.info` (stdout). Any code a JSON command calls can do that, so the
@@ -21,7 +21,7 @@ const NOTICE = /Using Spaces credentials from/;
 /** Per-command fixture: builds a project whose run reaches the credential notice. */
 const FIXTURES: Record<string, (project: string) => void> = {
   status: (project) => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.environments = {
       prod: {
@@ -41,7 +41,7 @@ const FIXTURES: Record<string, (project: string) => void> = {
   // A server with no public address: update lists it as skipped and prints the
   // plan as JSON without opening a connection.
   update: (project) => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.environments = {
       prod: {
@@ -53,8 +53,8 @@ const FIXTURES: Record<string, (project: string) => void> = {
       },
     };
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-    mkdirSync(join(project, '.vibecarbon'), { recursive: true });
-    writeFileSync(join(project, '.vibecarbon', 'deploy_key_prod'), 'not a real key\n');
+    mkdirSync(join(project, '.carbon8'), { recursive: true });
+    writeFileSync(join(project, '.carbon8', 'deploy_key_prod'), 'not a real key\n');
   },
 };
 

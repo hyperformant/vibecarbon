@@ -7,7 +7,7 @@
 # validation limit. So only the PRIMARY-role cluster references an ACME issuer: `applyK3sManifests`
 # patches a pilot-standby's Certificates onto THIS issuer instead (instant
 # local issuance, zero ACME traffic), stashing the real issuer name in the
-# `vibecarbon.dev/promote-issuer` annotation, and `vibecarbon failover`'s
+# `carbon8.dev/promote-issuer` annotation, and `carbon8 failover`'s
 # promote step patches issuerRef back — the promoted cluster becomes the
 # environment's sole ACME solver.
 #
@@ -16,6 +16,6 @@
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
-  name: vibecarbon-standby-selfsigned
+  name: carbon8-standby-selfsigned
 spec:
   selfSigned: {}

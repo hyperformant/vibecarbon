@@ -174,7 +174,7 @@ describe('runHostMaintenanceCheck', () => {
     expect(await runHostMaintenanceCheck(now, h.deps)).toBe('sent-first');
     expect(h.sent.map((m) => m.to)).toEqual([['a@x.test'], ['b@x.test']]);
     expect(h.sent.every((m) => m.subject === SUBJECT)).toBe(true);
-    expect(h.sent[0]?.html).toContain('vibecarbon update prod');
+    expect(h.sent[0]?.html).toContain('carbon8 update prod');
     expect(h.sent[0]?.html).toContain('href="https://app.test/docs/cli#update"');
     expect(h.writes).toEqual([
       {
@@ -360,14 +360,14 @@ describe('hostRestartDueEmail', () => {
   it('uses the notice sentences, packages and docs link', () => {
     const e = hostRestartDueEmail({
       servers,
-      command: 'vibecarbon update prod',
+      command: 'carbon8 update prod',
       docsUrl: 'https://app.test/docs/cli#update',
       reminder: false,
     });
     expect(e.subject).toBe(SUBJECT);
     expect(e.html).toContain('A restart is needed to finish security updates');
     expect(e.html).toContain(
-      'Security updates are installed on web-1 and take effect after a restart. Nothing restarts on its own. To restart safely, run vibecarbon update prod from your project.'
+      'Security updates are installed on web-1 and take effect after a restart. Nothing restarts on its own. To restart safely, run carbon8 update prod from your project.'
     );
     expect(e.html).toContain('linux-image-6.8.0-90-generic');
     expect(e.html).toContain('href="https://app.test/docs/cli#update"');
@@ -376,12 +376,12 @@ describe('hostRestartDueEmail', () => {
   it('escapes the placeholder command and hostile names', () => {
     const e = hostRestartDueEmail({
       servers: [{ ...servers[0]!, name: '<b>x</b>', packages: ['<i>'] }],
-      command: 'vibecarbon update <your environment>',
+      command: 'carbon8 update <your environment>',
       docsUrl: 'https://app.test/docs/cli#update',
       reminder: true,
     });
     expect(e.subject).toBe(`Reminder: ${SUBJECT}`);
-    expect(e.html).toContain('vibecarbon update &lt;your environment&gt;');
+    expect(e.html).toContain('carbon8 update &lt;your environment&gt;');
     expect(e.html).not.toContain('<b>x</b>');
     expect(e.html).not.toContain('<i>');
   });

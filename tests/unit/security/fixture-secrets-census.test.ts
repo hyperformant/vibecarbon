@@ -187,7 +187,7 @@ describe('the fixture-secret check itself', () => {
       ],
       ['an X-Auth-Token header', `headers: { 'X-Auth-Token': '${uuid}' },`, 'uuid-secret'],
       ['a CLI argument list', `run(['deploy', '--token', '${token}']);`, 'hetzner-or-linode-token'],
-      ['a command line', `$ vibecarbon deploy --token ${token}`, 'hetzner-or-linode-token'],
+      ['a command line', `$ carbon8 deploy --token ${token}`, 'hetzner-or-linode-token'],
       ['a suffixed name', `HCLOUD_TOKEN_E2E=${token}`, 'hetzner-or-linode-token'],
       ['an id suffix', `AWS_ACCESS_KEY_ID: '${s3AccessKeyId()}'`, 's3-access-key-id'],
       [

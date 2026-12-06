@@ -1,5 +1,5 @@
 #cloud-config
-# Vibecarbon compose-deploy bootstrap.
+# Carbon8 compose-deploy bootstrap.
 #
 # This user-data runs at VPS boot time on plain Ubuntu 26.04 on every
 # provider. Each provider's renderer splices the one Docker install
@@ -11,7 +11,7 @@
 # CLI's post-SSH setupServer becomes a ~2-second marker-file probe instead
 # of a ~90-second serial apt-get chain.
 #
-# Writing the marker file `/var/lib/vibecarbon/ready` is the contract that
+# Writing the marker file `/var/lib/carbon8/ready` is the contract that
 # tells the CLI it's safe to proceed. If user-data fails, the marker never
 # appears; the CLI reports and dumps /var/log/cloud-init-output.log.
 
@@ -31,7 +31,7 @@ bootcmd:
   - [sh, -c, 'if [ -e /proc/sys/net/core/txrehash ]; then sysctl -q -w net.core.txrehash=0; fi']
 
 write_files:
-  - path: /etc/sysctl.d/99-vibecarbon-stable-flowlabel.conf
+  - path: /etc/sysctl.d/99-carbon8-stable-flowlabel.conf
     permissions: '0644'
     content: |
       net.core.txrehash = 0
@@ -43,17 +43,17 @@ write_files:
   # missing` finds them present. Never waited on and never retried: if a pull
   # fails, the deploy's pull does the work, loud on failure as always, and the
   # deploy log quotes what this one reported (status + log below).
-  - path: /usr/local/lib/vibecarbon/boot-pull.sh
+  - path: /usr/local/lib/carbon8/boot-pull.sh
     permissions: '0755'
     content: |
       #!/bin/sh
-      out=/var/lib/vibecarbon/boot-pull
+      out=/var/lib/carbon8/boot-pull
       mkdir -p "$out"
       echo "b.begin $(date +%s.%N)">>/var/log/vcboot||true
       echo running > "$out/status"
       : > "$out/log"
       pids=""
-      for ref in __VIBECARBON_BOOT_PULL_IMAGES__; do
+      for ref in __CARBON8_BOOT_PULL_IMAGES__; do
         docker pull -q "$ref" >> "$out/log" 2>&1 &
         pids="$pids $!"
       done
@@ -122,7 +122,7 @@ write_files:
 
   # sshd connection-concurrency headroom. Ubuntu's default MaxStartups
   # 10:30:100 probabilistically DROPS unauthenticated connections beyond 10
-  # concurrent - and a vibecarbon deploy legitimately fans builds (BuildKit
+  # concurrent - and a carbon8 deploy legitimately fans builds (BuildKit
   # dials several ssh streams), image pulls, admin tunnels, and verification
   # probes at exactly that scale, concurrently, per node. On slow provider
   # links each connection sits unauthenticated longer, so the burst overlaps
@@ -130,7 +130,7 @@ write_files:
   # `kex_exchange_identification: read: Connection reset by peer`
   # (2026-08-23, runs 32640636398/32642715052) before this existed. These are
   # our nodes; provision them for our workload.
-  - path: /etc/ssh/sshd_config.d/99-vibecarbon-concurrency.conf
+  - path: /etc/ssh/sshd_config.d/99-carbon8-concurrency.conf
     permissions: '0644'
     content: |
       MaxStartups 100:30:200
@@ -157,7 +157,7 @@ runcmd:
   - [systemctl, restart, docker]
   # The boot image pull, detached so it overlaps the rest of boot and never
   # holds the ready marker.
-  - [sh, -c, 'setsid nohup /usr/local/lib/vibecarbon/boot-pull.sh > /dev/null 2>&1 < /dev/null &']
+  - [sh, -c, 'setsid nohup /usr/local/lib/carbon8/boot-pull.sh > /dev/null 2>&1 < /dev/null &']
 
   # Pick up the sshd drop-in written above (write_files runs first; ssh is
   # already up serving cloud-init's own channel, so reload - never restart,
@@ -191,8 +191,8 @@ runcmd:
 
   # Marker file - the CLI's setupServer polls for this. The parent dir may
   # not exist yet on a first boot; mkdir -p is safe either way.
-  - [mkdir, -p, /var/lib/vibecarbon]
-  - [sh, -c, 'printf "%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /var/lib/vibecarbon/ready']
+  - [mkdir, -p, /var/lib/carbon8]
+  - [sh, -c, 'printf "%s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /var/lib/carbon8/ready']
   - [sh, -c, 'echo "e $(date +%s.%N)">>/var/log/vcboot||true']
 
-final_message: "vibecarbon cloud-init complete after $UPTIME seconds"
+final_message: "carbon8 cloud-init complete after $UPTIME seconds"

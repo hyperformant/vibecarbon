@@ -76,7 +76,7 @@ export const ANY_CLASS = 'any';
 
 /**
  * The CPU class a deploy ran on, from the server type it recorded in
- * `.vibecarbon.json` (compose: `serverType`; k8s: `masterServerType`). A
+ * `.carbon8.json` (compose: `serverType`; k8s: `masterServerType`). A
  * provider with no declared classes is always `standard`. A classed provider
  * whose type is missing or has no class is `unknown`, which has no budget, so
  * the check says so instead of judging against another class's number.
@@ -151,7 +151,7 @@ const s = (ms: number) => Math.round(ms / 1000);
 
 /**
  * `deploy_budget` for one cold deploy. `output` is the deploy's combined
- * stdout and stderr (VIBECARBON_PERF=1).
+ * stdout and stderr (CARBON8_PERF=1).
  */
 export function checkDeployBudget(
   output: string,
@@ -188,7 +188,7 @@ export function checkDeployBudget(
   }
   if (totalMs === null) {
     failures.push(
-      'no [perf] deploy.total marker (VIBECARBON_PERF off, or the deploy never reached its outro)',
+      'no [perf] deploy.total marker (CARBON8_PERF off, or the deploy never reached its outro)',
     );
   }
   if (serverCreate === null) {

@@ -1,9 +1,9 @@
 /**
  * The operator-firewall reconcile (applyOperatorCidrs, run by every
- * `vibecarbon access add/remove/prune` and by the operator-IP auto-add on
+ * `carbon8 access add/remove/prune` and by the operator-IP auto-add on
  * deploy) deletes leftover inbound tcp/5432 and tcp/6543 rules. Those were
  * the retired external pooler's operator-CIDR rules; the database has no
- * public port now (operators use `vibecarbon shell` / SSH), so a firewall
+ * public port now (operators use `carbon8 shell` / SSH), so a firewall
  * created before the pooler was removed must not keep them.
  *
  * Hetzner and DigitalOcean pin the same contract next to their other

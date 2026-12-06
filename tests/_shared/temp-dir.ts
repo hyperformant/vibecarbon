@@ -8,7 +8,7 @@ const tempDirs: Set<string> = new Set();
 /**
  * Create a temporary directory with an optional prefix
  */
-export function createTempDir(prefix = 'vibecarbon-test-'): string {
+export function createTempDir(prefix = 'carbon8-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.add(dir);
   return dir;

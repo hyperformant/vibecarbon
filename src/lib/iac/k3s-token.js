@@ -9,7 +9,7 @@
  *     creating servers reruns with the same token; a random one would strand them.
  * The programs refuse to build without a token (requireK3sToken). It is never
  * logged or in argv; state holds it as a secret, and the deploy ledger
- * (.vibecarbon/deploy-state-<stack>.json, gitignored) holds it plain. Same
+ * (.carbon8/deploy-state-<stack>.json, gitignored) holds it plain. Same
  * inputs, same token, across a destroy and redeploy (docs/security.md).
  */
 
@@ -17,11 +17,11 @@ import { createHmac } from 'node:crypto';
 import { requirePulumiProject } from './pulumi-project.js';
 
 /** The derivation's purpose and version. A new derivation gets a new version. */
-const PURPOSE = 'vibecarbon-k3s-token-v1';
+const PURPOSE = 'carbon8-k3s-token-v1';
 
 /**
  * The k3s token for `stackName` of `projectName`: hex HMAC-SHA256 keyed by the
- * state passphrase over `vibecarbon-k3s-token-v1\0<project>\0<stack>`. The
+ * state passphrase over `carbon8-k3s-token-v1\0<project>\0<stack>`. The
  * project is named as the stack's Pulumi state key names it
  * (requirePulumiProject), and the stack exactly as the stack open names it,
  * so the derivation and the stack can't disagree. 64 hex characters, the

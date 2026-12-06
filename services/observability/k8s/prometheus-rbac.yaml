@@ -9,15 +9,15 @@ kind: ServiceAccount
 metadata:
   name: prometheus
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: vibecarbon-prometheus
+  name: carbon8-prometheus
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 rules:
   - apiGroups: [""]
@@ -41,20 +41,20 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: vibecarbon-prometheus
+  name: carbon8-prometheus
   labels:
-    app: vibecarbon-prometheus
+    app: carbon8-prometheus
     component: observability
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: vibecarbon-prometheus
+  name: carbon8-prometheus
 subjects:
   - kind: ServiceAccount
     name: prometheus
-    # H-9: Prometheus SA now lives in vibecarbon-observability. The kustomize
+    # H-9: Prometheus SA now lives in carbon8-observability. The kustomize
     # namespace transformer does NOT rewrite ClusterRoleBinding subject
     # namespaces (verified), so this must match the SA's new namespace by hand —
-    # otherwise the binding points at a non-existent vibecarbon/prometheus SA and
+    # otherwise the binding points at a non-existent carbon8/prometheus SA and
     # Prometheus loses cluster read (node/pod discovery) → empty targets.
-    namespace: vibecarbon-observability
+    namespace: carbon8-observability

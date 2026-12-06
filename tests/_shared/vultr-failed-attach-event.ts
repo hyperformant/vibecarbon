@@ -24,13 +24,13 @@ export const failedAttachEvent = (overrides: Record<string, unknown> = {}) => ({
   kind: 'Event',
   metadata: {
     name: 'db-0.187b9c0e5f3a2d11',
-    namespace: 'vibecarbon',
+    namespace: 'carbon8',
     creationTimestamp: '2026-11-27T04:58:41Z',
   },
   involvedObject: {
     apiVersion: 'v1',
     kind: 'Pod',
-    namespace: 'vibecarbon',
+    namespace: 'carbon8',
     name: 'db-0',
     uid: DB_POD_UID,
   },

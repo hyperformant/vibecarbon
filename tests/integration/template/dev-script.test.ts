@@ -79,7 +79,7 @@ describe('carbon/scripts/dev.js port pre-flight', () => {
   let squatters: Server[] = [];
 
   beforeEach(async () => {
-    tmpDir = await mkdtemp(join(tmpdir(), 'vibecarbon-dev-test-'));
+    tmpDir = await mkdtemp(join(tmpdir(), 'carbon8-dev-test-'));
     await writeFile(join(tmpDir, 'package.json'), JSON.stringify({ name: 'test-app' }));
   });
 
@@ -243,7 +243,7 @@ describe('carbon/scripts/dev.js shutdown ordering', () => {
   }
 
   beforeEach(async () => {
-    tmpDir = await mkdtemp(join(tmpdir(), 'vibecarbon-dev-shutdown-'));
+    tmpDir = await mkdtemp(join(tmpdir(), 'carbon8-dev-shutdown-'));
     await writeFile(join(tmpDir, 'package.json'), JSON.stringify({ name: 'test-app' }));
     const apiPort = await freePort();
     const vitePort = await freePort();
@@ -351,7 +351,7 @@ describe('carbon dev:server runs the API as app_service', () => {
   let tmpDir: string;
 
   beforeEach(async () => {
-    tmpDir = await mkdtemp(join(tmpdir(), 'vibecarbon-dev-server-'));
+    tmpDir = await mkdtemp(join(tmpdir(), 'carbon8-dev-server-'));
     await writeFile(join(tmpDir, 'package.json'), JSON.stringify({ name: 'test-app' }));
   });
   afterEach(async () => {

@@ -18,7 +18,7 @@ const pod = (name: string, namespace: string, labels: Record<string, string> = {
   metadata: { name, namespace, labels },
   status: { phase: 'Running' },
 });
-const job = (name: string) => ({ kind: 'Job', metadata: { name, namespace: 'vibecarbon' } });
+const job = (name: string) => ({ kind: 'Job', metadata: { name, namespace: 'carbon8' } });
 const list = (items: object[]) => JSON.stringify({ apiVersion: 'v1', kind: 'List', items });
 
 describe('the snapshot read', () => {
@@ -34,7 +34,7 @@ describe('the snapshot read', () => {
 describe('parseClusterSnapshot', () => {
   it('splits the one List into nodes, pods and jobs by kind', () => {
     const snap = parseClusterSnapshot(
-      list([node(true), node(false), pod('app-x', 'vibecarbon'), job('backup-1')]),
+      list([node(true), node(false), pod('app-x', 'carbon8'), job('backup-1')]),
     );
     expect(snap.nodes).toHaveLength(2);
     expect(snap.pods.map((p) => p.metadata.name)).toEqual(['app-x']);
@@ -137,20 +137,20 @@ describe('createClusterSnapshots', () => {
 });
 
 describe('dbPod', () => {
-  it('is the vibecarbon pod labelled app=vibecarbon-db, as the label lookup chose it', () => {
+  it('is the carbon8 pod labelled app=carbon8-db, as the label lookup chose it', () => {
     const snap = parseClusterSnapshot(
       list([
-        pod('db-0', 'other', { app: 'vibecarbon-db' }),
-        pod('app-x', 'vibecarbon', { app: 'app' }),
-        pod('db-0', 'vibecarbon', { app: 'vibecarbon-db' }),
+        pod('db-0', 'other', { app: 'carbon8-db' }),
+        pod('app-x', 'carbon8', { app: 'app' }),
+        pod('db-0', 'carbon8', { app: 'carbon8-db' }),
       ]),
     );
-    expect(dbPod(snap).metadata).toMatchObject({ name: 'db-0', namespace: 'vibecarbon' });
+    expect(dbPod(snap).metadata).toMatchObject({ name: 'db-0', namespace: 'carbon8' });
   });
 
   it('a cluster with no db pod says so', () => {
     expect(() => dbPod(parseClusterSnapshot(list([])))).toThrow(
-      'no app=vibecarbon-db pod in namespace vibecarbon',
+      'no app=carbon8-db pod in namespace carbon8',
     );
   });
 });

@@ -1,5 +1,5 @@
 /**
- * One cluster snapshot per cluster per `vibecarbon status` run.
+ * One cluster snapshot per cluster per `carbon8 status` run.
  *
  * The three remote reads of an environment (replication, containers/pods,
  * backups) run together through checkEnvironmentRemote and share one snapshot
@@ -68,15 +68,15 @@ const CLUSTERS: Record<string, object[]> = {
     node(true),
     node(true),
     node(false),
-    running('db-7', 'vibecarbon', { app: 'vibecarbon-db' }),
+    running('db-7', 'carbon8', { app: 'carbon8-db' }),
     running('traefik-x', 'kube-system'),
     {
       kind: 'Job',
-      metadata: { name: 'backup-9', namespace: 'vibecarbon', creationTimestamp: 'z' },
+      metadata: { name: 'backup-9', namespace: 'carbon8', creationTimestamp: 'z' },
       status: { conditions: [{ type: 'Failed', status: 'True' }] },
     },
   ],
-  [S]: [node(true), running('db-3', 'vibecarbon', { app: 'vibecarbon-db' })],
+  [S]: [node(true), running('db-3', 'carbon8', { app: 'carbon8-db' })],
 };
 
 /** A fake cluster behind the ssh seam: answers by argv, records every call. */

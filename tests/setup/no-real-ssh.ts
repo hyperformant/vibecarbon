@@ -1,7 +1,7 @@
 /**
  * The unit tier never reaches a real server: a real ssh depends on DNS and
  * network (`ssh root@null` once stalled past the test timeout on a runner)
- * and writes a control socket under ~/.vibecarbon. Each unit test's PATH
+ * and writes a control socket under ~/.carbon8. Each unit test's PATH
  * starts at stand-in `ssh`, `scp` and `ssh-keyscan` that record and fail, and
  * a test that ran one fails, naming it. Stub sshRun/sshRunAsync instead; a
  * test needing ssh's process behaviour puts its own stand-in first on PATH

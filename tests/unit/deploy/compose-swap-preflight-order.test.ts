@@ -13,7 +13,7 @@ const H = vi.hoisted(() => ({ calls: [] as unknown[][], refuse: false }));
 vi.mock('../../../src/lib/deploy/compose/db-ledger-preflight.js', () => ({
   assertDbMadeByThisStack: vi.fn(async (...args: unknown[]) => {
     H.calls.push(args);
-    if (H.refuse) throw new Error('created by an older vibecarbon stack');
+    if (H.refuse) throw new Error('created by an older carbon8 stack');
   }),
 }));
 
@@ -52,7 +52,7 @@ describe('compose: check-db-ledger runs before the server is touched', () => {
       [['1.1.1.1'], '/k', 'acme', { perfName: 'deploy.compose.serverFloors' }],
     ]);
     H.refuse = true;
-    await expect(EFFECTS.checkDbLedger(ctx as never)).rejects.toThrow(/older vibecarbon/);
+    await expect(EFFECTS.checkDbLedger(ctx as never)).rejects.toThrow(/older carbon8/);
   });
 });
 
@@ -84,6 +84,6 @@ describe('compose-ha: both servers are read before either is touched', () => {
       [['1.1.1.1', '2.2.2.2'], '/k', 'acme', { perfName: 'deploy.compose.serverFloors' }],
     ]);
     H.refuse = true;
-    await expect(EFFECTS.checkDbLedger(ctx as never)).rejects.toThrow(/older vibecarbon/);
+    await expect(EFFECTS.checkDbLedger(ctx as never)).rejects.toThrow(/older carbon8/);
   });
 });

@@ -120,7 +120,7 @@ class CommandTracker {
     // Open log file. Written synchronously: commands end failures with
     // process.exit(), which drops whatever an async stream has not flushed,
     // and the failure is exactly the line a post-mortem needs.
-    const logsDir = join(process.cwd(), '.vibecarbon', 'logs');
+    const logsDir = join(process.cwd(), '.carbon8', 'logs');
     try {
       if (!existsSync(logsDir)) {
         mkdirSync(logsDir, { recursive: true });
@@ -132,7 +132,7 @@ class CommandTracker {
       this._fd = openSync(this.logPath, 'a');
 
       // Write header
-      this._write(`=== vibecarbon ${command} ===`);
+      this._write(`=== carbon8 ${command} ===`);
       this._write(`Started: ${new Date().toISOString()}`);
       for (const [key, value] of Object.entries(meta)) {
         if (value != null) {
@@ -141,7 +141,7 @@ class CommandTracker {
       }
       this._write('');
     } catch {
-      // If we can't create the log file (e.g. no .vibecarbon dir), continue without logging
+      // If we can't create the log file (e.g. no .carbon8 dir), continue without logging
       this.logPath = null;
     }
   }

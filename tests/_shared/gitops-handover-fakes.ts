@@ -1,9 +1,9 @@
 /**
  * The steps deployK8sGitOps takes around its own render, commit and push, as
  * fakes that pass: each cluster deployed by this version and not run by Flux
- * yet, the vibecarbon/deploy branch built from the commit on main and its
+ * yet, the carbon8/deploy branch built from the commit on main and its
  * image served, a public package, a lock that sets up, nothing an earlier
- * vibecarbon left at GitHub, and a handover that writes nothing. For the tests that run the deploy's git half for real
+ * carbon8 left at GitHub, and a handover that writes nothing. For the tests that run the deploy's git half for real
  * (gitops-handover, gitops-push-through-hooks, flux-placeholders);
  * gitops-refusal-writes-nothing.test.ts runs the checks themselves against a
  * fake GitHub and fake clusters.

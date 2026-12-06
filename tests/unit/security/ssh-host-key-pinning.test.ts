@@ -4,7 +4,7 @@
  * No ssh/scp code path in the deploy/backup/restore/scale surface may bypass
  * host-key verification with `UserKnownHostsFile=/dev/null` +
  * `StrictHostKeyChecking=no`. Every path pins against a per-env known_hosts
- * file (`.vibecarbon/known_hosts_<env>`) with accept-new/yes.
+ * file (`.carbon8/known_hosts_<env>`) with accept-new/yes.
  *
  * (`GlobalKnownHostsFile=/dev/null` IS allowed — that only ignores the
  * system-wide known_hosts, it does not disable verification.)

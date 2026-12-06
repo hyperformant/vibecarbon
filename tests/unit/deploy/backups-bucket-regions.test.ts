@@ -274,7 +274,7 @@ describe('a second storage region never moves another bucket region', () => {
   });
 
   // Each case runs in a scratch project dir (the deploy's command log goes to
-  // <cwd>/.vibecarbon/logs), removed after the case with every bundle the
+  // <cwd>/.carbon8/logs), removed after the case with every bundle the
   // deploy staged, whether it reached the plan or died first.
   let scratch = '';
   beforeEach(() => {
@@ -712,7 +712,7 @@ describe('a second storage region never moves another bucket region', () => {
       expect(s3.buckets.has(FSN1_BACKUPS)).toBe(false);
       expect(infoLines().filter((l) => l.includes('already lives in'))).toEqual([]);
       expect(infoLines()).toContain(
-        `old has no backups record from an older vibecarbon, so its backups stay in ${BACKUPS} (nbg1), where its earlier backups are, and this deploy records it`,
+        `old has no backups record from an older carbon8, so its backups stay in ${BACKUPS} (nbg1), where its earlier backups are, and this deploy records it`,
       );
 
       // Restore takes the bucket from the record: the base bucket, at nbg1's host.

@@ -1,5 +1,5 @@
 /**
- * vibecarbon deploy — flag matrix against a real project.
+ * carbon8 deploy — flag matrix against a real project.
  *
  * Real Pulumi-driven success-path tests live in tests/integration/cloud/.
  * Here: help, flag parsing, mode/region validation, project guard.
@@ -24,7 +24,7 @@ const PAST_GATE_1 = [
   'Checking operator IP access', // orchestrator, well past both
 ];
 
-describe('vibecarbon deploy', () => {
+describe('carbon8 deploy', () => {
   let project: string;
   beforeEach(() => {
     project = realProject({ envs: ['prod'] });
@@ -117,7 +117,7 @@ describe('vibecarbon deploy', () => {
       });
 
       assertExitWith(r, 1, 'This project has no k8s/base/db/statefulset.yaml');
-      assertExitWith(r, 1, 'Run `vibecarbon upgrade` first');
+      assertExitWith(r, 1, 'Run `carbon8 upgrade` first');
       const out = `${r.stdout}\n${r.stderr}`;
       if (out.includes(FETCH_TRIPWIRE_SENTINEL)) {
         throw new Error(`deploy made a network call before the missing file check:\n${out}`);
@@ -174,7 +174,7 @@ describe('vibecarbon deploy', () => {
   // setup, no provider), so this also demonstrates the gate does not need
   // ANY provider/DNS credential in hand to already be useful.
   it("Gate 1's always-known scopes refuse a malformed value before anything else (existing environment)", () => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.environments = {
       prod: {
@@ -221,7 +221,7 @@ describe('vibecarbon deploy', () => {
   // the merged .env/.env.local alongside the shell (operatorCheckEnvs); a
   // VALID shell value must not mask the bad file value.
   it("Gate 1 refuses a malformed ACME_CA_SERVER stored in the project's .env, even with a valid shell value", () => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     config.environments = {
       prod: {

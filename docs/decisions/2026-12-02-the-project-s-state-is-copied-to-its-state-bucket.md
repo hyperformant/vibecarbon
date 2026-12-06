@@ -1,7 +1,7 @@
 # 2026-12-02: The project's state is copied to its state bucket (#683)
 
-Once a deploy has created the state bucket, `.vibecarbon/state.json` is also
-kept there as `vibecarbon/<project>/state.json`, and `.vibecarbon.json`
+Once a deploy has created the state bucket, `.carbon8/state.json` is also
+kept there as `carbon8/<project>/state.json`, and `.carbon8.json`
 records where under `stateStore`. Commands that work on deployed environments
 read the copy when they start and send their changes when they end
 (`syncsState` in the command registry). On a machine with no state file, a
@@ -19,7 +19,7 @@ this machine has the state file.
 
 **Why:** with state out of git, a second machine had no environments, and a
 lost laptop took the safety journals with it. A clone with the credentials
-and no `.vibecarbon/` folder also passed the deploy key check as a first
+and no `.carbon8/` folder also passed the deploy key check as a first
 deploy and made a new key, which on DigitalOcean replaces the server and its
 database.
 

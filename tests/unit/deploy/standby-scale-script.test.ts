@@ -7,7 +7,7 @@
  * `db` differently on each node and recreate it (n8n's and metabase's overlays
  * both carry a `db:` key). Role-specific behaviour is only a runtime
  * `--scale <svc>=0` fragment, printed by `standby-scale.sh` from the node's own
- * wal-g role file (`.vibecarbon-role/walg-role` says standby), and appended to every whole-stack `up` the bundle
+ * wal-g role file (`.carbon8-role/walg-role` says standby), and appended to every whole-stack `up` the bundle
  * renders: reconcile.sh, the systemd ExecStart and the post-restore recreate.
  */
 import { execFileSync } from 'node:child_process';
@@ -49,8 +49,8 @@ function runScript(services: string[], role: string | null, env: string | null =
   const dir = tempDir();
   writeFileSync(join(dir, STANDBY_SCALE_SCRIPT), renderStandbyScaleScript(services));
   if (role !== null) {
-    mkdirSync(join(dir, '.vibecarbon-role'));
-    writeFileSync(join(dir, '.vibecarbon-role/walg-role'), role);
+    mkdirSync(join(dir, '.carbon8-role'));
+    writeFileSync(join(dir, '.carbon8-role/walg-role'), role);
   }
   if (env !== null) writeFileSync(join(dir, '.env'), env);
   return execFileSync('sh', [STANDBY_SCALE_SCRIPT], { cwd: dir, encoding: 'utf-8' });
@@ -90,8 +90,8 @@ describe('standby-scale.sh', () => {
   it('reads the role the deploy writes (walgRoleWriteShell)', () => {
     const dir = tempDir();
     writeFileSync(join(dir, STANDBY_SCALE_SCRIPT), renderStandbyScaleScript(N8N_SCALED));
-    mkdirSync(join(dir, '.vibecarbon-role'));
-    const roleDir = join(dir, '.vibecarbon-role');
+    mkdirSync(join(dir, '.carbon8-role'));
+    const roleDir = join(dir, '.carbon8-role');
     const scale = () => execFileSync('sh', [STANDBY_SCALE_SCRIPT], { cwd: dir, encoding: 'utf-8' });
     execFileSync('sh', ['-c', walgRoleWriteShell(roleDir, 'standby')]);
     expect(scale().trim()).toBe('--scale n8n=0 --scale n8n-setup=0');
@@ -175,8 +175,8 @@ describe('renderBundle stages standby-scale.sh from the current options', () => 
       renderStandbyScaleScript(composeStandbyScaledServices(['n8n', 'metabase'])),
     );
     expect(statSync(path).mode & 0o777).toBe(0o755);
-    mkdirSync(join(dir, '.vibecarbon-role'));
-    writeFileSync(join(dir, '.vibecarbon-role/walg-role'), 'standby\n');
+    mkdirSync(join(dir, '.carbon8-role'));
+    writeFileSync(join(dir, '.carbon8-role/walg-role'), 'standby\n');
     const out = execFileSync('sh', [STANDBY_SCALE_SCRIPT], { cwd: dir, encoding: 'utf-8' });
     expect(
       out

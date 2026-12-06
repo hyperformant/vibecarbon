@@ -190,7 +190,7 @@ describe('failoverHA (k8s): a failed arm still disarms, and the exit names both 
       assertStandbyImage: async () => 'sha256:aa',
       preflight: async () => ({
         workerSpec: { count: 2, serverType: 'cx23' },
-        scaleUpList: [{ name: 'app', namespace: 'vibecarbon', replicas: 2 }],
+        scaleUpList: [{ name: 'app', namespace: 'carbon8', replicas: 2 }],
         creds: {},
       }),
       provision: async () => ({ provisioned: true as const }),

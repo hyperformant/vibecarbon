@@ -1,7 +1,7 @@
 /**
- * Whether Flux ships an environment's code: `vibecarbon configure cicd`
+ * Whether Flux ships an environment's code: `carbon8 configure cicd`
  * handed its cluster (the primary's, on k8s-ha) to Flux, so a green build of
- * main is the deploy, and `vibecarbon deploy` builds no image and records no
+ * main is the deploy, and `carbon8 deploy` builds no image and records no
  * commit there. One answer for every reader: the deploy's own record of what
  * it shipped (shippedCodeRecord) and its outro, the record it saves, `status`
  * and the deploy summary's Changes lines (delta.js).
@@ -33,7 +33,7 @@ export function fluxShipsCode({ tier, deployResult, envConfig }) {
 
 /** The command that shows main's last build, the one Flux runs once it is green. */
 export const LAST_BUILD_COMMAND =
-  'gh run list --workflow vibecarbon-build.yml --branch main --limit 1';
+  'gh run list --workflow carbon8-build.yml --branch main --limit 1';
 
 /**
  * configure cicd's record, once Flux has the side that serves (the only
@@ -43,7 +43,7 @@ export const LAST_BUILD_COMMAND =
  * (a standby alone still runs what the last deploy shipped to the primary's
  * side) or the environment is gone from the record.
  *
- * @param {object} config - .vibecarbon.json, as read under its lock
+ * @param {object} config - .carbon8.json, as read under its lock
  * @param {{ environment: string, primary: string, handed: string[] }} args -
  *   the environment, its primary side's stack ("prod", or "prod-primary"),
  *   and each side Flux now has

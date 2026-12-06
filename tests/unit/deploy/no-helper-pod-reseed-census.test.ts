@@ -27,7 +27,7 @@ const SHIPPED = [
 
 /** The helper-pod path's names: its pod, its exports, its detach plumbing. */
 const HELPER_POD_NAMES =
-  /vibecarbon-pgdata-swap|PGDATA_SWAP_POD|PGDATA_SWAP_MOUNT_ROOT|swapPgdataViaHelperPod|buildPgdataSwapPodManifest|parsePgdataClaimFromPodJson|waitForPvDetach|deleteStaleDbVolumeAttachments/;
+  /carbon8-pgdata-swap|PGDATA_SWAP_POD|PGDATA_SWAP_MOUNT_ROOT|swapPgdataViaHelperPod|buildPgdataSwapPodManifest|parsePgdataClaimFromPodJson|waitForPvDetach|deleteStaleDbVolumeAttachments/;
 
 /**
  * A Pod that mounts a PVC, in any of the three spellings the tree uses: a JS
@@ -45,7 +45,7 @@ const rel = (f: string) => relative(REPO_ROOT, f);
 
 describe('the helper-pod reseed path stays deleted', () => {
   it('the matchers see what they ban (they cannot go blind)', () => {
-    expect(HELPER_POD_NAMES.test("const name = 'vibecarbon-pgdata-swap';")).toBe(true);
+    expect(HELPER_POD_NAMES.test("const name = 'carbon8-pgdata-swap';")).toBe(true);
     expect(HELPER_POD_NAMES.test('await swapPgdataViaHelperPod(k, o);')).toBe(true);
     expect(
       POD_WITH_PVC.test(

@@ -1,7 +1,7 @@
 /**
  * Unit tests for orphan-port reclaim helpers (src/lib/orphan.js).
  *
- * `vibecarbon up` uses these to detect a port held by THIS project's own
+ * `carbon8 up` uses these to detect a port held by THIS project's own
  * orphaned dev session and kill its process tree, instead of bumping
  * DEV_PORT_OFFSET and leaving a runaway Vite/API server alive.
  *

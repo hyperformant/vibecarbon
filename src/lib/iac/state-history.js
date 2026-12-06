@@ -67,7 +67,7 @@ function fileBackend(url) {
  * the state bucket: the bucket, region and keys the deploy holds, and only
  * when that client talks to the same bucket at the same host as Pulumi does.
  * Null for a bucket that isn't the deploy's state bucket (an operator's own
- * PULUMI_BACKEND_URL): vibecarbon has no client for it.
+ * PULUMI_BACKEND_URL): carbon8 has no client for it.
  * @param {string} url
  * @param {{ s3Config?: { stateBucket?: string, bucket?: string, accessKey?: string, secretKey?: string, stateBucketRegion?: string, region?: string }, provider?: string, s3?: object }} options
  * @returns {Promise<HistoryBackend | null>}
@@ -112,7 +112,7 @@ function storeBackend(store, bucket) {
 }
 
 /**
- * The backend at `url`, or null for one vibecarbon doesn't manage (an
+ * The backend at `url`, or null for one carbon8 doesn't manage (an
  * operator's PULUMI_BACKEND_URL naming Pulumi Cloud, for example).
  * @param {string} url
  * @param {{ s3Config?: object, provider?: string, s3?: object }} options
@@ -156,7 +156,7 @@ function parseCheckpoint(key, bytes) {
  * @param {object} [args.s3Config]
  * @param {string} [args.provider]
  * @returns {Promise<{ managed: boolean, checked: number, removed: number, unreadable: string[] }>}
- *   `managed` false: the backend is not one vibecarbon can reach, nothing was read.
+ *   `managed` false: the backend is not one carbon8 can reach, nothing was read.
  *   `unreadable`: checkpoint names that didn't parse, left as they are.
  */
 export async function removePlainHistory({
@@ -226,7 +226,7 @@ export async function removeStackBackup({
 }) {
   try {
     const backend = await historyBackend(backendUrl, { s3Config, provider, s3 });
-    // Not a backend vibecarbon manages (Pulumi Cloud, azblob, another bucket):
+    // Not a backend carbon8 manages (Pulumi Cloud, azblob, another bucket):
     // nothing of ours to remove, and nothing worth saying on every destroy.
     if (!backend) {
       return false;

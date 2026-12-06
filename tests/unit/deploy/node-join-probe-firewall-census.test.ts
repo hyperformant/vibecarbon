@@ -45,7 +45,7 @@ pulumi.runtime.setMocks(
       return args.inputs;
     },
   },
-  'vibecarbon',
+  'carbon8',
   'test',
 );
 
@@ -200,7 +200,7 @@ async function run(Provider: K8sProvider) {
     minWorkers: 1,
     maxWorkers: 2,
     k3sVersion: 'v1.37.2+k3s1',
-    labels: { 'managed-by': 'vibecarbon', 'os-flavor': 'k3s' },
+    labels: { 'managed-by': 'carbon8', 'os-flavor': 'k3s' },
     allowedSshIps: OPERATOR,
     allowedK8sApiIps: OPERATOR,
     k3sToken: 'SENTINEL-k3s-token',

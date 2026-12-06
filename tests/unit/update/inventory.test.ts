@@ -154,7 +154,7 @@ describe('listUpdateTargets', () => {
     const node = (name: string, ip: string, marked: boolean, ready: string, cordoned = true) => ({
       metadata: {
         name,
-        annotations: marked ? { 'vibecarbon.dev/cordoned-by-update': 'true' } : {},
+        annotations: marked ? { 'carbon8.dev/cordoned-by-update': 'true' } : {},
       },
       spec: cordoned ? { unschedulable: true } : {},
       status: {

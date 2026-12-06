@@ -129,7 +129,7 @@ const program = (size: string) => async () => {
   return { masterIp: db.ip, dbId: db.id, workerId: worker.id };
 };
 
-const RERUN = 'vibecarbon scale prod -type big';
+const RERUN = 'carbon8 scale prod -type big';
 const opts = { projectName: PROJECT, projectDir, provider: 'fakecloud' };
 // The watch's minutes as seconds: off for 1.5 s is a stall, read every 0.2 s.
 // The fallback terminate waits 90 s, past the stop's 60 s budget below, so a
@@ -200,7 +200,7 @@ describe.runIf(hasPulumi || process.env.CI)('a stalled resize stops cleanly (rea
     mkdirSync(backend);
     mkdirSync(projectDir);
     writeFileSync(
-      join(projectDir, '.vibecarbon.json'),
+      join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
     writeCloud({ next: 1, servers: {} });
@@ -215,7 +215,7 @@ describe.runIf(hasPulumi || process.env.CI)('a stalled resize stops cleanly (rea
     process.env.PULUMI_BACKEND_URL = `file://${backend}`;
     process.env.FAKECLOUD_FILE = cloudFile;
     process.env.PATH = `${PLUGIN_DIR}:${process.env.PATH}`;
-    process.env.VIBECARBON_STATE_PASSPHRASE = PASSPHRASE;
+    process.env.CARBON8_STATE_PASSPHRASE = PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE;
     delete process.env.PULUMI_CONFIG_PASSPHRASE_FILE;
     __resetStatePassphraseForTests();

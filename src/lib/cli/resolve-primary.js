@@ -13,7 +13,7 @@ export class AmbiguousPrimaryError extends Error {
    */
   constructor(message, env, remedy) {
     super(
-      `${env ? `${env}: ` : ''}${message} ${remedy ?? `Run \`vibecarbon deploy ${env ?? '<env>'}\` to record the server roles.`}`,
+      `${env ? `${env}: ` : ''}${message} ${remedy ?? `Run \`carbon8 deploy ${env ?? '<env>'}\` to record the server roles.`}`,
     );
     this.name = 'AmbiguousPrimaryError';
     this.env = env;
@@ -65,7 +65,7 @@ export function resolvePair(envConfig, { env } = {}) {
     throw new AmbiguousPrimaryError(
       `ha.primary and ha.standby both name stack ${ha.primary.stack}; cannot tell which holds the live database.`,
       env,
-      'Set ha.primary.stack and ha.standby.stack in .vibecarbon/state.json to the stack serving each role, then rerun.',
+      'Set ha.primary.stack and ha.standby.stack in .carbon8/state.json to the stack serving each role, then rerun.',
     );
   }
   const servers = envConfig.servers ?? [];

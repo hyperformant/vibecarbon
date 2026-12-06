@@ -7,7 +7,7 @@ import { spawnAndCapture } from '../../../tests/e2e/utils/cli-runner.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 // Regression coverage for the orphan-grandchild hang observed on
-// e2e compose-ha 2026-05-12: vibecarbon create spawned pnpm install,
+// e2e compose-ha 2026-05-12: carbon8 create spawned pnpm install,
 // the parent CLI exited, pnpm was reparented to init and kept stdout/stderr
 // open, and spawnAndCapture's previous use of `child.on('close')` hung the
 // runner for 33 min before manual SIGKILL.

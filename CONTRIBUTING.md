@@ -1,6 +1,6 @@
-# Contributing to Vibecarbon
+# Contributing to Carbon8
 
-Thanks for your interest in improving Vibecarbon. This document covers how to
+Thanks for your interest in improving Carbon8. This document covers how to
 get set up, the checks your change must pass, and how contributions are
 licensed.
 
@@ -40,7 +40,7 @@ pnpm test:prepush   # lint + unit + integration
 
 ## Licensing of contributions
 
-Vibecarbon is distributed under the MIT license (see [LICENSE](./LICENSE)).
+Carbon8 is distributed under the MIT license (see [LICENSE](./LICENSE)).
 By submitting a contribution you agree that it is licensed under the same
 terms, MIT in, MIT out. Do not submit code you are not authorized to license
 this way.

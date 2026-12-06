@@ -26,18 +26,18 @@ if (tmpdir() !== fileTmp) {
   );
 }
 
-// The CLI's per-user state directory (src/lib/vibecarbon-home.js): deploy
+// The CLI's per-user state directory (src/lib/carbon8-home.js): deploy
 // logs, the project registry, local Pulumi state, SSH mux sockets, the
 // uplink lock, the fingerprint key, telemetry state. Every file gets its own,
 // and every CLI child a test spawns inherits it, so no test writes the
-// developer's real ~/.vibecarbon (one laptop had 751 test deploy logs and
+// developer's real ~/.carbon8 (one laptop had 751 test deploy logs and
 // 614 test registry entries there). It also keeps the cross-process uplink
 // lock from serializing unrelated files, since vitest workers are real
 // processes. Set here, before any test file loads a src module, because a
 // few of them build their path at load time. Beside the census dir, not in
 // it, and removed with the file root.
-process.env.VIBECARBON_HOME = join(fileRoot, 'vibecarbon-home');
-mkdirSync(process.env.VIBECARBON_HOME, { mode: 0o700 });
+process.env.CARBON8_HOME = join(fileRoot, 'carbon8-home');
+mkdirSync(process.env.CARBON8_HOME, { mode: 0o700 });
 
 // Pulumi records each workspace's selected stack under PULUMI_HOME/workspaces,
 // one file per throwaway project: one laptop's ~/.pulumi held 8,700 of them.
@@ -65,25 +65,25 @@ import { cleanupAllTempDirs } from '../_shared/temp-dir.js';
 // A test that wants a channel stubs fetch itself.
 const realFetch = globalThis.fetch;
 globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-  String(input).includes('/hyperformant/vibecarbon/channel/')
+  String(input).includes('/hyperformant/carbon8/channel/')
     ? Promise.reject(new Error('no version channel in tests'))
     : realFetch(input, init)) as typeof fetch;
 
 // A test that reaches the real updateProjectConfig without its own cwd writes
-// the repo's own .vibecarbon.json or state file (and a lock or temp file). One that
+// the repo's own .carbon8.json or state file (and a lock or temp file). One that
 // reaches the real ensureStatePassphrase (any getOrCreateStack caller) also
-// writes a generated VIBECARBON_STATE_PASSPHRASE into the repo's .env.local.
+// writes a generated CARBON8_STATE_PASSPHRASE into the repo's .env.local.
 // Record what is there now; a file that appears during this test file's run
 // (or a parallel one's) fails it, and is removed so it cannot hide the next
 // occurrence.
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 const CONFIG_RESIDUE = [
-  '.vibecarbon.json',
-  '.vibecarbon.json.lock',
-  '.vibecarbon.json.lock.break',
-  '.vibecarbon.json.tmp',
-  join('.vibecarbon', 'state.json'),
-  join('.vibecarbon', 'state.json.tmp'),
+  '.carbon8.json',
+  '.carbon8.json.lock',
+  '.carbon8.json.lock.break',
+  '.carbon8.json.tmp',
+  join('.carbon8', 'state.json'),
+  join('.carbon8', 'state.json.tmp'),
   '.env.local',
   '.env',
 ];

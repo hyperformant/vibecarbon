@@ -28,7 +28,7 @@ When invoked, follow this systematic process:
 ### Step 2: Understand the Testing Patterns
 - Examine existing test files in `tests/` to understand the project's testing conventions
 - Match the existing style: imports, describe/it block structure, assertion patterns, mock patterns
-- For the Vibecarbon CLI project:
+- For the Carbon8 CLI project:
   - Unit tests go in `tests/unit/`
   - Integration tests go in `tests/integration/`
   - E2E tests go in `tests/e2e/`

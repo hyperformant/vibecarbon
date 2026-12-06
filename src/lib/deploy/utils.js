@@ -27,7 +27,7 @@ import { makeTempDir, removeTempDir } from '../temp-dir.js';
  * Paths are UNQUOTED on purpose: callers `.split(' ')` this string and spread it
  * into a spawn() argv (no shell), so each token is passed literally — wrapping
  * the path in quotes would make ssh look for a file literally named `"…"` and
- * silently ignore the key/known_hosts. `.vibecarbon/` paths under the project
+ * silently ignore the key/known_hosts. `.carbon8/` paths under the project
  * root contain no spaces.
  *
  * @param {string} sshKeyPath
@@ -91,7 +91,7 @@ export function getBranchName(envName) {
  */
 export async function mergeRemoteDotenv(host, sshOpts, remoteDir, updates) {
   // Holds the server's .env, every secret on it, for the merge.
-  const dir = makeTempDir('vibecarbon-envmerge-');
+  const dir = makeTempDir('carbon8-envmerge-');
   const local = join(dir, '.env');
   try {
     // Pull remote .env
@@ -148,12 +148,9 @@ export function generateSSHKeyPair(keyPath) {
     if (!existsSync(keyDir)) {
       mkdirSync(keyDir, { recursive: true });
     }
-    runCommand(
-      ['ssh-keygen', '-t', 'ed25519', '-f', keyPath, '-N', '', '-C', 'vibecarbon-deploy'],
-      {
-        silent: true,
-      },
-    );
+    runCommand(['ssh-keygen', '-t', 'ed25519', '-f', keyPath, '-N', '', '-C', 'carbon8-deploy'], {
+      silent: true,
+    });
   }
   // Ensure correct permissions for SSH
   chmodSync(keyPath, 0o600);

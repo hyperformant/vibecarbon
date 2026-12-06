@@ -2,7 +2,7 @@
  * Single-ACME-issuer policy, promote half. HTTP-01 challenges go to the
  * address the domain resolves to, so a standby can never pass one; the deploy
  * puts a pilot-standby's Certificate on the self-signed ClusterIssuer and
- * keeps the real one in the `vibecarbon.dev/promote-issuer` annotation.
+ * keeps the real one in the `carbon8.dev/promote-issuer` annotation.
  *   - restorePromotedTls, BEFORE the DNS flip, restores the saved certificate
  *     and re-creates the Certificate on the ACME issuer, so no order is placed;
  *   - promoteAcmeIssuer, AFTER the flip, patches issuerRef back from the
@@ -26,7 +26,7 @@ import { certManagerLeaderStdout } from '../helpers/cert-manager-leader-fixture.
 
 const CERT_JSON = (issuer: string, annotation?: string) =>
   JSON.stringify({
-    metadata: annotation ? { annotations: { 'vibecarbon.dev/promote-issuer': annotation } } : {},
+    metadata: annotation ? { annotations: { 'carbon8.dev/promote-issuer': annotation } } : {},
     spec: { issuerRef: { name: issuer, kind: 'ClusterIssuer' } },
   });
 
@@ -36,7 +36,7 @@ describe('promoteAcmeIssuer', () => {
     const kubectl = vi.fn(async (_ip: string, _key: string, argv: string[]) => {
       calls.push(argv);
       if (argv.includes('get'))
-        return CERT_JSON('vibecarbon-standby-selfsigned', 'letsencrypt-staging');
+        return CERT_JSON('carbon8-standby-selfsigned', 'letsencrypt-staging');
       return '';
     });
     const result = await promoteAcmeIssuer({
@@ -44,11 +44,11 @@ describe('promoteAcmeIssuer', () => {
       sshKeyPath: '/k',
       deps: { kubectl },
     });
-    expect(result.patched).toEqual(['vibecarbon/vibecarbon-tls']);
+    expect(result.patched).toEqual(['carbon8/carbon8-tls']);
     const patch = calls.find((a) => a.includes('patch'));
     expect(patch).toBeDefined();
     expect(patch?.join(' ')).toContain('certificate');
-    expect(patch?.join(' ')).toContain('vibecarbon-tls');
+    expect(patch?.join(' ')).toContain('carbon8-tls');
     expect(JSON.stringify(patch)).toContain('letsencrypt-staging');
   });
 
@@ -108,11 +108,11 @@ describe('promoteAcmeIssuer', () => {
 // ============================================================================
 // TLS certificate reuse, before the DNS flip: the promoted cluster serves the
 // primary's certificate. With a valid snapshot from this env's own issuer,
-// vibecarbon-tls is not re-pointed by a patch (cert-manager would then see a
+// carbon8-tls is not re-pointed by a patch (cert-manager would then see a
 // self-signed Secret and issue): its Certificate is deleted, the snapshot
 // goes into the Secret, and the Certificate comes back on the ACME issuer,
 // finding a Secret that matches it. Without one, nothing is touched until
-// the promote after the flip. vibecarbon-tls is the only Certificate a
+// the promote after the flip. carbon8-tls is the only Certificate a
 // deploy owns.
 // ============================================================================
 
@@ -133,16 +133,16 @@ const SNAP_CRT_B64 = JSON.parse(SNAP).data['tls.crt'] as string;
 const LIVE_STANDBY = k8sSecretJson({
   dnsNames: DNS,
   days: 80,
-  issuerName: 'vibecarbon-standby-selfsigned',
+  issuerName: 'carbon8-standby-selfsigned',
   selfSigned: true,
 });
 
 const LIVE_CERT = (name: string) =>
   JSON.stringify({
-    metadata: { name, annotations: { 'vibecarbon.dev/promote-issuer': TARGET } },
+    metadata: { name, annotations: { 'carbon8.dev/promote-issuer': TARGET } },
     spec: {
       secretName: name,
-      issuerRef: { name: 'vibecarbon-standby-selfsigned', kind: 'ClusterIssuer' },
+      issuerRef: { name: 'carbon8-standby-selfsigned', kind: 'ClusterIssuer' },
       dnsNames: DNS,
     },
   });
@@ -151,7 +151,7 @@ type Call = { via: 'kubectl' | 'quiet'; argv: string[]; opts: Record<string, unk
 
 interface Cluster {
   grafana?: boolean;
-  /** Certificate/vibecarbon-tls is gone (a crash between the delete and the re-create). */
+  /** Certificate/carbon8-tls is gone (a crash between the delete and the re-create). */
   certMissing?: boolean;
   liveSecret?: string;
   failOn?: (argv: string[]) => Error | null;
@@ -170,10 +170,7 @@ function cluster({
     const err = failOn?.(argv);
     if (err) throw err;
     if (argv[0] === 'get' && argv[1] === 'certificate') {
-      if (
-        (argv[2] === 'grafana-tls' && !grafana) ||
-        (argv[2] === 'vibecarbon-tls' && certMissing)
-      ) {
+      if ((argv[2] === 'grafana-tls' && !grafana) || (argv[2] === 'carbon8-tls' && certMissing)) {
         throw new Error('Error from server (NotFound): certificates.cert-manager.io not found');
       }
       return LIVE_CERT(argv[2]);
@@ -261,7 +258,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
     const read = vi.fn(async () => ({ text: SNAP }));
     const { result } = await expectNoKeyLeak(SNAP, () => run(c, { read }));
 
-    expect(result.restored).toEqual(['vibecarbon/vibecarbon-tls']);
+    expect(result.restored).toEqual(['carbon8/carbon8-tls']);
     // The serial it restored (public) rides the result into the failover's line.
     expect(result.tls).toEqual({
       restored: true,
@@ -284,15 +281,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
 
     const m = mutations(c.calls);
     expect(m.map((x) => [x.via, ...x.argv])).toEqual([
-      [
-        'kubectl',
-        'delete',
-        'certificate',
-        'vibecarbon-tls',
-        '-n',
-        'vibecarbon',
-        '--ignore-not-found',
-      ],
+      ['kubectl', 'delete', 'certificate', 'carbon8-tls', '-n', 'carbon8', '--ignore-not-found'],
       ['quiet', 'replace', '-f', '-'],
       ['kubectl', 'apply', '-f', '-'],
     ]);
@@ -308,8 +297,8 @@ describe('restorePromotedTls (before the DNS flip)', () => {
     expect(
       c.calls.filter((x) => x.argv[0] === 'get' && x.argv[1] === 'secret').map((x) => x.via),
     ).toEqual(['quiet']);
-    // No patch of vibecarbon-tls, and no argv anywhere carries certificate data.
-    expect(c.calls.some((x) => x.argv[0] === 'patch' && x.argv.includes('vibecarbon-tls'))).toBe(
+    // No patch of carbon8-tls, and no argv anywhere carries certificate data.
+    expect(c.calls.some((x) => x.argv[0] === 'patch' && x.argv.includes('carbon8-tls'))).toBe(
       false,
     );
     for (const x of c.calls) {
@@ -360,8 +349,8 @@ describe('restorePromotedTls (before the DNS flip)', () => {
     ] as const) {
       const c = cluster();
       const kubectl = vi.fn(async (ip: string, key: string, argv: string[], o?: object) =>
-        argv[0] === 'get' && argv[1] === 'certificate' && argv[2] === 'vibecarbon-tls'
-          ? prodCert('vibecarbon-tls')
+        argv[0] === 'get' && argv[1] === 'certificate' && argv[2] === 'carbon8-tls'
+          ? prodCert('carbon8-tls')
           : c.kubectl(ip, key, argv, o as Record<string, unknown>),
       );
       const result = await restorePromotedTls({
@@ -408,7 +397,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
       expect(result.tls?.restored).toBe(false);
       const after = await promoteAfter(c);
       expect(after.argv).toEqual(await patchPathArgv());
-      expect(after.result.patched).toEqual(['vibecarbon/vibecarbon-tls']);
+      expect(after.result.patched).toEqual(['carbon8/carbon8-tls']);
     },
   );
 
@@ -428,12 +417,12 @@ describe('restorePromotedTls (before the DNS flip)', () => {
     },
   );
 
-  it('touches only vibecarbon-tls, even with a retired grafana-tls on the cluster', async () => {
+  it('touches only carbon8-tls, even with a retired grafana-tls on the cluster', async () => {
     // One certificate per name: grafana-tls is no longer deploy-owned. A
     // leftover one is removed by the reconverge redeploy, never re-pointed.
     const c = cluster({ grafana: true });
     const result = await run(c);
-    expect(result.restored).toEqual(['vibecarbon/vibecarbon-tls']);
+    expect(result.restored).toEqual(['carbon8/carbon8-tls']);
     await promote(c);
     expect(c.calls.some((x) => x.argv.includes('grafana-tls'))).toBe(false);
   });
@@ -457,7 +446,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
         : vi.fn(async () => ({ text: SNAP }));
       const result = await run(c, { read, warn: (m) => warns.push(m) });
       expect(warns).toHaveLength(1);
-      expect(warns[0]).toMatch(/vibecarbon-tls/);
+      expect(warns[0]).toMatch(/carbon8-tls/);
       expect(warns[0]).toMatch(/after the DNS flip/);
       expect(warns[0]).not.toMatch(/BEGIN|PRIVATE KEY/);
       expect(c.calls.some((x) => x.argv[0] === 'patch')).toBe(false);
@@ -465,7 +454,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
       // The patch path runs once DNS points at the promoted cluster.
       const after = await promoteAfter(c);
       expect(after.argv.at(-1)?.[0]).toBe('patch');
-      expect(after.result.patched).toEqual(['vibecarbon/vibecarbon-tls']);
+      expect(after.result.patched).toEqual(['carbon8/carbon8-tls']);
     },
   );
 
@@ -481,8 +470,8 @@ describe('restorePromotedTls (before the DNS flip)', () => {
     });
     expect(warns).toHaveLength(1);
     expect(warns[0]).toMatch(/no Certificate on the promoted cluster until the next deploy/);
-    expect(messages).toEqual(['vibecarbon deploy prod']);
-    expect(c.calls.some((x) => x.argv[0] === 'patch' && x.argv.includes('vibecarbon-tls'))).toBe(
+    expect(messages).toEqual(['carbon8 deploy prod']);
+    expect(c.calls.some((x) => x.argv[0] === 'patch' && x.argv.includes('carbon8-tls'))).toBe(
       false,
     );
     expect(result.restored).toEqual([]);
@@ -513,7 +502,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
       expect(
         c.calls.filter((x) => x.argv[0] === 'get' && x.argv[1] === 'secret').map((x) => x.via),
       ).toEqual(['quiet']);
-      expect(result.restored).toEqual(['vibecarbon/vibecarbon-tls']);
+      expect(result.restored).toEqual(['carbon8/carbon8-tls']);
     });
 
     it('names come in the deploy order, not the Secret order, so the GitOps apply does not conflict', async () => {
@@ -532,7 +521,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
           effectiveIssuer: TARGET,
         }),
       );
-      expect(result.restored).toEqual(['vibecarbon/vibecarbon-tls']);
+      expect(result.restored).toEqual(['carbon8/carbon8-tls']);
     });
 
     it.each([
@@ -553,7 +542,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
       });
       expect(warns).toHaveLength(1);
       expect(warns[0]).toMatch(re);
-      expect(messages).toEqual(['vibecarbon deploy prod']);
+      expect(messages).toEqual(['carbon8 deploy prod']);
       expect(mutations(c.calls)).toEqual([]);
       expect(result.restored).toEqual([]);
     });
@@ -573,8 +562,8 @@ describe('restorePromotedTls (before the DNS flip)', () => {
           message: (m) => messages.push(m),
         });
         expect(warns).toHaveLength(1);
-        expect(warns[0]).toMatch(/vibecarbon\/vibecarbon-tls is missing/);
-        expect(messages).toEqual(['vibecarbon deploy prod']);
+        expect(warns[0]).toMatch(/carbon8\/carbon8-tls is missing/);
+        expect(messages).toEqual(['carbon8 deploy prod']);
         expect(mutations(c.calls)).toEqual([]);
         expect(result.restored).toEqual([]);
       },
@@ -601,7 +590,7 @@ describe('restorePromotedTls (before the DNS flip)', () => {
       };
     };
     const runner = promoteTlsKubectl('203.0.113.9', '/k', { makeQuiet });
-    await runner(['get', 'secret', 'vibecarbon-tls', '-n', 'vibecarbon', '-o', 'json']);
+    await runner(['get', 'secret', 'carbon8-tls', '-n', 'carbon8', '-o', 'json']);
     await runner(['replace', '-f', '-'], { input: '{}' });
     const byTimeout = Object.fromEntries(made.map((r) => [r.timeoutMs, r.calls.map((a) => a[0])]));
     expect(byTimeout).toEqual({ 30000: ['get'], 60000: ['replace'] });
@@ -686,7 +675,7 @@ describe('restorePromotedTls waits for a settled cert-manager leader', () => {
     });
     expect(c.calls.some((x) => x.argv[0] === 'apply')).toBe(false);
     expect(warns.join('\n')).toMatch(/did not settle as leader/);
-    expect(msgs).toEqual(['vibecarbon deploy prod']);
+    expect(msgs).toEqual(['carbon8 deploy prod']);
     expect(result.restored).toEqual([]);
   });
 });

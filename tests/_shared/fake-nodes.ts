@@ -17,7 +17,7 @@ export interface FakeNode {
   ip?: string;
 }
 
-/** The three node kinds of a vibecarbon k3s cluster, as the cluster labels them. */
+/** The three node kinds of a carbon8 k3s cluster, as the cluster labels them. */
 export const MASTER_LABELS = { 'node-role.kubernetes.io/control-plane': 'true' };
 export const DB_LABELS = { dedicated: 'db', 'node-pool': 'db-pool' };
 

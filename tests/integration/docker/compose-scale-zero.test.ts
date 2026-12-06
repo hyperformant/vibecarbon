@@ -9,13 +9,13 @@
  *     `db`, the serving primary's or the replica's);
  *   - the same through the rendered standby-scale.sh and STANDBY_SCALE_FLAG,
  *     the way reconcile.sh runs them, on a standby role file
- *     (.vibecarbon-role/walg-role), and a primary role file brings `b` back
+ *     (.carbon8-role/walg-role), and a primary role file brings `b` back
  *     without recreating `a`.
  *
  * Observed on Docker Compose v5.6.0 (2026-10-21).
  *
  * A throwaway two-service project (`a`, and `b` depending on `a`), each with
- * a container_name as every vibecarbon service has; only its own containers
+ * a container_name as every carbon8 service has; only its own containers
  * and network are removed after.
  */
 import { execFileSync } from 'node:child_process';
@@ -111,12 +111,12 @@ describeDocker(
         );
       compose('up', '-d');
       const aId = idOf(A);
-      mkdirSync(join(dir, '.vibecarbon-role'), { recursive: true });
-      writeFileSync(join(dir, '.vibecarbon-role', 'walg-role'), 'standby\n');
+      mkdirSync(join(dir, '.carbon8-role'), { recursive: true });
+      writeFileSync(join(dir, '.carbon8-role', 'walg-role'), 'standby\n');
       up();
       expect(idOf(B)).toBe('');
       expect(idOf(A)).toBe(aId);
-      writeFileSync(join(dir, '.vibecarbon-role', 'walg-role'), 'primary\n');
+      writeFileSync(join(dir, '.carbon8-role', 'walg-role'), 'primary\n');
       up();
       expect(idOf(B)).not.toBe('');
       expect(idOf(A)).toBe(aId);

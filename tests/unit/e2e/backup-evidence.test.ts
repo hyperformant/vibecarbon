@@ -120,9 +120,9 @@ describe('buildArchiverEvidenceCommand', () => {
 
   it('k8s reads the same two things from the db pod', () => {
     const cmd = buildArchiverEvidenceCommand('myapp', false);
-    expect(cmd).toContain(`kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} --`);
+    expect(cmd).toContain(`kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} --`);
     expect(cmd).toContain('pg_stat_archiver');
-    expect(cmd).toContain(`kubectl -n vibecarbon logs ${DB_POD} -c ${DB_CONTAINER} --tail=400`);
+    expect(cmd).toContain(`kubectl -n carbon8 logs ${DB_POD} -c ${DB_CONTAINER} --tail=400`);
     expect(cmd).toMatch(/WAL_ARCHIVE/);
   });
 });
@@ -136,7 +136,7 @@ describe('buildWalSwitchRemoteCommand', () => {
   it('uses the db pod with an explicit KUBECONFIG on k8s', () => {
     const cmd = buildWalSwitchRemoteCommand('myapp', false);
     expect(cmd).toContain('KUBECONFIG=/etc/rancher/k3s/k3s.yaml');
-    expect(cmd).toContain(`kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} -- bash -c `);
+    expect(cmd).toContain(`kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} -- bash -c `);
   });
 
   it('wraps the probe in exactly one single-quoted word on both seams', () => {
@@ -201,7 +201,7 @@ describe('resolveBackupS3Target', () => {
   });
 
   const write = (config: unknown) =>
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify(config));
+    writeFileSync(join(dir, '.carbon8.json'), JSON.stringify(config));
 
   it('reads bucket/region/endpoint out of the environment block', () => {
     write({
@@ -265,7 +265,7 @@ describe('resolveBackupS3Target', () => {
 
   it('returns null for a missing or unreadable config rather than throwing', () => {
     expect(resolveBackupS3Target(dir, 'e3')).toBeNull();
-    writeFileSync(join(dir, '.vibecarbon.json'), 'not json');
+    writeFileSync(join(dir, '.carbon8.json'), 'not json');
     expect(resolveBackupS3Target(dir, 'e3')).toBeNull();
   });
 });
@@ -312,9 +312,9 @@ describe('runBackupEvidenceChecks', () => {
 
   beforeEach(() => {
     dir = createTempDir('vc-backup-evidence-run-');
-    mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+    mkdirSync(join(dir, '.carbon8'), { recursive: true });
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         environments: { e3: { backupS3: { bucket: 'myapp-backups', region: 'nbg1' } } },
       }),
@@ -524,7 +524,7 @@ describe('runBackupEvidenceChecks', () => {
   });
 
   it('SKIPS (status "skip", never pass) when the deploy configured no backup target at all', async () => {
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify({ environments: { e3: {} } }));
+    writeFileSync(join(dir, '.carbon8.json'), JSON.stringify({ environments: { e3: {} } }));
     const results = await runBackupEvidenceChecks(
       opts({ execRemote: () => probeOutput, probePrefix: async () => true }),
     );

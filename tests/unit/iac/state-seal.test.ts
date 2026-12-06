@@ -259,7 +259,7 @@ describe('sealServerUserData', () => {
 });
 
 /** The ownership labels the programs set on e1's servers (create-timeout.js SERVER_OWNER_LABELS). */
-const OWN = { project: 'proj', environment: 'e1', 'managed-by': 'vibecarbon' };
+const OWN = { project: 'proj', environment: 'e1', 'managed-by': 'carbon8' };
 
 /**
  * `state` with a server create an earlier run left pending, user data
@@ -373,7 +373,7 @@ describe('upStack seals the state after a successful up', () => {
 
     expect(result.outputs).toEqual({});
     expect(warnings).toEqual([
-      "Your servers in e1 are updated, but vibecarbon couldn't seal their user data in the Pulumi state: Pulumi wouldn't encrypt it with this project's state passphrase. " +
+      "Your servers in e1 are updated, but carbon8 couldn't seal their user data in the Pulumi state: Pulumi wouldn't encrypt it with this project's state passphrase. " +
         'It stays in plain text in the state until the next successful deploy seals it.',
     ]);
     expect(warnings.join('\n')).not.toMatch(/can't be recovered|destroy|backup/);
@@ -392,7 +392,7 @@ describe('upStack seals the state after a successful up', () => {
     await expect(upStack('e1', async () => ({}), BASE)).resolves.toBeDefined();
 
     expect(warnings).toEqual([
-      "Your servers in e1 are updated, but vibecarbon couldn't seal their user data in the Pulumi state: state file contains errors. " +
+      "Your servers in e1 are updated, but carbon8 couldn't seal their user data in the Pulumi state: state file contains errors. " +
         'It stays in plain text in the state until the next successful deploy seals it.',
     ]);
     expect(fakePulumi.imports).toEqual([]);
@@ -451,7 +451,7 @@ describe('with a ledger: the history copies, then the seal marker', () => {
     logged.length = 0;
     backendDir = createTempDir('seal-backend-');
     ledgerDir = createTempDir('seal-ledger-');
-    // Never the developer's own ~/.vibecarbon/pulumi-state.
+    // Never the developer's own ~/.carbon8/pulumi-state.
     process.env.PULUMI_BACKEND_URL = `file://${backendDir}`;
     fakePulumi.behaviour.exportStack = () => structuredClone(LEGACY);
   });
@@ -558,7 +558,7 @@ describe('with a ledger: the history copies, then the seal marker', () => {
     expect(sealLines()).toHaveLength(1);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(
-      /^Your servers in e1 are updated and their user data is sealed in the Pulumi state, but vibecarbon couldn't remove the older copies of that state Pulumi keeps in its history, which still hold it in plain text: .*EACCES.*\. The next deploy tries again\.$/,
+      /^Your servers in e1 are updated and their user data is sealed in the Pulumi state, but carbon8 couldn't remove the older copies of that state Pulumi keeps in its history, which still hold it in plain text: .*EACCES.*\. The next deploy tries again\.$/,
     );
     expect(stateSealRecorded(ledger, 'e1')).toBe(false);
   });
@@ -590,7 +590,7 @@ describe('with a ledger: the history copies, then the seal marker', () => {
   });
 });
 
-/** A create of a resource vibecarbon has no lookup for, left unfinished. */
+/** A create of a resource carbon8 has no lookup for, left unfinished. */
 const pendingFirewall = (urnName = 'fw', name = 'proj-e1-firewall') => ({
   type: 'creating',
   resource: {
@@ -655,7 +655,7 @@ function clearingExports(before: unknown, after: unknown) {
 }
 
 const OPENING =
-  'Your servers in e1 are updated, but vibecarbon left their user data in plain text in the Pulumi state.';
+  'Your servers in e1 are updated, but carbon8 left their user data in plain text in the Pulumi state.';
 
 describe('unfinished creates: the deploy clears them itself before it seals (state-pending.js)', () => {
   let ledgerDir: string;
@@ -732,9 +732,9 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(fakePulumi.imports).toEqual([]);
     expect(warnings).toEqual([
       `${OPENING} An earlier run started creating the server proj-e1-worker-1 and didn't finish, ` +
-        'and the state keeps a record of that create, which has to go before vibecarbon can seal it. ' +
+        'and the state keeps a record of that create, which has to go before carbon8 can seal it. ' +
         "proj-e1-worker-1 (id 777) is running in your account without Pulumi tracking it, so you're billed for it " +
-        'and no vibecarbon command will remove it: delete it in your Hetzner Cloud console. ' +
+        'and no carbon8 command will remove it: delete it in your Hetzner Cloud console. ' +
         'Then deploy again: the next deploy clears the record and seals the state.',
     ]);
     expect(logged).toContain(
@@ -771,7 +771,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(warnings).toEqual([]);
     expect(logged).toContain(
       '[pulumi] state seal for e1 leaves alone proj-e1-worker-1 (id 778), proj-e1-worker-1 (id 779), ' +
-        "proj-e1-worker-1 (id 780): same name, but without this environment's ownership labels, so not vibecarbon's",
+        "proj-e1-worker-1 (id 780): same name, but without this environment's ownership labels, so not carbon8's",
     );
     expect(logged).toContain(
       "[pulumi] cleared 1 unfinished create from e1's state: server proj-e1-worker-1",
@@ -799,9 +799,9 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(clears).toEqual([]);
     expect(warnings).toEqual([
       `${OPENING} An earlier run started creating the server proj-e1-web and didn't finish, ` +
-        'and the state keeps a record of that create, which has to go before vibecarbon can seal it. ' +
+        'and the state keeps a record of that create, which has to go before carbon8 can seal it. ' +
         "Keep the server proj-e1-web (id 22): a later run made it again, and it's the one this project uses. " +
-        "vibecarbon can't tell whether the earlier create also made another server named proj-e1-web, so check " +
+        "carbon8 can't tell whether the earlier create also made another server named proj-e1-web, so check " +
         "your Hetzner Cloud console for one and delete it if it's this project's. Another server named " +
         'proj-e1-web would be billing you while it exists. Then deploy again: the next deploy clears the ' +
         'record and seals the state.',
@@ -816,7 +816,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(stateSealRecorded(ledgerIn(ledgerDir), 'e1')).toBe(true);
   });
 
-  it('a create vibecarbon has no lookup for, of a firewall the up made again: that one is named by id as the one to keep, only another is asked about, and the next deploy clears and seals', async () => {
+  it('a create carbon8 has no lookup for, of a firewall the up made again: that one is named by id as the one to keep, only another is asked about, and the next deploy clears and seals', async () => {
     const remade = remadeOver(LEGACY, [pendingFirewall()], ['88']);
     const clears = clearingExports(remade, withOps(remade, []));
 
@@ -827,9 +827,9 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(fakePulumi.imports).toEqual([]);
     expect(warnings).toEqual([
       `${OPENING} An earlier run started creating the firewall proj-e1-firewall and didn't finish, ` +
-        'and the state keeps a record of that create, which has to go before vibecarbon can seal it. ' +
+        'and the state keeps a record of that create, which has to go before carbon8 can seal it. ' +
         "Keep the firewall proj-e1-firewall (id 88): a later run made it again, and it's the one this " +
-        "project uses. vibecarbon can't tell whether the earlier create also made another firewall named " +
+        "project uses. carbon8 can't tell whether the earlier create also made another firewall named " +
         "proj-e1-firewall, so check your Hetzner Cloud console for one and delete it if it's this " +
         "project's. Then deploy again: the next deploy clears the record and seals the state.",
     ]);
@@ -838,7 +838,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
       "can't tell whether that create made the firewall proj-e1-firewall",
     );
     expect(logged).toContain(
-      "[pulumi] state seal for e1 waits on 1 unfinished create: another firewall proj-e1-firewall besides id 88, which vibecarbon can't confirm",
+      "[pulumi] state seal for e1 waits on 1 unfinished create: another firewall proj-e1-firewall besides id 88, which carbon8 can't confirm",
     );
     expect(stateSealRecorded(ledgerIn(ledgerDir), 'e1')).toBe(false);
 
@@ -872,8 +872,8 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(clears).toEqual([]);
     expect(warnings).toEqual([
       `${OPENING} An earlier run started creating the firewall proj-e1-firewall and didn't finish, ` +
-        'and the state keeps a record of that create, which has to go before vibecarbon can seal it. ' +
-        "vibecarbon can't tell whether that create made the firewall proj-e1-firewall, so check your Hetzner Cloud " +
+        'and the state keeps a record of that create, which has to go before carbon8 can seal it. ' +
+        "carbon8 can't tell whether that create made the firewall proj-e1-firewall, so check your Hetzner Cloud " +
         "console for it and delete it if it's this project's. Then deploy again: the next deploy clears the record " +
         'and seals the state.',
     ]);
@@ -905,7 +905,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(
       'Keep the firewall proj-e1-firewall (id 88) and the firewall proj-e1-network (id 89): a later run ' +
-        "made them again, and they're the ones this project uses. vibecarbon can't tell whether the " +
+        "made them again, and they're the ones this project uses. carbon8 can't tell whether the " +
         'earlier creates also made another firewall named proj-e1-firewall or another firewall named ' +
         "proj-e1-network, so check your Hetzner Cloud console for those and delete any that are this project's.",
     );
@@ -927,7 +927,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(fakePulumi.imports).toEqual([]);
     expect(warnings).toEqual([
       `${OPENING} An earlier run started creating the server proj-e1-worker-1 and didn't finish. ` +
-        'Before it drops the record of that create, vibecarbon checks whether that server exists, and the check failed ' +
+        'Before it drops the record of that create, carbon8 checks whether that server exists, and the check failed ' +
         "(Hetzner Cloud couldn't say whether the server proj-e1-worker-1 exists: it answered HTTP 503). " +
         'The next deploy checks again.',
     ]);
@@ -948,7 +948,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(fakePulumi.imports).toEqual([]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(
-      /^Your servers in e1 are updated, but vibecarbon couldn't seal their user data in the Pulumi state: /,
+      /^Your servers in e1 are updated, but carbon8 couldn't seal their user data in the Pulumi state: /,
     );
     expect(stateSealRecorded(ledger, 'e1')).toBe(false);
   });
@@ -966,7 +966,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(clears).toHaveLength(1);
     expect(fakePulumi.imports).toEqual([]);
     expect(warnings).toEqual([
-      "Your servers in e1 are updated, but vibecarbon couldn't seal their user data in the Pulumi state: " +
+      "Your servers in e1 are updated, but carbon8 couldn't seal their user data in the Pulumi state: " +
         'its state still records 1 unfinished operation after Pulumi cleared them. ' +
         'It stays in plain text in the state until the next successful deploy seals it.',
     ]);
@@ -983,7 +983,7 @@ describe('unfinished creates: the deploy clears them itself before it seals (sta
     expect(clears).toEqual([]);
     expect(fakePulumi.imports).toEqual([]);
     expect(warnings).toEqual([
-      "Your servers in e1 are updated, but vibecarbon couldn't seal their user data in the Pulumi state: " +
+      "Your servers in e1 are updated, but carbon8 couldn't seal their user data in the Pulumi state: " +
         "the deploy named no provider to ask which servers e1's unfinished creates left running. " +
         'It stays in plain text in the state until the next successful deploy seals it.',
     ]);

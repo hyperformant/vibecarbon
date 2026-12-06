@@ -36,7 +36,7 @@ import {
 } from '../../../src/lib/state-passphrase.js';
 import { STATE_ERROR_CORPUS } from './fixtures/state-error-corpus.js';
 
-// classifyK3sTokenProbe is the seam that decides what `vibecarbon scale`
+// classifyK3sTokenProbe is the seam that decides what `carbon8 scale`
 // (k8s mode) does after probing the prior stack outputs for a recoverable
 // k3sToken. The probe-and-replay path was added in PR 1AM to keep
 // userData hashes stable across deploy/scale; HA initially regressed
@@ -134,7 +134,7 @@ describe('classifyK3sTokenProbe', () => {
       expect(err.cause).toBe(cause);
       expect(err.message).toBe(
         "Couldn't read your k3s join token for e4-primary from its Pulumi state: S3 backend unreachable. " +
-          'vibecarbon stopped before creating or changing any of its servers, because a different token would leave new nodes unable to join your cluster. ' +
+          'carbon8 stopped before creating or changing any of its servers, because a different token would leave new nodes unable to join your cluster. ' +
           'You can run this again safely.',
       );
       expect(err.message).not.toContain('retry attempt 3');
@@ -253,10 +253,10 @@ describe('classifyK3sTokenProbe on what getStackOutputs really throws', () => {
   const read = async () => {
     const projectDir = createTempDir('probe-classify-contract-');
     writeFileSync(
-      join(projectDir, '.vibecarbon.json'),
+      join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
     __resetStatePassphraseForTests();
     return getStackOutputs('e4-primary', async () => ({}), {
       projectName: 'proj',

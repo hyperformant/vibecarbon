@@ -299,8 +299,8 @@ async function haK8sProvisionClusters(ctx) {
   // failed before its infra came up.
   const primaryInfra = Promise.withResolvers();
   const standbyInfra = Promise.withResolvers();
-  // The `vibecarbon` namespace, signalled by each cluster's onNamespaceReady
-  // (right after applyVibecarbonSecrets creates it). The transport's gateways
+  // The `carbon8` namespace, signalled by each cluster's onNamespaceReady
+  // (right after applyCarbon8Secrets creates it). The transport's gateways
   // are applied into it, so early prep starts once both have fired. Settled
   // by the deploy's own settlement too, like the infra signals.
   const namespaceReady = { primary: Promise.withResolvers(), standby: Promise.withResolvers() };
@@ -739,7 +739,7 @@ async function haK8sConfigureReplication(ctx) {
   //
   // An HA deploy whose standby isn't verifiably streaming FAILS by default.
   // Warm-standby / degraded DR is not silently accepted — a deploy that
-  // reports `deployed` must have a real replica. `vibecarbon deploy
+  // reports `deployed` must have a real replica. `carbon8 deploy
   // -allow-degraded` (options.allowDegraded) opts into finalizing the env in a
   // DEGRADED (warm-standby) state instead. k8s-HA replication is
   // fragility-prone (memory: project_replication_broken), so this gate can
@@ -851,7 +851,7 @@ async function haK8sVerifyStreaming(ctx) {
     p.log.warn(
       'DEGRADED HA: the standby is not streaming from the primary. Disaster recovery ' +
         'is NOT guaranteed; the standby is a warm/cold spare that may be missing recent ' +
-        'writes. You proceeded with -allow-degraded; resync with `vibecarbon deploy` (no ' +
+        'writes. You proceeded with -allow-degraded; resync with `carbon8 deploy` (no ' +
         '-allow-degraded) once the replication issue is resolved.',
     );
   }
@@ -898,7 +898,7 @@ async function haK8sCopyStandbyImage(ctx) {
     s.stop('Standby image MISSING, continuing (-allow-degraded)');
     p.log.warn(
       `DEGRADED HA: ${/[.?!]$/.test(err.message) ? err.message : `${err.message}.`} The standby cannot start the app, so failover refuses ` +
-        'it. You proceeded with -allow-degraded; rerun `vibecarbon deploy` to copy the image.',
+        'it. You proceeded with -allow-degraded; rerun `carbon8 deploy` to copy the image.',
     );
   }
 }
@@ -972,7 +972,7 @@ async function haK8sUpdateDns(ctx) {
   if (!early || early.primaryIp !== target('primary') || early.standbyIp !== target('standby')) {
     await writeK8sHaRecords(ctx, ctx.nodes);
   }
-  p.log.info('DNS configured, use `vibecarbon failover` to switch regions');
+  p.log.info('DNS configured, use `carbon8 failover` to switch regions');
 }
 
 /** A cluster's summary line: its ingress IP, and its master's when that differs. */
@@ -1013,9 +1013,7 @@ async function haK8sFinalize(ctx) {
   );
 
   p.note(
-    [`${c.dim('vibecarbon failover <env>')}`, `${c.dim('vibecarbon failover <env> -dry')}`].join(
-      '\n',
-    ),
+    [`${c.dim('carbon8 failover <env>')}`, `${c.dim('carbon8 failover <env> -dry')}`].join('\n'),
     'Failover Commands',
   );
 }

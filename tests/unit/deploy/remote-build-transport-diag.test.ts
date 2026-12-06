@@ -107,6 +107,6 @@ describe('ssh wrapper connection discipline', () => {
     expect(wrapper).toMatch(/ControlMaster=auto/);
     expect(wrapper).toMatch(/ControlPath=/);
     expect(wrapper).toMatch(/BatchMode=yes/);
-    expect(src, 'mux dir must be provided to the wrapper env').toMatch(/VIBECARBON_SSH_MUX/);
+    expect(src, 'mux dir must be provided to the wrapper env').toMatch(/CARBON8_SSH_MUX/);
   });
 });

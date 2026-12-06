@@ -10,10 +10,10 @@ describe('realProject', () => {
     projects = [];
   });
 
-  it('produces a real vibecarbon project (has .vibecarbon.json + package.json)', () => {
+  it('produces a real carbon8 project (has .carbon8.json + package.json)', () => {
     const p = realProject();
     projects.push(p);
-    expect(existsSync(join(p, '.vibecarbon.json'))).toBe(true);
+    expect(existsSync(join(p, '.carbon8.json'))).toBe(true);
     expect(existsSync(join(p, 'package.json'))).toBe(true);
   }, 120_000);
 
@@ -25,10 +25,10 @@ describe('realProject', () => {
     expect(pkg.scripts['dev:stop']).toBeDefined();
   }, 120_000);
 
-  it('withDeployedState writes .vibecarbon/<env>.json', () => {
+  it('withDeployedState writes .carbon8/<env>.json', () => {
     const p = realProject({ envs: ['prod'], withDeployedState: true });
     projects.push(p);
-    expect(existsSync(join(p, '.vibecarbon', 'prod.json'))).toBe(true);
+    expect(existsSync(join(p, '.carbon8', 'prod.json'))).toBe(true);
   }, 120_000);
 
   it('two clones are independent — mutating one does not affect other', () => {

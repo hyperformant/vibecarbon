@@ -2,7 +2,7 @@
 
 ## Incident
 
-`vibecarbon deploy` (vibecarbon.com, compose/Hetzner) failed at
+`carbon8 deploy` (carbon8.dev, compose/Hetzner) failed at
 `run-migrations`:
 
 ```
@@ -33,10 +33,10 @@ because the runner applied statements without a transaction.
 
 1. **Schema delivery has no path to existing projects (structural).**
    the migrations folder is in `NEVER_PATTERNS` (`src/lib/upgrade-policy.js`), so
-   `vibecarbon upgrade` never delivers new template migrations. Correct for
+   `carbon8 upgrade` never delivers new template migrations. Correct for
    *existing* files (user schema is user code); wrong for template migrations
    the project has never seen: those are pure additions.
-2. **Hand-mirroring is partial by nature.** vibecarbon-web's `src/` tracks the
+2. **Hand-mirroring is partial by nature.** carbon8-web's `src/` tracks the
    template via mirror commits, but nobody mirrors the migrations folder:
    code and schema advanced independently for six template migrations, and
    nothing detects the divergence.
@@ -60,7 +60,7 @@ because the runner applied statements without a transaction.
 
 **Done (this incident):**
 
-- vibecarbon-web `5ce1c39`: back-filled template migrations `00002_theme` –
+- carbon8-web `5ce1c39`: back-filled template migrations `00002_theme` –
   `00007` (all idempotent; verified no filename collision with the local
   `00002_purchases.sql`). Deploy unblocked.
 - All three migration runners now pass `--single-transaction` so each
@@ -74,7 +74,7 @@ because the runner applied statements without a transaction.
 
 **Queued (the hardening this class deserves, in priority order):**
 
-1. **`vibecarbon upgrade` delivers missing template migrations**: refine
+1. **`carbon8 upgrade` delivers missing template migrations**: refine
    the migrations folder from `never` to add-only: offer template
    migration files the project lacks (never modify or overwrite ones it has,
    never touch non-template files). Kills the whole class for every

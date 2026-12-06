@@ -1,5 +1,5 @@
 /**
- * Spawn the vibecarbon CLI as a child process and capture its result.
+ * Spawn the carbon8 CLI as a child process and capture its result.
  *
  * The harness deliberately uses spawnSync (not exec) so child stdio is
  * piped — no shell-quoting hazards. ANSI is stripped from stdout/stderr
@@ -24,13 +24,13 @@ const CLI_PATH = join(REPO_ROOT, 'src', 'cli.js');
 
 /**
  * Per-process fake HOME, so CLI children never read or write the developer's
- * real ~/.vibecarbon.
+ * real ~/.carbon8.
  */
 let FAKE_HOME: string | null = null;
 function getFakeHome(): string {
   if (FAKE_HOME) return FAKE_HOME;
-  FAKE_HOME = createTempDir('vibecarbon-fake-home-');
-  mkdirSync(join(FAKE_HOME, '.vibecarbon'), { recursive: true });
+  FAKE_HOME = createTempDir('carbon8-fake-home-');
+  mkdirSync(join(FAKE_HOME, '.carbon8'), { recursive: true });
   return FAKE_HOME;
 }
 
@@ -84,12 +84,12 @@ function childEnv(opts: RunOptions): NodeJS.ProcessEnv {
     NO_COLOR: '1',
     FORCE_COLOR: '0',
     // Point HOME at a per-process tmp so CLI children never touch the
-    // developer's real ~/.vibecarbon.
+    // developer's real ~/.carbon8.
     HOME: getFakeHome(),
     // A closed port by default: the CLI's telemetry and update-check calls
     // fail fast and are swallowed, instead of reporting test runs to
-    // production vibecarbon.com.
-    VIBECARBON_API_BASE: opts.apiBase ?? 'http://127.0.0.1:9',
+    // production carbon8.dev.
+    CARBON8_API_BASE: opts.apiBase ?? 'http://127.0.0.1:9',
     // Prepend exec stub binPath so calls to ssh/docker/kubectl/etc.
     // hit the stub log, not real binaries.
     ...(opts.execStubs ? { PATH: `${opts.execStubs.binPath}:${process.env.PATH ?? ''}` } : {}),

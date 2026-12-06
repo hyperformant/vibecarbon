@@ -17,12 +17,12 @@ import { createTempDir } from '../../_shared/temp-dir.js';
  * image from the operator any more.
  */
 function harness(role?: 'primary' | 'standby', extra: Record<string, unknown> = {}) {
-  // StateTracker writes under process.cwd()/.vibecarbon (state.js:26).
+  // StateTracker writes under process.cwd()/.carbon8 (state.js:26).
   vi.spyOn(process, 'cwd').mockReturnValue(createTempDir('vc-deliver-'));
   // The build tags the image for no particular cluster; deliverAppImage
   // retags it for the master's registry once the master's private IP is known.
   const buildAppImage = vi.fn(async () => ({
-    tag: 'vibecarbon-local/quorum:built',
+    tag: 'carbon8-local/quorum:built',
     gitSha: 'abc',
     isDirty: false,
   }));
@@ -245,13 +245,13 @@ describe('deliverAppImage: takes the early build and retags it for the registry'
 
   it('uses the early build, builds nothing itself, and records the registry tag', async () => {
     const h = harness('primary', { masterPrivateIp: '10.110.0.2' });
-    const early = earlyOf(Promise.resolve(built('vibecarbon-local/quorum:early')));
+    const early = earlyOf(Promise.resolve(built('carbon8-local/quorum:early')));
     await expect(deliverAppImage({ ...h.args, early })).resolves.toBe(
       '10.110.0.2:5000/quorum:early',
     );
     expect(h.buildAppImage).not.toHaveBeenCalled();
     expect(h.tagImage).toHaveBeenCalledExactlyOnceWith(
-      'vibecarbon-local/quorum:early',
+      'carbon8-local/quorum:early',
       '10.110.0.2:5000/quorum:early',
     );
     expect(h.onImageBuilt).toHaveBeenCalledExactlyOnceWith('10.110.0.2:5000/quorum:early');
@@ -268,10 +268,7 @@ describe('deliverAppImage: takes the early build and retags it for the registry'
       sourceDigest: 'edited-during-provisioning',
       buildArgsDigest: 'b',
     });
-    const early = earlyOf(
-      Promise.resolve(built('vibecarbon-local/quorum:early')),
-      'at-build-start',
-    );
+    const early = earlyOf(Promise.resolve(built('carbon8-local/quorum:early')), 'at-build-start');
     await deliverAppImage({ ...h.args, early });
     const state = h.args.state as InstanceType<typeof StateTracker>;
     expect(state.shouldSkip('k3s-build', { ...early.inputs, masterPrivateIp: '10.0.1.1' })).toBe(
@@ -304,7 +301,7 @@ describe('deliverAppImage: takes the early build and retags it for the registry'
     await expect(deliverAppImage(h.args)).resolves.toBe('10.0.1.1:5000/quorum:built');
     expect(h.buildAppImage).toHaveBeenCalledExactlyOnceWith('/p', 'quorum', false);
     expect(h.tagImage).toHaveBeenCalledExactlyOnceWith(
-      'vibecarbon-local/quorum:built',
+      'carbon8-local/quorum:built',
       '10.0.1.1:5000/quorum:built',
     );
   });

@@ -1,7 +1,7 @@
 /**
- * `vibecarbon upgrade` refreshes the files of every add-on the project
+ * `carbon8 upgrade` refreshes the files of every add-on the project
  * installed, read from the CLI's bundled `services/<name>/` through that
- * add-on's manifest `files` map (the same map `vibecarbon add` copies by).
+ * add-on's manifest `files` map (the same map `carbon8 add` copies by).
  * Before, upgrade walked carbon/ only, so an add-on's k8s and compose files
  * stayed as `add` wrote them forever: the observability add-on kept issuing
  * the grafana-tls certificate on every project that added it before the
@@ -47,7 +47,7 @@ function fakeServices(): string {
 }
 
 describe('installedAddonNames', () => {
-  it('lists the services in .vibecarbon.json that ship a manifest, sorted', () => {
+  it('lists the services in .carbon8.json that ship a manifest, sorted', () => {
     const config = { services: { redis: {}, observability: {}, cicd: { owner: 'o' } } };
     expect(installedAddonNames(config, SERVICES)).toEqual(['observability', 'redis']);
     expect(installedAddonNames({}, SERVICES)).toEqual([]);
@@ -137,7 +137,7 @@ describe('addonOwnedPaths', () => {
 });
 
 /**
- * Hardening: service names come from the project's .vibecarbon.json, which a
+ * Hardening: service names come from the project's .carbon8.json, which a
  * cloned project controls, and manifest paths are joined into file paths.
  * Nothing may read outside the add-on's own bundled directory or write
  * outside the project.

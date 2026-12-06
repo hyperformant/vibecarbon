@@ -1,5 +1,5 @@
 # Redis - In-memory data store
-# Added via: vibecarbon add redis
+# Added via: carbon8 add redis
 
 services:
   # Wire the app's Redis consumers to this container. Without REDIS_URL the
@@ -21,7 +21,7 @@ services:
     volumes:
       - redis_data:/data
     networks:
-      - vibecarbon-network
+      - carbon8-network
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s

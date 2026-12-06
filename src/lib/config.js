@@ -17,19 +17,19 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { vibecarbonHome } from './vibecarbon-home.js';
+import { carbon8Home } from './carbon8-home.js';
 
 /**
  * The project config's file name. Only this module builds its path, and only
  * updateProjectConfig writes it (census: tests/unit/config/no-stale-save-census.test.ts).
  */
-export const CONFIG_FILE = '.vibecarbon.json';
+export const CONFIG_FILE = '.carbon8.json';
 
 /**
  * The project's state file: what deploys and this machine record. It sits in
- * the git-ignored `.vibecarbon/` directory, so it is never committed.
+ * the git-ignored `.carbon8/` directory, so it is never committed.
  */
-export const STATE_FILE = join('.vibecarbon', 'state.json');
+export const STATE_FILE = join('.carbon8', 'state.json');
 
 /**
  * Which file owns each top-level key of the project config. Callers read and
@@ -38,7 +38,7 @@ export const STATE_FILE = join('.vibecarbon', 'state.json');
  * (census: tests/unit/config/project-key-census.test.ts).
  */
 export const PROJECT_KEY_OWNER = Object.freeze({
-  // committed: .vibecarbon.json
+  // committed: .carbon8.json
   projectName: 'config',
   projectId: 'config',
   bucketSalt: 'config',
@@ -51,7 +51,7 @@ export const PROJECT_KEY_OWNER = Object.freeze({
   cicdEnabled: 'config',
   github: 'config',
   stateStore: 'config', // where the state file's copy lives (lib/state-copy.js)
-  // not committed: .vibecarbon/state.json
+  // not committed: .carbon8/state.json
   environments: 'state',
   destroyedEnvironments: 'state',
   operatorCidrs: 'state',
@@ -98,14 +98,14 @@ function mergeStateFile(config, cwd) {
     if (!Object.hasOwn(config, key)) continue;
     if (!Object.hasOwn(PROJECT_KEY_OWNER, key)) {
       throw new Error(
-        `"${key}" is in both ${CONFIG_FILE} and ${STATE_FILE}, and it is not a key vibecarbon ` +
+        `"${key}" is in both ${CONFIG_FILE} and ${STATE_FILE}, and it is not a key carbon8 ` +
           'keeps. Remove it from both, then run this again.',
       );
     }
     const [keeper, other] =
       PROJECT_KEY_OWNER[key] === 'config' ? [CONFIG_FILE, STATE_FILE] : [STATE_FILE, CONFIG_FILE];
     throw new Error(
-      `"${key}" is in both ${CONFIG_FILE} and ${STATE_FILE}. vibecarbon keeps it in ${keeper}, ` +
+      `"${key}" is in both ${CONFIG_FILE} and ${STATE_FILE}. carbon8 keeps it in ${keeper}, ` +
         `so remove it from ${other}, then run this again.`,
     );
   }
@@ -113,8 +113,8 @@ function mergeStateFile(config, cwd) {
 }
 
 /**
- * The project config as written: .vibecarbon.json merged with the state
- * file. Null when there is no .vibecarbon.json.
+ * The project config as written: .carbon8.json merged with the state
+ * file. Null when there is no .carbon8.json.
  *
  * @param {string} [cwd]
  * @returns {object|null}
@@ -127,7 +127,7 @@ export function readProjectConfigFile(cwd = process.cwd()) {
 
 /**
  * The project config of `cwd`, or null when it is not a project (no
- * .vibecarbon.json). Nothing is made up from other files.
+ * .carbon8.json). Nothing is made up from other files.
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
  * @returns {object|null}
@@ -234,7 +234,7 @@ function breakStaleLock(lockPath, stale) {
 }
 
 /**
- * Take `.vibecarbon.json.lock` (O_EXCL, so exactly one process wins across
+ * Take `.carbon8.json.lock` (O_EXCL, so exactly one process wins across
  * terminals), waiting up to `timeoutMs` for a live holder. A lock whose holder
  * pid is dead is broken. Returns the release.
  */
@@ -258,16 +258,16 @@ function acquireConfigLock(lockPath, timeoutMs) {
       }
       if (Date.now() >= deadline) {
         throw new Error(
-          `${lockPath} is held by pid ${holder.pid ?? 'unknown'} (another vibecarbon command ` +
+          `${lockPath} is held by pid ${holder.pid ?? 'unknown'} (another carbon8 command ` +
             `writing the project config); waited ${Math.round(timeoutMs / 1000)}s. ` +
-            'If no vibecarbon command is running, delete the lock file and rerun.',
+            'If no carbon8 command is running, delete the lock file and rerun.',
         );
       }
       if (!noticed && Date.now() - startedAt >= CONFIG_LOCK_NOTICE_MS) {
         noticed = true;
         process.stderr.write(
           `waiting for ${lockPath}, held by pid ${holder.pid ?? 'unknown'} ` +
-            `(another vibecarbon command is writing the project config)\n`,
+            `(another carbon8 command is writing the project config)\n`,
         );
       }
       sleepSync(CONFIG_LOCK_POLL_MS);
@@ -291,7 +291,7 @@ function acquireConfigLock(lockPath, timeoutMs) {
  * directory, fsync, rename over the file, fsync the directory. A crash at any
  * point leaves either the old file or the new one, never a truncated one. The
  * file keeps its permission bits (set with fchmod, so the umask cannot narrow
- * them). A symlinked .vibecarbon.json is replaced by a regular file holding
+ * them). A symlinked .carbon8.json is replaced by a regular file holding
  * the new config; the link's target is left as it was.
  * Internal: every write goes through updateProjectConfig.
  */
@@ -302,7 +302,7 @@ function saveProjectConfig(file, config, cwd) {
 /** The atomic write under saveProjectConfig, for content that is already bytes. */
 function writeProjectFile(file, content, cwd) {
   const configPath = join(cwd, file);
-  // .vibecarbon/ may not exist before the first state write.
+  // .carbon8/ may not exist before the first state write.
   mkdirSync(dirname(configPath), { recursive: true });
   const tmpPath = `${configPath}.tmp`;
   // Keep the file's mode: the rename replaces the inode.
@@ -341,7 +341,7 @@ function writeProjectFile(file, content, cwd) {
  * The one way to change the project config: under the cross-process lock,
  * reload both files, apply `mutator` to the merged object, split the result
  * by PROJECT_KEY_OWNER and atomically write each file that changed.
- * .vibecarbon.json goes first: a crash between a destroy's two writes then
+ * .carbon8.json goes first: a crash between a destroy's two writes then
  * leaves the environment listed for a rerun to finish, never gone with the
  * old bucket name still in use.
  * The mutator gets the fresh config and changes it in place or returns a
@@ -372,7 +372,7 @@ export function updateProjectConfig(
     }
     const { rev, state, merged: current } = mergeStateFile(onDisk, cwd);
     // Taken before the mutator runs: it changes these objects in place. A
-    // missing .vibecarbon.json always counts as changed, so a state file never
+    // missing .carbon8.json always counts as changed, so a state file never
     // exists without it (the reader takes that for "no project").
     const was = {
       config: hasConfigFile ? JSON.stringify(onDisk) : null,
@@ -394,7 +394,7 @@ export function updateProjectConfig(
       if (!Object.hasOwn(PROJECT_KEY_OWNER, key)) {
         // `state` is the state file as read: the mutator changes `current`, never it.
         throw new Error(
-          `"${key}" is not a key vibecarbon keeps, so the project config was not saved. ` +
+          `"${key}" is not a key carbon8 keeps, so the project config was not saved. ` +
             `Remove it from ${Object.hasOwn(state, key) ? STATE_FILE : CONFIG_FILE}, then run this again.`,
         );
       }
@@ -489,15 +489,15 @@ export function loadS3Config(envName, cwd = process.cwd()) {
 }
 
 // ============================================================================
-// GLOBAL PROJECT REGISTRY (~/.vibecarbon/projects.json)
+// GLOBAL PROJECT REGISTRY (~/.carbon8/projects.json)
 // ============================================================================
 
 /**
  * Ensure the global config directory exists with secure permissions
  *
- * @param {string} [configDir] - Config directory (default: ~/.vibecarbon/)
+ * @param {string} [configDir] - Config directory (default: ~/.carbon8/)
  */
-function ensureConfigDir(configDir = vibecarbonHome()) {
+function ensureConfigDir(configDir = carbon8Home()) {
   if (!existsSync(configDir)) {
     mkdirSync(configDir, { recursive: true, mode: 0o700 });
   }
@@ -519,7 +519,7 @@ function isProjectRecord(entry) {
  * @param {string} [configDir] - Config directory for testability
  * @returns {{ projects: Array<{ name: string, path: string, createdAt: string, updatedAt: string }> }}
  */
-export function loadGlobalRegistry(configDir = vibecarbonHome()) {
+export function loadGlobalRegistry(configDir = carbon8Home()) {
   const registryPath = join(configDir, 'projects.json');
   if (!existsSync(registryPath)) {
     return { projects: [] };
@@ -550,7 +550,7 @@ export function loadGlobalRegistry(configDir = vibecarbonHome()) {
  * @param {string} projectPath - Project directory path
  * @param {string} [configDir] - Config directory for testability
  */
-export function registerProject(name, projectPath, configDir = vibecarbonHome()) {
+export function registerProject(name, projectPath, configDir = carbon8Home()) {
   ensureConfigDir(configDir);
   const absPath = resolve(projectPath);
   const registry = loadGlobalRegistry(configDir);
@@ -574,7 +574,7 @@ export function registerProject(name, projectPath, configDir = vibecarbonHome())
  *
  * @param {string} [configDir] - Config directory for testability
  */
-export function cleanStaleProjects(configDir = vibecarbonHome()) {
+export function cleanStaleProjects(configDir = carbon8Home()) {
   const registry = loadGlobalRegistry(configDir);
   const before = registry.projects.length;
   registry.projects = registry.projects.filter((p) => existsSync(p.path));
@@ -600,12 +600,12 @@ export function hasDockerCompose(cwd = process.cwd()) {
 }
 
 /**
- * Walk up from `startDir` looking for the root of the Vibecarbon project it
+ * Walk up from `startDir` looking for the root of the Carbon8 project it
  * sits inside, and return that directory (null once the filesystem root is
  * reached). `startDir` itself is checked first.
  *
  * The same predicate as `assertInProjectDir`, applied upward: the directory
- * carries `.vibecarbon.json` and `docker-compose.yml`.
+ * carries `.carbon8.json` and `docker-compose.yml`.
  *
  * @param {string} [startDir] - Directory to start from
  * @returns {string|null} - Absolute project root, or null if there is none

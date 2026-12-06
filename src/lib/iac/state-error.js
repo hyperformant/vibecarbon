@@ -314,10 +314,10 @@ export function classifyStateError({ message } = {}) {
  */
 export function passphraseMadeThisRunText(subject, then) {
   return (
-    "vibecarbon made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, " +
+    "carbon8 made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, " +
     `and that new passphrase can't read ${subject}. ` +
-    "If the project has one, pull the latest .vibecarbon.json (dropping the `stateEncryption` entry this run wrote) and copy the project's " +
-    `VIBECARBON_STATE_PASSPHRASE into .env.local in place of the new one, then ${then}.`
+    "If the project has one, pull the latest .carbon8.json (dropping the `stateEncryption` entry this run wrote) and copy the project's " +
+    `CARBON8_STATE_PASSPHRASE into .env.local in place of the new one, then ${then}.`
   );
 }
 
@@ -329,7 +329,7 @@ export function passphraseMadeThisRunText(subject, then) {
  * has, a backup before the destroy that still works without the state.
  *
  * Carries the raw Pulumi failure as `cause`. Pulumi's own text advises
- * setting PULUMI_CONFIG_PASSPHRASE, which vibecarbon overrides with the
+ * setting PULUMI_CONFIG_PASSPHRASE, which carbon8 overrides with the
  * project's value, so it belongs in the log, not in front of the operator.
  */
 export class StateUndecryptableError extends Error {
@@ -344,12 +344,12 @@ export class StateUndecryptableError extends Error {
     const environment = environmentOfStack(stackName);
     const lead = madeThisRun
       ? passphraseMadeThisRunText(`the Pulumi state for ${stackName}`, 'run this again')
-      : `vibecarbon can't decrypt the Pulumi state for ${stackName} with this project's passphrase. ` +
-        'If a teammate deployed this project, pull the latest .vibecarbon.json and copy their VIBECARBON_STATE_PASSPHRASE into .env.local. Then run this again.';
+      : `carbon8 can't decrypt the Pulumi state for ${stackName} with this project's passphrase. ` +
+        'If a teammate deployed this project, pull the latest .carbon8.json and copy their CARBON8_STATE_PASSPHRASE into .env.local. Then run this again.';
     super(
       `${lead} ` +
         "If it was written with a passphrase nobody has any more, that state can't be recovered. " +
-        `Run \`vibecarbon backup ${environment}\` first to keep a copy of your database, then \`vibecarbon destroy ${environment}\` removes the servers so you can deploy again.`,
+        `Run \`carbon8 backup ${environment}\` first to keep a copy of your database, then \`carbon8 destroy ${environment}\` removes the servers so you can deploy again.`,
       errorOptions,
     );
     this.name = 'StateUndecryptableError';

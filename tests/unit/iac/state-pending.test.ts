@@ -37,8 +37,8 @@ const withOps = (ops: unknown[], resources: unknown[] = []) => ({
 
 // The ownership labels every program sets on its servers (create-timeout.js
 // SERVER_OWNER_LABELS beside project and environment).
-const OWNER = { 'managed-by': 'vibecarbon', project: 'p', environment: 'e1' };
-const OWNER_TAGS = ['project:p', 'environment:e1', 'managed-by:vibecarbon', 'role:compose'];
+const OWNER = { 'managed-by': 'carbon8', project: 'p', environment: 'e1' };
+const OWNER_TAGS = ['project:p', 'environment:e1', 'managed-by:carbon8', 'role:compose'];
 
 describe('recordedOwnership', () => {
   it('reads the ownership keys the destroy sweep reads too', () => {
@@ -49,10 +49,7 @@ describe('recordedOwnership', () => {
     expect(recordedOwnership({ labels: { ...OWNER, role: 'compose' } }, 'labels')).toEqual(OWNER);
     expect(recordedOwnership({ tags: OWNER_TAGS }, 'tags')).toEqual(OWNER);
     expect(
-      recordedOwnership(
-        { tags: ['project:p:x', 'environment:e1', 'managed-by:vibecarbon'] },
-        'tags',
-      ),
+      recordedOwnership({ tags: ['project:p:x', 'environment:e1', 'managed-by:carbon8'] }, 'tags'),
     ).toEqual({ ...OWNER, project: 'p:x' });
   });
 
@@ -60,7 +57,7 @@ describe('recordedOwnership', () => {
     ['no labels at all', {}, 'labels'],
     ['no labels input for the type', { labels: OWNER }, undefined],
     ['the labels under another input', { tags: OWNER_TAGS }, 'labels'],
-    ['no environment', { labels: { 'managed-by': 'vibecarbon', project: 'p' } }, 'labels'],
+    ['no environment', { labels: { 'managed-by': 'carbon8', project: 'p' } }, 'labels'],
     ['managed by something else', { labels: { ...OWNER, 'managed-by': 'terraform' } }, 'labels'],
     ['an empty project', { labels: { ...OWNER, project: '' } }, 'labels'],
     ['a value that is not text', { labels: { ...OWNER, project: 7 } }, 'labels'],
@@ -106,7 +103,7 @@ describe('classifyPendingCreates', () => {
     },
   );
 
-  it('a server create without its ownership labels is one vibecarbon can only tell the user about', () => {
+  it('a server create without its ownership labels is one carbon8 can only tell the user about', () => {
     const { servers, others } = classifyPendingCreates(
       withOps([
         create('digitalocean:index/droplet:Droplet', 'web', { name: 'p-e1-web', userData: TOKEN }),
@@ -137,7 +134,7 @@ describe('classifyPendingCreates', () => {
     expect(JSON.stringify(others)).not.toContain(TOKEN);
   });
 
-  it('anything else is a create vibecarbon has no lookup for, named by its type and the name its console shows', () => {
+  it('anything else is a create carbon8 has no lookup for, named by its type and the name its console shows', () => {
     const { servers, others } = classifyPendingCreates(
       withOps([
         create('hcloud:index/firewall:Firewall', 'fw', { name: 'p-e1-firewall' }),
@@ -436,7 +433,7 @@ describe('the record of what the user was told (pendingReported)', () => {
 
 describe('what the user reads', () => {
   const OPENING =
-    'Your servers in e1 are updated, but vibecarbon left their user data in plain text in the Pulumi state.';
+    'Your servers in e1 are updated, but carbon8 left their user data in plain text in the Pulumi state.';
 
   it('servers of ours running untracked and a resource it can look up neither, together', () => {
     const text = pendingCreatesBlock('e1', {
@@ -450,9 +447,9 @@ describe('what the user reads', () => {
     expect(text).toBe(
       `${OPENING} An earlier run started creating the droplet p-e1-worker-1, the droplet p-e1-worker-2 ` +
         "and the firewall p-e1-firewall and didn't finish, and the state keeps a record of each create, " +
-        'which has to go before vibecarbon can seal it. p-e1-worker-1 (id 11) and p-e1-worker-2 (id 12) ' +
+        'which has to go before carbon8 can seal it. p-e1-worker-1 (id 11) and p-e1-worker-2 (id 12) ' +
         "are running in your account without Pulumi tracking them, so you're billed for them and no " +
-        "vibecarbon command will remove them: delete them in your DigitalOcean console. vibecarbon can't " +
+        "carbon8 command will remove them: delete them in your DigitalOcean console. carbon8 can't " +
         'tell whether that create made the firewall p-e1-firewall, so check your DigitalOcean console for ' +
         "it and delete it if it's this project's. Then deploy again: the next deploy clears the records " +
         'and seals the state.',
@@ -471,7 +468,7 @@ describe('what the user reads', () => {
     expect(one).toBe(
       `${OPENING} An earlier run started creating the floating IP p-e1-ip and the firewall ` +
         "p-e1-firewall and didn't finish, and the state keeps a record of each create, which has to " +
-        "go before vibecarbon can seal it. vibecarbon can't tell whether those creates made the " +
+        "go before carbon8 can seal it. carbon8 can't tell whether those creates made the " +
         'floating IP p-e1-ip and the firewall p-e1-firewall, so check your Hetzner Cloud console for ' +
         "them and delete any that are this project's. The floating IP p-e1-ip may be billing you while " +
         'it exists. Then deploy again: the next deploy clears the records and seals the state.',
@@ -511,9 +508,9 @@ describe('what the user reads', () => {
     });
     expect(text).toBe(
       `${OPENING} An earlier run started creating the floating IP p-e1-ip and didn't finish, and the ` +
-        'state keeps a record of that create, which has to go before vibecarbon can seal it. Keep the ' +
+        'state keeps a record of that create, which has to go before carbon8 can seal it. Keep the ' +
         "floating IP p-e1-ip (id 4711): a later run made it again, and it's the one this project uses. " +
-        "vibecarbon can't tell whether the earlier create also made another floating IP named p-e1-ip, " +
+        "carbon8 can't tell whether the earlier create also made another floating IP named p-e1-ip, " +
         "so check your Hetzner Cloud console for one and delete it if it's this project's. Another " +
         'floating IP named p-e1-ip would be billing you while it exists. Then deploy again: the next ' +
         'deploy clears the record and seals the state.',
@@ -547,10 +544,10 @@ describe('what the user reads', () => {
     expect(text).toBe(
       `${OPENING} An earlier run started creating the firewall p-e1-firewall, an unnamed IP and the SSH ` +
         "key p-e1-key and didn't finish, and the state keeps a record of each create, which has to go " +
-        "before vibecarbon can seal it. vibecarbon can't tell whether that create made the SSH key " +
+        "before carbon8 can seal it. carbon8 can't tell whether that create made the SSH key " +
         "p-e1-key, so check your Scaleway console for it and delete it if it's this project's. Keep the " +
         'firewall p-e1-firewall (id 88) and an unnamed IP (id 0b1c): a later run made them ' +
-        "again, and they're the ones this project uses. vibecarbon can't tell whether the earlier " +
+        "again, and they're the ones this project uses. carbon8 can't tell whether the earlier " +
         'creates also made another firewall named p-e1-firewall or another unnamed IP, so check your ' +
         "Scaleway console for those and delete any that are this project's. Another unnamed IP would " +
         'be billing you while it exists. Then deploy again: the next deploy clears the records and ' +
@@ -639,10 +636,10 @@ describe('what the user reads', () => {
       expect(text).not.toContain('—');
     }
     expect(texts[2]).toContain(
-      'Before it drops the records of those creates, vibecarbon checks whether those servers exist, and the check failed (HTTP 503).',
+      'Before it drops the records of those creates, carbon8 checks whether those servers exist, and the check failed (HTTP 503).',
     );
     expect(texts[1]).toContain(
-      'Before it drops the record of that create, vibecarbon checks whether that server exists',
+      'Before it drops the record of that create, carbon8 checks whether that server exists',
     );
     expect(texts[1]).toContain('(HTTP 503). The next deploy checks again.');
   });

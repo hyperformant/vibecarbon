@@ -18,7 +18,7 @@ import { REPO_ROOT, sourceFiles } from '../../_shared/source-files.js';
 // nothing later starts them. Deliberately NOT the deploy-time units:
 // bundle.js's `${projectName}.service` (reconcile.sh runs `docker compose up`
 // immediately before, so the stack is already running and the unit is purely
-// reboot persistence) and wireguard.js's vibecarbon-wg0.service (the deploy
+// reboot persistence) and wireguard.js's carbon8-wg0.service (the deploy
 // brings wg0 up live in the same run). Their invariant is established by the
 // deploy itself, not by the unit.
 const cloudInitRoot = join(REPO_ROOT, 'carbon/cloud-init');

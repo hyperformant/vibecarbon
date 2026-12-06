@@ -54,7 +54,7 @@ describe('isAnalyticsDisabled', () => {
   });
 
   it.each([
-    [{ VIBECARBON_TELEMETRY_DISABLED: '1' }],
+    [{ CARBON8_TELEMETRY_DISABLED: '1' }],
     [{ DO_NOT_TRACK: '1' }],
     [{ DO_NOT_TRACK: 'true' }],
     [{ CI: 'true' }],

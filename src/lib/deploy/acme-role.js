@@ -67,7 +67,7 @@ export function composeTraefikRecreateShell(remoteDir) {
     '  esac',
     'done',
     'if [ -n "$MISSING" ]; then',
-    '  echo "[acme-role] traefik recreate DROPPED published port(s):$MISSING. Re-run \\`vibecarbon deploy <env>\\` to reconcile the node." >&2',
+    '  echo "[acme-role] traefik recreate DROPPED published port(s):$MISSING. Re-run \\`carbon8 deploy <env>\\` to reconcile the node." >&2',
     '  exit 1',
     'fi',
     'echo "[acme-role] traefik recreated; published:$PORTS_AFTER"',
@@ -112,7 +112,7 @@ export async function armComposeAcme({ promotedIp, sshKeyPath, projectName, deps
         'untrusted certificate unless a saved one was restored. The Traefik recreate ran on ' +
         'the live node and may have left Traefik stopped, so the site may be down. Check it ' +
         `with: ssh root@${promotedIp} 'cd ${remoteDir} && ${VC_COMPOSE} ps traefik'. ` +
-        'Repair with: `vibecarbon deploy <env>`, which re-arms it and recreates Traefik.',
+        'Repair with: `carbon8 deploy <env>`, which re-arms it and recreates Traefik.',
     );
     return false;
   }
@@ -150,7 +150,7 @@ export async function disarmComposeAcme({ oldPrimaryIp, sshKeyPath, projectName,
       `Could not disarm the retired node's ACME issuer (${oldPrimaryIp}): ${err.message}. ` +
         `If it comes back up, its ACME challenges fail (DNS points at the promoted node) ` +
         `and count against Let's Encrypt's failed-validation limit; ` +
-        `\`vibecarbon deploy\` reconverges the roles when the node returns.`,
+        `\`carbon8 deploy\` reconverges the roles when the node returns.`,
     );
     return false;
   }

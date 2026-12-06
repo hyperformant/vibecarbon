@@ -4,7 +4,7 @@
  *
  * A pilot-light standby runs its db StatefulSet (streaming from the primary)
  * and nothing app-tier: the deploy zeroes the app Deployment and the
- * cluster-autoscaler waits at 0. So `vibecarbon failover` brings up exactly
+ * cluster-autoscaler waits at 0. So `carbon8 failover` brings up exactly
  * those two, the app at the replica count its own manifest declares; the db
  * is already running and never belongs in the list.
  */
@@ -24,7 +24,7 @@ const appManifestText = readRepoFile('carbon/k8s/base/app/deployment.yaml');
 describe('deriveScaleUpList', () => {
   it('brings up the app at its manifest replica count, then the autoscaler', () => {
     expect(deriveScaleUpList({ appManifestText })).toEqual([
-      { name: 'app', namespace: 'vibecarbon', replicas: 2 },
+      { name: 'app', namespace: 'carbon8', replicas: 2 },
       { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
     ]);
   });
@@ -34,7 +34,7 @@ describe('deriveScaleUpList', () => {
       // The template declares none (replicas.js); a project may set its own.
       appManifestText: appManifestText.replace(/^spec:\n/m, 'spec:\n  replicas: 4\n'),
     });
-    expect(list[0]).toEqual({ name: 'app', namespace: 'vibecarbon', replicas: 4 });
+    expect(list[0]).toEqual({ name: 'app', namespace: 'carbon8', replicas: 4 });
   });
 
   it('with no add-ons the list is unchanged (an empty add-on list is the same)', () => {
@@ -48,21 +48,21 @@ describe('deriveScaleUpList', () => {
     const list = deriveScaleUpList({
       appManifestText,
       addons: [
-        { name: 'redis', namespace: 'vibecarbon', manifestText: manifest('redis') },
+        { name: 'redis', namespace: 'carbon8', manifestText: manifest('redis') },
         {
           name: 'n8n',
-          namespace: 'vibecarbon',
+          namespace: 'carbon8',
           manifestText: manifest('n8n').replace(/^spec:\n/m, 'spec:\n  replicas: 3\n'),
         },
-        { name: 'metabase', namespace: 'vibecarbon', manifestText: 'kind: Deployment\n' },
+        { name: 'metabase', namespace: 'carbon8', manifestText: 'kind: Deployment\n' },
       ],
     });
     expect(list).toEqual([
-      { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-      { name: 'redis', namespace: 'vibecarbon', replicas: 1, addon: true },
-      { name: 'n8n', namespace: 'vibecarbon', replicas: 3, addon: true },
+      { name: 'app', namespace: 'carbon8', replicas: 2 },
+      { name: 'redis', namespace: 'carbon8', replicas: 1, addon: true },
+      { name: 'n8n', namespace: 'carbon8', replicas: 3, addon: true },
       // No replicas line: one, the Deployment default.
-      { name: 'metabase', namespace: 'vibecarbon', replicas: 1, addon: true },
+      { name: 'metabase', namespace: 'carbon8', replicas: 1, addon: true },
       { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
     ]);
   });
@@ -91,8 +91,8 @@ describe('failoverAddonManifests', () => {
       (dir) => {
         const entries = failoverAddonManifests(dir);
         expect(entries.map((e) => [e.name, e.namespace])).toEqual([
-          ['n8n', 'vibecarbon'],
-          ['redis', 'vibecarbon'],
+          ['n8n', 'carbon8'],
+          ['redis', 'carbon8'],
         ]);
         expect(deriveScaleUpList({ appManifestText, addons: entries }).map((e) => e.name)).toEqual([
           'app',

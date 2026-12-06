@@ -23,7 +23,7 @@ if (args.help) {
 Usage: node scripts/docker-down.js [options]
 
 Options:
-  --all       Include all optional services (ignores .vibecarbon.json)
+  --all       Include all optional services (ignores .carbon8.json)
   -v          Remove volumes (docker compose down -v)
   --prod      Include production overlay
   --rmi       Remove locally-built images (docker compose down --rmi local)
@@ -32,7 +32,7 @@ Options:
   -h, --help  Show this help message
 
 Examples:
-  node scripts/docker-down.js        # Stop services from .vibecarbon.json
+  node scripts/docker-down.js        # Stop services from .carbon8.json
   node scripts/docker-down.js --all  # Stop ALL services
   node scripts/docker-down.js -v     # Stop and remove volumes
   node scripts/docker-down.js -v --rmi  # Stop, remove volumes and built images

@@ -48,7 +48,7 @@ describe('buildK3sBuildInputs — the app source tree is part of the gate', () =
   beforeEach(() => {
     dir = createTempDir('vc-k3s-build-gate-');
     writeProject(dir);
-    // StateTracker keys its state file off process.cwd()/.vibecarbon.
+    // StateTracker keys its state file off process.cwd()/.carbon8.
     cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(dir);
   });
   afterEach(() => {
@@ -147,12 +147,12 @@ describe('buildK3sBuildInputs — the app source tree is part of the gate', () =
 
   it('ignores deploy-time ephemera, so a warm redeploy is still a fast path', () => {
     const before = digestAppSource(dir);
-    // `.vibecarbon/deploy-state-<env>.json` is rewritten by THIS deploy on
+    // `.carbon8/deploy-state-<env>.json` is rewritten by THIS deploy on
     // every step transition — digesting it would bust the gate on every single
     // run and turn the most expensive step (build + delivery) into an
     // unconditional one.
-    mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
-    writeFileSync(join(dir, '.vibecarbon', 'deploy-state-e3.json'), '{"version":2,"steps":{}}');
+    mkdirSync(join(dir, '.carbon8'), { recursive: true });
+    writeFileSync(join(dir, '.carbon8', 'deploy-state-e3.json'), '{"version":2,"steps":{}}');
     // Build output + installed deps: `.dockerignore` strips both from the
     // context, and `dist/` changes on every local `npm run build`.
     mkdirSync(join(dir, 'dist', 'client'), { recursive: true });
@@ -399,15 +399,15 @@ describe('deliverAppImage gates the build on the content it builds from', () => 
   beforeEach(() => {
     dir = createTempDir('vc-k3s-deliver-gate-');
     writeProject(dir);
-    // StateTracker writes under process.cwd()/.vibecarbon.
+    // StateTracker writes under process.cwd()/.carbon8.
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   });
   afterEach(() => vi.restoreAllMocks());
 
-  /** One deliverAppImage on the primary; a build makes `vibecarbon-local/proj:<tag>`. */
+  /** One deliverAppImage on the primary; a build makes `carbon8-local/proj:<tag>`. */
   async function deliver(tag: string) {
     const buildAppImage = vi.fn(async () => ({
-      tag: `vibecarbon-local/proj:${tag}`,
+      tag: `carbon8-local/proj:${tag}`,
       gitSha: 'abc',
       isDirty: false,
     }));
@@ -588,7 +588,7 @@ function writeProject(root: string) {
       'COPY docker-entrypoint.sh ./',
       '',
     ].join('\n'),
-    '.dockerignore': 'node_modules\ndist\n.env.local\n.vibecarbon\n',
+    '.dockerignore': 'node_modules\ndist\n.env.local\n.carbon8\n',
     'docker-entrypoint.sh': '#!/bin/sh\nexec "$@"\n',
     'package.json': '{"name":"proj","version":"0.1.0"}',
     'package-lock.json': '{"lockfileVersion":3}',

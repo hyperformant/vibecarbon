@@ -24,7 +24,7 @@ export const TEMP_CENSUS_EXEMPT: ReadonlyArray<{ name: RegExp; why: string; file
  */
 export const TEMP_CENSUS_KEPT_ROOTS: ReadonlyArray<{ name: RegExp; why: string }> = [
   {
-    name: /^vibecarbon-(\d+|user)$/,
+    name: /^carbon8-(\d+|user)$/,
     why:
       'the private per-user root image delta work dirs go in (deltaWorkRoot, ' +
       'src/lib/deploy/layer-delta.js), made 0700 once and reused',

@@ -8,7 +8,7 @@ name: publish-node-runtime-image
 # the tag and smoke-tests the published result.
 #
 # amd64 + arm64. Servers are amd64 only (src/lib/deploy/platform.js); the
-# arm64 child lets local `vibecarbon up` on Apple Silicon build and run the
+# arm64 child lets local `carbon8 up` on Apple Silicon build and run the
 # app natively, since every local build is FROM this image too.
 #
 # The tag is immutable: NODE_RUNTIME_IMAGE's -r<N> revision moves with every

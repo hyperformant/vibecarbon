@@ -186,17 +186,15 @@ async function relayDiagnostics(exec, primaryIp) {
       return '';
     }
   };
-  const phase = await ask(
-    'kubectl get pod registry-relay -n vibecarbon -o jsonpath={.status.phase}',
-  );
-  const logs = await ask('kubectl logs registry-relay -n vibecarbon --tail=5');
+  const phase = await ask('kubectl get pod registry-relay -n carbon8 -o jsonpath={.status.phase}');
+  const logs = await ask('kubectl logs registry-relay -n carbon8 --tail=5');
   const parts = [];
   if (phase) parts.push(`pod phase: ${phase}`);
   if (logs) parts.push(`relay log:\n${logs}`);
   return parts.length ? `\n${parts.join('\n')}` : '';
 }
 
-const RELAY_DELETE = 'kubectl delete pod registry-relay -n vibecarbon --ignore-not-found';
+const RELAY_DELETE = 'kubectl delete pod registry-relay -n carbon8 --ignore-not-found';
 
 /**
  * Run `fn` while a registry-relay Pod is up on the primary. wg0 must already
@@ -238,7 +236,7 @@ export async function withRegistryRelay(
     try {
       await exec(
         primaryIp,
-        'kubectl wait --for=condition=Ready pod/registry-relay -n vibecarbon --timeout=60s',
+        'kubectl wait --for=condition=Ready pod/registry-relay -n carbon8 --timeout=60s',
       );
     } catch (err) {
       const why = await relayDiagnostics(exec, primaryIp);
@@ -340,8 +338,8 @@ async function applyGatewaysAndBringUpTunnel({
  * pods + WireGuard tunnel) while the two clusters are still installing
  * manifests/helm — this work only needs the database NODES and each cluster's
  * k3s apiserver, both available minutes before the cluster deploys finish.
- * The one k8s-level prerequisite is the vibecarbon namespace, which each
- * cluster's applyVibecarbonSecrets creates. The caller starts prep only once
+ * The one k8s-level prerequisite is the carbon8 namespace, which each
+ * cluster's applyCarbon8Secrets creates. The caller starts prep only once
  * both clusters have signalled it (onNamespaceReady, effects/k8s-ha.js); prep
  * never polls for it and never creates it.
  *
@@ -461,7 +459,7 @@ export async function reestablishReplicationTransport(options) {
         'ssh',
         ...sshOpts,
         `root@${masterIp}`,
-        'kubectl rollout restart deployment/repl-gateway -n vibecarbon',
+        'kubectl rollout restart deployment/repl-gateway -n carbon8',
       ],
       { silent: true },
     );
@@ -514,7 +512,7 @@ export async function configurePrimaryForReplication({ primaryIp, sshKeyPath }) 
         'ssh',
         ...sshOpts,
         `root@${primaryIp}`,
-        `kubectl exec -i -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres`,
+        `kubectl exec -i -n carbon8 ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres`,
       ],
       {
         silent: true,
@@ -540,7 +538,7 @@ export async function configurePrimaryForReplication({ primaryIp, sshKeyPath }) 
         'ssh',
         ...sshOpts,
         `root@${primaryIp}`,
-        `kubectl get statefulset ${DB_STATEFULSET} -n vibecarbon -o json`,
+        `kubectl get statefulset ${DB_STATEFULSET} -n carbon8 -o json`,
       ],
       { silent: true },
     );
@@ -548,7 +546,7 @@ export async function configurePrimaryForReplication({ primaryIp, sshKeyPath }) 
       throw new Error(
         `The primary's db StatefulSet has no replication hostPort (127.0.0.1:${REPL_PORT}), ` +
           'so the standby has nothing to replicate from. Its manifests predate this CLI ' +
-          'version. Run `vibecarbon deploy` again: the apply adds it (restarting the db once).',
+          'version. Run `carbon8 deploy` again: the apply adds it (restarting the db once).',
       );
     }
   });
@@ -578,7 +576,7 @@ export async function configurePrimaryForReplication({ primaryIp, sshKeyPath }) 
         'ssh',
         ...sshOpts,
         `root@${primaryIp}`,
-        `kubectl exec -i -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} -- bash`,
+        `kubectl exec -i -n carbon8 ${DB_POD} -c ${DB_CONTAINER} -- bash`,
       ],
       { silent: true, input: hbaSetupScript, timeout: POD_EXEC_WRITE_MS },
     ),
@@ -630,12 +628,12 @@ function coldReseedError(error, { slotCount, envName }) {
     message +=
       ' The standby kept its old data directory, so it may still hold replication slots that ' +
       `retain WAL on its disk (it held ${slotCount}, as a retired old primary does): they go only ` +
-      'when a reseed wipes that directory. Fix the cause above, then rerun `vibecarbon deploy`.';
+      'when a reseed wipes that directory. Fix the cause above, then rerun `carbon8 deploy`.';
   }
   return new Error(message, { cause: error });
 }
 
-/** The standby looks promoted outside vibecarbon: the cold reseed would overwrite a live primary. */
+/** The standby looks promoted outside carbon8: the cold reseed would overwrite a live primary. */
 class StandbyPromotedOutsideError extends Error {
   constructor(message) {
     super(message);
@@ -686,9 +684,9 @@ function assertStandbyNotPromotedOutside({
         : `its system identifier and timeline could not be read after the guard's ${DB_GUARD_READY_WAIT_S}s readiness wait (pg_isready -h 127.0.0.1 -U postgres)`;
     const error = new StandbyPromotedOutsideError(
       `reseed refused: the standby ${standbyIp} is not in recovery and ${why}, so it cannot be told ` +
-        'apart from a primary promoted outside vibecarbon. Nothing was staged or stopped. Check that its db answers ' +
-        `(kubectl -n vibecarbon exec ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -c 'SELECT 1'), ` +
-        `then rerun \`vibecarbon deploy ${env}\`.`,
+        'apart from a primary promoted outside carbon8. Nothing was staged or stopped. Check that its db answers ' +
+        `(kubectl -n carbon8 exec ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -c 'SELECT 1'), ` +
+        `then rerun \`carbon8 deploy ${env}\`.`,
     );
     // A db that never accepted connections may be one that cannot start.
     error.dbNotRunning = target?.dbReady === false;
@@ -698,17 +696,17 @@ function assertStandbyNotPromotedOutside({
     throw new StandbyPromotedOutsideError(
       `reseed refused: the primary ${primaryIp}'s system identifier and timeline could not be read, ` +
         `so the standby ${standbyIp} (not in recovery) cannot be proven safe to overwrite. Nothing was ` +
-        `staged or stopped. Rerun \`vibecarbon deploy ${env}\` once the primary's db answers.`,
+        `staged or stopped. Rerun \`carbon8 deploy ${env}\` once the primary's db answers.`,
     );
   }
   throw new StandbyPromotedOutsideError(
-    `reseed refused: the standby ${standbyIp} looks promoted outside vibecarbon. It is not in ` +
+    `reseed refused: the standby ${standbyIp} looks promoted outside carbon8. It is not in ` +
       `recovery and runs timeline ${target.timeline} of the same database (system identifier ` +
       `${target.systemIdentifier}) as the configured primary ${primaryIp}, which is on timeline ` +
       `${source.timeline}: it has taken writes the primary never saw, and reseeding it would ` +
       'overwrite them. Nothing was staged or stopped. If it should be the primary, adopt it with ' +
-      `\`vibecarbon failover ${env}\`; otherwise decide by hand which copy to keep (back it up ` +
-      `first), then rerun \`vibecarbon deploy ${env}\`.`,
+      `\`carbon8 failover ${env}\`; otherwise decide by hand which copy to keep (back it up ` +
+      `first), then rerun \`carbon8 deploy ${env}\`.`,
   );
 }
 
@@ -834,7 +832,7 @@ export async function setupReplication(options) {
             'ssh',
             ...sshOpts,
             `root@${primaryIp}`,
-            `kubectl exec -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc "${sql}"`,
+            `kubectl exec -n carbon8 ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc "${sql}"`,
           ],
           { silent: true, ignoreError: true, timeout: POD_EXEC_QUERY_MS },
         ),
@@ -850,7 +848,7 @@ export async function setupReplication(options) {
         'ssh',
         ...sshOpts,
         `root@${standbyIp}`,
-        `kubectl exec -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc "${SYSTEM_IDENTIFIER_SQL}"`,
+        `kubectl exec -n carbon8 ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc "${SYSTEM_IDENTIFIER_SQL}"`,
       ],
       { silent: true, timeout: POD_EXEC_QUERY_MS },
     );
@@ -913,16 +911,13 @@ export async function setupReplication(options) {
   // (bounded) for the pod to run: the guard reads the RUNNING pod.
   await perfAsync('deploy.ha.replication.reseed.selfHeal', async () => {
     await standbyKubectl(
-      ['scale', 'statefulset', DB_STATEFULSET, '-n', 'vibecarbon', '--replicas=1'],
+      ['scale', 'statefulset', DB_STATEFULSET, '-n', 'carbon8', '--replicas=1'],
       { ignoreError: true },
     );
     for (let i = 0; i < 60; i++) {
-      const podRaw = await standbyKubectl(
-        ['get', 'pod', DB_POD, '-n', 'vibecarbon', '-o', 'json'],
-        {
-          ignoreError: true,
-        },
-      );
+      const podRaw = await standbyKubectl(['get', 'pod', DB_POD, '-n', 'carbon8', '-o', 'json'], {
+        ignoreError: true,
+      });
       let phase;
       try {
         phase = JSON.parse(String(podRaw))?.status?.phase;
@@ -1024,7 +1019,7 @@ export async function setupReplication(options) {
   // (values are all yes on this path: each phase throws loudly otherwise, and
   // the throw names the failing phase).
   const seededPod = parsePodIdentity(
-    await standbyKubectl(['get', 'pod', DB_POD, '-n', 'vibecarbon', '-o', 'json'], {
+    await standbyKubectl(['get', 'pod', DB_POD, '-n', 'carbon8', '-o', 'json'], {
       ignoreError: true,
     }),
   );
@@ -1054,7 +1049,7 @@ export async function setupReplication(options) {
             'ssh',
             ...sshOpts,
             `root@${primaryIp}`,
-            `kubectl exec -n vibecarbon ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc "SELECT state FROM pg_stat_replication ORDER BY (state = 'streaming') DESC LIMIT 1"`,
+            `kubectl exec -n carbon8 ${DB_POD} -c ${DB_CONTAINER} -- psql -U postgres -tAc "SELECT state FROM pg_stat_replication ORDER BY (state = 'streaming') DESC LIMIT 1"`,
           ],
           { silent: true, timeout: POD_EXEC_QUERY_MS },
         );

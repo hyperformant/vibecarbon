@@ -119,7 +119,7 @@ describe('provisionServer (plain compose) threads provider into upStack', () => 
   // Every up is watched for a resize the provider stalls (lib/iac/index.js
   // runUp); the deploy names itself and its rerun line for the stop's words.
   it("hands the up the deploy's resize stall context", async () => {
-    const resizeStall = { command: 'deploy', rerunCommand: 'vibecarbon deploy production -y' };
+    const resizeStall = { command: 'deploy', rerunCommand: 'carbon8 deploy production -y' };
     const options = await upStackOptionsFor({ provider: 'vultr' }, { resizeStall });
     expect(options.resizeStall).toBe(resizeStall);
   });
@@ -151,7 +151,7 @@ describe('provisionServer output gate', () => {
 // `when: !ctx.serverIp`), so every run makes a new machine.
 describe('provisionServer: a fresh provision is a new machine', () => {
   const IP = '203.0.113.10';
-  // The deploy key in a project's own .vibecarbon/, so its known_hosts_production
+  // The deploy key in a project's own .carbon8/, so its known_hosts_production
   // beside it is this test's to read.
   let KEY = '';
   let cwd: ReturnType<typeof vi.spyOn> | undefined;

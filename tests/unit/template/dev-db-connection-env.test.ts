@@ -12,7 +12,7 @@ import { parseDotenv } from '../../../src/lib/dotenv.js';
  * working local connection: the dev `db` container published on localhost,
  * logging in as `postgres` with POSTGRES_PASSWORD. DB_PORT is the base port;
  * env.ts shifts it by DEV_PORT_OFFSET (or takes DEV_DB_PORT) at runtime, the
- * same way it shifts the other dev ports, so a later `vibecarbon up` offset change
+ * same way it shifts the other dev ports, so a later `carbon8 up` offset change
  * cannot leave it stale.
  */
 
@@ -45,7 +45,7 @@ describe('local DB_* connection vars', () => {
     }
   });
 
-  it('vibecarbon create writes them', () => {
+  it('carbon8 create writes them', () => {
     const env = parseDotenv(
       generateEnvLocal('db-app', {
         PROJECT_NAME: 'db-app',

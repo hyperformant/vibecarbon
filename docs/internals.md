@@ -44,7 +44,7 @@ only with the last live environment, then clears the record and rotates
 `stateBucketGeneration` so the next deploy derives a fresh name instead of
 recreating the deleted one. A destroy that keeps the environment's entry
 (`entryKeptReason`: an unverified Pulumi destroy, or a leak or unverified line
-a re-run of `vibecarbon destroy <env>` can still find and remove, per the class
+a re-run of `carbon8 destroy <env>` can still find and remove, per the class
 table `ENTRY_KEEP_BY_CLASS` in `src/destroy.js`) keeps the state bucket too,
 `-purge` or not, because the retry opens its stacks there, and on the compose
 tiers it keeps the Pulumi stack state, which is removed exactly when the entry
@@ -127,11 +127,11 @@ on a NEW workflow or Dockerfile that isn't registered in its inventory.
 `src/lib/config.js` keeps a project's record in two files and hands every
 command one merged object.
 
-- `.vibecarbon.json` is committed. It holds what the project is: its name and
+- `.carbon8.json` is committed. It holds what the project is: its name and
   id, the bucket salt and the state bucket generation, the installed services,
   the template version and file checksums, the state passphrase fingerprint,
   the CI/CD flag and GitHub pair, and the hand-set `stateBucket` pin.
-- `.vibecarbon/state.json` is git-ignored. It holds what exists and what
+- `.carbon8/state.json` is git-ignored. It holds what exists and what
   happened: `environments`, `destroyedEnvironments`, `operatorCidrs` and
   `retiredAppKeys`, and `rev`, a counter the writer raises on every state
   write.
@@ -139,11 +139,11 @@ command one merged object.
 `PROJECT_KEY_OWNER` in `src/lib/config.js` is the one table that says which
 file owns each top-level key. `readProjectConfigFile` merges the two files, and
 `updateProjectConfig` splits the changed object back by that table under one
-lock. A directory without `.vibecarbon.json` is not a project:
+lock. A directory without `.carbon8.json` is not a project:
 `loadProjectConfig` returns null there, whatever else the directory holds. A
 key the table does not list cannot be saved: the write throws and
 changes neither file. That includes a project created before the split: its
-`.vibecarbon.json` still holds `version`, so its first save is refused. There
+`.carbon8.json` still holds `version`, so its first save is refused. There
 is no migration; create a new project. A state key found in both files is refused on read, with
 a message that says which file to take it out of. No code reads or writes
 either file by hand, the e2e harness included
@@ -155,7 +155,7 @@ finish.
 
 An environment's settings are state. Editing an environment by hand (a server
 type, worker bounds, a bucket pin, a backup schedule) means editing
-`.vibecarbon/state.json`. Git ignores that file, so the edit stays on the
+`.carbon8/state.json`. Git ignores that file, so the edit stays on the
 machine that made it and never reaches a teammate through a commit.
 
 **Guard:** `tests/unit/config/project-key-census.test.ts` (every key a writer
@@ -168,21 +168,21 @@ message names the file that holds what it talks about).
 
 ## The state file's copy in the state bucket
 
-`.vibecarbon/state.json` is git-ignored, so on its own a second machine has
+`.carbon8/state.json` is git-ignored, so on its own a second machine has
 no environments and none of the journals that say a failover or a scale is
 half done. `src/lib/state-copy.js` keeps a copy of the file in the project's
 state bucket.
 
 - **The pointer.** The first deploy adds `stateStore: { provider, bucket,
-  region }` to `.vibecarbon.json`, right after its own bucket step returned
+  region }` to `.carbon8.json`, right after its own bucket step returned
   (`src/lib/deploy/orchestrator.js`). It is committed, and it is how a clone
   finds the copy. A project with no `stateStore` is local only:
   `syncProjectState` returns before any network call.
-- **The object.** `vibecarbon/<projectName>/state.json` in that bucket, the
+- **The object.** `carbon8/<projectName>/state.json` in that bucket, the
   state file's exact bytes. Per project because a pinned bucket is shared,
   and outside `.pulumi/`, where Pulumi lists stacks. Deploy keys, kubeconfigs
   and `known_hosts` files are never copied.
-- **The marker.** `.vibecarbon/state.synced` holds `{ bucket, rev, sha }` of
+- **The marker.** `.carbon8/state.synced` holds `{ bucket, rev, sha }` of
   the document this machine last knew to be equal on both sides.
 
 `decideSync` compares the three, each as `{ rev, sha }`. First match wins:
@@ -205,7 +205,7 @@ runs at three points:
   through `adoptStateFile`, which does nothing when a command wrote the file
   since it was read. `push` sends what an earlier command left unsent. On a
   `conflict` the operator chooses which copy to keep, in a terminal outside
-  `-json`; anywhere else the command stops and names `vibecarbon status`. A
+  `-json`; anywhere else the command stops and names `carbon8 status`. A
   machine with no state file stops when the copy cannot be read (no storage
   keys, a bucket that does not answer) and when the bucket holds none
   (`none`): the pointer says a deploy made servers, and a deploy that went on
@@ -243,7 +243,7 @@ runs inside those 10 s. The bucket is never created or probed for the copy.
 
 `destroy -purge` of a project's last environment deletes the object (a
 derived bucket goes whole, the object in it) and takes `stateStore` out of
-`.vibecarbon.json`. `destroy` with no environments left lists the pointer's
+`.carbon8.json`. `destroy` with no environments left lists the pointer's
 bucket for stacks left behind. `listStacks` answers `[]` for a bucket it could
 not read, so an empty answer is checked against the bucket's own listing of
 `.pulumi/stacks/<project>/`: a listing that fails, or one that holds stack
@@ -266,11 +266,11 @@ The `carbon/k8s/base/` kustomization ships with placeholder-looking values that 
 
 Known deploy-time patches:
 - `Certificate.spec.dnsNames: [app.example.com]` → real domain (cert-manager refuses ACME orders for IANA-reserved `app.example.com`)
-- `Certificate.spec.issuerRef.name: letsencrypt-prod` → `letsencrypt-{prod,staging}` based on `ACME_CA_SERVER` (see `pickIssuerName` in `src/lib/deploy/k8s/k3s.js`); both issuers are HTTP-01 through the Traefik ingress class and the Certificate lists the apex only. **Single-issuer policy:** on a PILOT-STANDBY deploy the issuerRef is redirected to `vibecarbon-standby-selfsigned` instead, with the real issuer stamped in the `vibecarbon.dev/promote-issuer` annotation (both roles carry the annotation); `vibecarbon failover`'s promote step re-points it (see `src/lib/deploy/k8s/acme-issuer-policy.js`)
+- `Certificate.spec.issuerRef.name: letsencrypt-prod` → `letsencrypt-{prod,staging}` based on `ACME_CA_SERVER` (see `pickIssuerName` in `src/lib/deploy/k8s/k3s.js`); both issuers are HTTP-01 through the Traefik ingress class and the Certificate lists the apex only. **Single-issuer policy:** on a PILOT-STANDBY deploy the issuerRef is redirected to `carbon8-standby-selfsigned` instead, with the real issuer stamped in the `carbon8.dev/promote-issuer` annotation (both roles carry the annotation); `carbon8 failover`'s promote step re-points it (see `src/lib/deploy/k8s/acme-issuer-policy.js`)
 - cert-manager (upstream manifest) → NOT patched after its apply: the controller flag (a 5m minimum backoff) and the control-plane pin of all three Deployments are kustomize patches RENDERED into the one apply by `src/lib/deploy/renderers/render-cert-manager.mjs`, which only the CLI deploy runs (Flux never applies cert-manager). Every kubectl the deploy accepts renders it, kustomize v4 and v5 alike (`src/lib/runtime-floors.js` has the run that showed it). The upstream args are a plain list, so a post-apply patch fought every re-apply and rolled the controller on each deploy; `tests/unit/deploy/cert-manager-no-post-apply-patch-census.test.ts` refuses one. Before the TLS restore and the Certificate, `awaitCertManagerLeader` waits for the controller's rollout and its `kube-system/cert-manager-controller` lease on a current-ReplicaSet pod (the failover promotion runs the same wait over ssh). Only the renderer may name the upstream `releases/download/.../cert-manager.yaml` (same census)
-- `SITE_URL` → NOT patched: it is per environment, so `buildAppSecretData` writes `https://${domain}` into the app Secret (`vibecarbon-app-secrets`), which the app and every add-on that needs it read by key. The shared `vibecarbon-config` ConfigMap has no `SITE_URL`
-- `Deployment app.image: ghcr.io/<owner>/<repo>:main` → `<masterPrivateIp>:5000/<project>:<tag>`, the tag `deliverImage` put into the master's registry (set in `applyK3sManifests` step 6, after the delivery is awaited). **Off GitOps only:** on a cluster Flux runs (`readGitOps`), the image is the digest the build workflow pinned on `vibecarbon/deploy`, and step 6 writes only the Secret-versions annotation, under `--field-manager=flux-client-side-apply`
-- `StatefulSet db` (`carbon/k8s/base/db/statefulset.yaml`) → NOT patched: its double-brace placeholders (db image, wal-g prefix, S3 endpoint, `K8S_STORAGE_CLASS`, the wal-archive ConfigMap sha) are RENDERED into a temp copy of `k8s/base` by `renderK8sBase` before `kubectl apply -k`, which refuses a copy that still carries one, because a StatefulSet's volumeClaimTemplates are immutable. Flux's base Kustomization drops the object (`$patch: delete`) and only health-checks it. Its db container's command is `sh /usr/local/bin/db-guard.sh` (refuse an interrupted restore, apply the wal-g role intent, finish a pending in-place standby reseed, then exec the image entrypoint). Mounts: `postgres-data` and `vibecarbon-role` (the wal-g role file `/var/lib/vibecarbon/role/walg-role`, never env) as two subPaths of the one `data-db-0` volume, plus the `wal-archive.sh`, `walg-env.sh` and `db-guard.sh` keys of the `vibecarbon-wal-archive` ConfigMap (byte-identical to `carbon/volumes/db/`, parity-tested). The role intent comes from the CLI-owned `vibecarbon-db-role` ConfigMap (`VC_WALG_ROLE_INTENT`, optional), applied by the deploy and the failover, never by Flux. Its second key, `VC_WALG_ROLE_LIVE`, records a deploy's write that read back and is cleared by every intent apply; a deploy whose role both keys name does not exec into the db (`setK8sWalgRole` `recordLive`). A standby reseed never detaches the volume: `reseedStandbyInPlace` stages in the running pod and stops postgres with SIGINT to PID 1 only behind `assertLiveDbGuardSupportsReseed` (census `tests/unit/deploy/db-in-pod-stop-census.test.ts`)
+- `SITE_URL` → NOT patched: it is per environment, so `buildAppSecretData` writes `https://${domain}` into the app Secret (`carbon8-app-secrets`), which the app and every add-on that needs it read by key. The shared `carbon8-config` ConfigMap has no `SITE_URL`
+- `Deployment app.image: ghcr.io/<owner>/<repo>:main` → `<masterPrivateIp>:5000/<project>:<tag>`, the tag `deliverImage` put into the master's registry (set in `applyK3sManifests` step 6, after the delivery is awaited). **Off GitOps only:** on a cluster Flux runs (`readGitOps`), the image is the digest the build workflow pinned on `carbon8/deploy`, and step 6 writes only the Secret-versions annotation, under `--field-manager=flux-client-side-apply`
+- `StatefulSet db` (`carbon/k8s/base/db/statefulset.yaml`) → NOT patched: its double-brace placeholders (db image, wal-g prefix, S3 endpoint, `K8S_STORAGE_CLASS`, the wal-archive ConfigMap sha) are RENDERED into a temp copy of `k8s/base` by `renderK8sBase` before `kubectl apply -k`, which refuses a copy that still carries one, because a StatefulSet's volumeClaimTemplates are immutable. Flux's base Kustomization drops the object (`$patch: delete`) and only health-checks it. Its db container's command is `sh /usr/local/bin/db-guard.sh` (refuse an interrupted restore, apply the wal-g role intent, finish a pending in-place standby reseed, then exec the image entrypoint). Mounts: `postgres-data` and `carbon8-role` (the wal-g role file `/var/lib/carbon8/role/walg-role`, never env) as two subPaths of the one `data-db-0` volume, plus the `wal-archive.sh`, `walg-env.sh` and `db-guard.sh` keys of the `carbon8-wal-archive` ConfigMap (byte-identical to `carbon/volumes/db/`, parity-tested). The role intent comes from the CLI-owned `carbon8-db-role` ConfigMap (`VC_WALG_ROLE_INTENT`, optional), applied by the deploy and the failover, never by Flux. Its second key, `VC_WALG_ROLE_LIVE`, records a deploy's write that read back and is cleared by every intent apply; a deploy whose role both keys name does not exec into the db (`setK8sWalgRole` `recordLive`). A standby reseed never detaches the volume: `reseedStandbyInPlace` stages in the running pod and stops postgres with SIGINT to PID 1 only behind `assertLiveDbGuardSupportsReseed` (census `tests/unit/deploy/db-in-pod-stop-census.test.ts`)
 - CSI sidecars (`daemonset/hcloud-csi-node`, `deployment/hcloud-csi-controller` on Hetzner; `daemonset/csi-do-node`, `statefulset/csi-do-controller` on DO; `daemonset/csi-linode-node`, `statefulset/csi-linode-controller` on Linode) → ghcr mirrors. These manifests are **upstream's**, so there is no placeholder in them: each master's cloud-init downloads the pinned manifest and rewrites its `image:` values to the mirrors before applying it (`csi_fetch_mirrored`, `carbon/cloud-init/k3s/_csi-image-mirror.sh`, with pairs from `csiInstallImageRewrites(providerId)` rendered as `${csi_image_rewrites}` by the provider's `getK8sMasterUserData`), so the pods **start** on the mirrors. The install stops (FATAL) when the manifest lacks a ref it rewrites or still names a registry.k8s.io image. Step 0a's `set image` from `csiSidecarSetImagePlan(providerId)` reads the same per-container list, so on a new cluster it computes an empty patch and rolls nothing; it stays to move a cluster built before the rewrite. `tests/unit/deploy/k8s-image-mirrors.test.ts` holds the two to the same refs; `tests/integration/docker/csi-repin-noop.test.ts` shows the no-op on a real k3s.
 - CSI pod templates (the universal toleration on `daemonset/csi-do-node` and `daemonset/csi-vultr-node`, preferred anti-affinity on `statefulset/csi-vultr-controller`, `HCLOUD_VOLUME_EXTRA_LABELS` on `deployment/hcloud-csi-controller`) → NOT patched after the apply: each is a kustomize patch in the master script's `CSI_PATCHES`, built into the fetched manifest by `csi_patch` (same snippet, `kubectl kustomize` on the node) between the image rewrite and the one `kubectl apply`. A pod made before a later `kubectl patch` keeps upstream's value, and a StatefulSet may never replace it (Vultr k8s-ha, run 47266814350). The install stops (FATAL) when the build fails. `tests/unit/deploy/boot-no-post-apply-patch-census.test.ts` refuses an in-place kubectl line in any boot script; `tests/integration/docker/kube-system-placement.test.ts` builds and places every provider's manifest on a real k3s.
 
@@ -305,7 +305,7 @@ Every image this repo ships (compose, k8s manifests, Helm values, cloud-init, Do
 - **The set** is `traefik`, `dockerSocketProxy`, `alpine`, `registry`, `socat`, plus the Kubernetes set `k3s`, `clusterAutoscaler`, `kubectl`, which moves as one (`CHANNEL_IMAGES`, `CHANNEL_KUBERNETES_IMAGES`, `src/lib/images.js`). The constants there are the bundled defaults, the floor, and the minor each key stays on.
 - **A deploy** resolves the set once at its start (`resolveDeployImageSet`, `src/lib/version-channel.js`), records it on the environment as `imageSet`, and both sides of an HA pair run it. Later deploys move the images to the current list; an existing cluster keeps its Kubernetes set. Any problem reading the channel means the bundled copy and one quiet note, within 3 s. Every other command that acts on an environment calls `useRecordedImageSet` and never reads the channel.
 - **The validator is a security boundary.** That file chooses what runs on customer servers. Every set is `images` and `kubernetes`. A set with exactly this CLI's keys holds each to its own package under `ghcr.io/hyperformant/`, a numeric version and a sha256 digest, and the one on its lines may go no lower than the bundled copy. Anything else, or two sets on its lines, rejects the whole file. A set with other keys or on other lines is not a fault (it is another release's): this CLI never reads it. Add to it, never loosen it. A new key needs no schema change: the release that adds it gets a set of its own.
-- **Templates name the set**, never a literal: `{{TRAEFIK_IMAGE}}` and friends in `carbon/k8s/` (`manifestImageValues`, `renderManifestImages`), required env vars in `docker-compose.prod.yml`, written to `.env` by every bundle. `tests/unit/deploy/version-channel-census.test.ts` fails on an image that bypasses it. A Traefik move takes the CRD URL with it (`{{TRAEFIK_VERSION}}`), and Flux never applies the Traefik Deployment, because Flux cannot fill tokens. The GitOps deploy refuses, before it writes anything, a tree whose Flux build (through `k8s/flux/clusters/primary/vibecarbon.yaml`, the cluster file `configure cicd <env>` applies from the operator's machine on every cluster) still carries one (`fluxPlaceholders`, `src/lib/deploy/k8s/unrendered-placeholders.js`), and `upgrade` warns on the same check; each names `upgrade` as the way out only when the shipped cluster file strips the object. Every PersistentVolumeClaim in `k8s/base` is CLI-owned (Flux strips the kind; an add-on claim's storage class is per cluster and immutable), and its token is quoted, or Flux's build of the whole base fails.
+- **Templates name the set**, never a literal: `{{TRAEFIK_IMAGE}}` and friends in `carbon/k8s/` (`manifestImageValues`, `renderManifestImages`), required env vars in `docker-compose.prod.yml`, written to `.env` by every bundle. `tests/unit/deploy/version-channel-census.test.ts` fails on an image that bypasses it. A Traefik move takes the CRD URL with it (`{{TRAEFIK_VERSION}}`), and Flux never applies the Traefik Deployment, because Flux cannot fill tokens. The GitOps deploy refuses, before it writes anything, a tree whose Flux build (through `k8s/flux/clusters/primary/carbon8.yaml`, the cluster file `configure cicd <env>` applies from the operator's machine on every cluster) still carries one (`fluxPlaceholders`, `src/lib/deploy/k8s/unrendered-placeholders.js`), and `upgrade` warns on the same check; each names `upgrade` as the way out only when the shipped cluster file strips the object. Every PersistentVolumeClaim in `k8s/base` is CLI-owned (Flux strips the kind; an add-on claim's storage class is per cluster and immutable), and its token is quoted, or Flux's build of the whole base fails.
 - **Left out:** the db image and node-runtime (ours, built from a repo revision), carbon-autoscaler (the same), and CCM, CSI and sidecar versions (their manifests come from upstream URLs, and no runner can smoke-test a cloud driver). A Kubernetes minor waits for a CLI release like any other minor, and that release moves the drivers with it; `scripts/version-channel.mjs` still reads each driver's go.mod and holds back a k3s patch any driver was not built for.
 
 ### How the app image reaches servers
@@ -321,7 +321,7 @@ Compose servers run Docker's classic image store, not the containerd store Docke
 - **The release gate:** `release.yml` refuses to release until the node-runtime ref carries an `@sha256:` digest that matches what its tag resolves to, the db image and node-runtime base pull anonymously, and every mirror ref is anonymously pullable. So the order is: merge the image change, let its publish workflow run, flip a new package public, pin the digest, then release.
 - **The cost grid:** before a release that changes default sizes, refresh the README's "What it costs to run" grid with `node scripts/cost-grid.js --write` (read-only price GETs; Hetzner, DigitalOcean and Vultr need their tokens in the environment).
 
-**When debugging an ImagePullBackOff or ACME failure on k8s:** first check whether a placeholder slipped through to runtime: grep the live cluster for `app.example.com` / `ghcr.io/{{` / etc. A standby-role cluster whose Certificate references `vibecarbon-standby-selfsigned` is BY DESIGN (single-issuer policy), not a leaked placeholder; and a Certificate parked `pending`/`invalid` is the ACME watchdog's territory (`acme-order-recovery.js`). Check its `[acme-watchdog]` log lines before hand-repairing: each failure gets one `order <name> failed: <cause>` line, taken from the Challenge (an Order a failed Challenge turned invalid carries no reason of its own, see `acme-challenges.js`). `vibecarbon diagnose <env> tls` shows the Challenges and the cert-manager controller log.
+**When debugging an ImagePullBackOff or ACME failure on k8s:** first check whether a placeholder slipped through to runtime: grep the live cluster for `app.example.com` / `ghcr.io/{{` / etc. A standby-role cluster whose Certificate references `carbon8-standby-selfsigned` is BY DESIGN (single-issuer policy), not a leaked placeholder; and a Certificate parked `pending`/`invalid` is the ACME watchdog's territory (`acme-order-recovery.js`). Check its `[acme-watchdog]` log lines before hand-repairing: each failure gets one `order <name> failed: <cause>` line, taken from the Challenge (an Order a failed Challenge turned invalid carries no reason of its own, see `acme-challenges.js`). `carbon8 diagnose <env> tls` shows the Challenges and the cert-manager controller log.
 
 ## Claude Code hooks
 
@@ -340,7 +340,7 @@ They run at session start only for a new or resumed session (matcher `startup|re
 
 ## The dotenv dialect
 
-Every `.env*` file vibecarbon writes is read by three parsers it does not all control: Node's `util.parseEnv` (the CLI, the template's scripts, `tsx --env-file`), Docker Compose (`env_file:` and `${...}` interpolation on the server) and Vite's dotenv + dotenv-expand (`import.meta.env.VITE_*`). `src/lib/dotenv.js` (copied byte for byte to `carbon/scripts/lib/dotenv.js`) is the one reader and writer: it reads with `util.parseEnv` and writes only the grammar all three agree on, a bare value when it fits the safe alphabet, otherwise `"double-quoted"` with a real newline as `\n`, otherwise `'single-quoted'`, and a value no form can hold (a single quote or a newline mixed with `"`, `\` or `$`; `$` in a `VITE_*` value; a tab or carriage return) is refused at the prompt with a reason that names the key, never the value. Never parse env text by hand or build a `KEY=value` line yourself: `tests/unit/lib/dotenv-dialect-census.test.ts` walks `src/`, `carbon/scripts/`, `carbon/vite.config.ts`, `scripts/` and `tests/` and fails on any file that reads and parses a `.env*` path without importing the module, any production writer that emits a line without `formatDotenvLine`, and any drift between the two copies; `tests/unit/lib/dotenv-oracle.test.ts` and `tests/integration/docker/dotenv-compose-oracle.test.ts` prove the written values read back identically through all three parsers.
+Every `.env*` file carbon8 writes is read by three parsers it does not all control: Node's `util.parseEnv` (the CLI, the template's scripts, `tsx --env-file`), Docker Compose (`env_file:` and `${...}` interpolation on the server) and Vite's dotenv + dotenv-expand (`import.meta.env.VITE_*`). `src/lib/dotenv.js` (copied byte for byte to `carbon/scripts/lib/dotenv.js`) is the one reader and writer: it reads with `util.parseEnv` and writes only the grammar all three agree on, a bare value when it fits the safe alphabet, otherwise `"double-quoted"` with a real newline as `\n`, otherwise `'single-quoted'`, and a value no form can hold (a single quote or a newline mixed with `"`, `\` or `$`; `$` in a `VITE_*` value; a tab or carriage return) is refused at the prompt with a reason that names the key, never the value. Never parse env text by hand or build a `KEY=value` line yourself: `tests/unit/lib/dotenv-dialect-census.test.ts` walks `src/`, `carbon/scripts/`, `carbon/vite.config.ts`, `scripts/` and `tests/` and fails on any file that reads and parses a `.env*` path without importing the module, any production writer that emits a line without `formatDotenvLine`, and any drift between the two copies; `tests/unit/lib/dotenv-oracle.test.ts` and `tests/integration/docker/dotenv-compose-oracle.test.ts` prove the written values read back identically through all three parsers.
 
 ## The HA replication firewall rule
 

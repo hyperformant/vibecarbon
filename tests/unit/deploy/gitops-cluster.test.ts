@@ -34,7 +34,7 @@ import {
 const STRIPS = [
   { kind: 'StatefulSet', name: 'db' },
   { kind: 'CronJob', name: 'backup' },
-  { kind: 'Certificate', name: 'vibecarbon-tls' },
+  { kind: 'Certificate', name: 'carbon8-tls' },
   { kind: 'Deployment', name: 'local-registry' },
   { kind: 'Deployment', name: 'traefik' },
   { kind: 'PersistentVolumeClaim', name: null },
@@ -89,12 +89,12 @@ describe('cliOwnedManifests splits k8s/base with Flux', () => {
       // What the CLI keeps is what the strips name: the db, its backup, the
       // certificate, the registry and Traefik, and every claim (the add-ons'
       // own; the db's come from its StatefulSet).
-      expect(cli).toContain('StatefulSet/vibecarbon/db');
-      expect(cli).toContain('Deployment/vibecarbon/traefik');
+      expect(cli).toContain('StatefulSet/carbon8/db');
+      expect(cli).toContain('Deployment/carbon8/traefik');
       expect(cli.some((o) => o.startsWith('PersistentVolumeClaim/'))).toBe(addons);
       // The app is Flux's.
-      expect(flux).toContain('Deployment/vibecarbon/app');
-      expect(cli).not.toContain('Deployment/vibecarbon/app');
+      expect(flux).toContain('Deployment/carbon8/app');
+      expect(cli).not.toContain('Deployment/carbon8/app');
     },
     60_000,
   );
@@ -136,7 +136,7 @@ describe('readGitOps reads the cluster', () => {
     return { calls, kubectl };
   }
 
-  it('a cluster Flux runs: what its vibecarbon-base strips', async () => {
+  it('a cluster Flux runs: what its carbon8-base strips', async () => {
     const { calls, kubectl } = cluster({});
     await expect(readGitOps({ env: {}, kubectl })).resolves.toEqual({ strips: STRIPS });
     expect(calls).toEqual([
@@ -153,7 +153,7 @@ describe('readGitOps reads the cluster', () => {
         'flux-system',
         'get',
         'kustomizations.kustomize.toolkit.fluxcd.io',
-        'vibecarbon-base',
+        'carbon8-base',
         '--ignore-not-found',
         '-o',
         'json',
@@ -167,7 +167,7 @@ describe('readGitOps reads the cluster', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('Flux installed but never handed the app (no vibecarbon-base) is null too', async () => {
+  it('Flux installed but never handed the app (no carbon8-base) is null too', async () => {
     const { kubectl } = cluster({ base: null });
     await expect(readGitOps({ env: {}, kubectl })).resolves.toBeNull();
   });
@@ -181,7 +181,7 @@ describe('readGitOps reads the cluster', () => {
     const { kubectl } = cluster({ base: 'Error from server (InternalError)' });
     const err = await readGitOps({ env: {}, kubectl }).catch((e) => e);
     expect(err?.message).toMatch(
-      /^kubectl answered with something other than json when asked for flux-system\/vibecarbon-base/,
+      /^kubectl answered with something other than json when asked for flux-system\/carbon8-base/,
     );
     // configure cicd prints a stop's words; a SyntaxError cause made it a bug.
     expect(err?.cause).toBeUndefined();
@@ -209,7 +209,7 @@ describe('what a GitOps deploy says', () => {
   it('a k8s-ha pair Flux runs on one side only names both, with the command last', () => {
     expect(mixedGitOpsMessage({ environment: 'prod', fluxSide: 'standby' })).toBe(
       'flux runs the app on the standby cluster of prod but not on the primary, so the two would ' +
-        'run different builds. hand both to flux with: vibecarbon configure cicd prod',
+        'run different builds. hand both to flux with: carbon8 configure cicd prod',
     );
   });
 });
@@ -236,10 +236,10 @@ describe("readFluxHandoverBlockers: does the app secret hold the app's address?"
     expect(argvs).toEqual([
       [
         '-n',
-        'vibecarbon',
+        'carbon8',
         'get',
         'secret',
-        'vibecarbon-app-secrets',
+        'carbon8-app-secrets',
         '--ignore-not-found',
         '-o',
         'jsonpath={.data.SITE_URL}',
@@ -290,7 +290,7 @@ describe("readFluxHandoverBlockers: does the app secret hold the app's address?"
 });
 
 describe('readFollowedBranch names the branch Flux follows for the app', () => {
-  /** A cluster whose vibecarbon-base reads `ref` (kind/namespace/name) and whose GitRepositories follow `branches`. */
+  /** A cluster whose carbon8-base reads `ref` (kind/namespace/name) and whose GitRepositories follow `branches`. */
   function cluster(ref: string, branches: Record<string, string> = {}) {
     const calls: string[][] = [];
     const kubectl = vi.fn(async (argv: string[]) => {
@@ -305,13 +305,13 @@ describe('readFollowedBranch names the branch Flux follows for the app', () => {
   }
 
   it('the GitRepository the Kustomization reads, in flux-system when it names no namespace', async () => {
-    const handed = cluster('GitRepository//vibecarbon', {
-      'flux-system/vibecarbon': 'vibecarbon/deploy',
+    const handed = cluster('GitRepository//carbon8', {
+      'flux-system/carbon8': 'carbon8/deploy',
     });
     await expect(readFollowedBranch({ env: {}, kubectl: handed.kubectl })).resolves.toBe(
-      'vibecarbon/deploy',
+      'carbon8/deploy',
     );
-    // An older vibecarbon's deploy workflow pointed it at main.
+    // An older carbon8's deploy workflow pointed it at main.
     const older = cluster('GitRepository/apps/site', { 'apps/site': 'main' });
     await expect(readFollowedBranch({ env: {}, kubectl: older.kubectl })).resolves.toBe('main');
     // Reads only.
@@ -319,9 +319,9 @@ describe('readFollowedBranch names the branch Flux follows for the app', () => {
   });
 
   it('a source that is not a GitRepository, one with no branch, or a read that fails is null', async () => {
-    const oci = cluster('OCIRepository//vibecarbon');
+    const oci = cluster('OCIRepository//carbon8');
     await expect(readFollowedBranch({ env: {}, kubectl: oci.kubectl })).resolves.toBeNull();
-    const tagged = cluster('GitRepository//vibecarbon');
+    const tagged = cluster('GitRepository//carbon8');
     await expect(readFollowedBranch({ env: {}, kubectl: tagged.kubectl })).resolves.toBeNull();
     const down = vi.fn(async () => {
       throw new Error('the server is currently unable to handle the request');

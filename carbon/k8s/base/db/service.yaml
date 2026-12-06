@@ -8,7 +8,7 @@ kind: Service
 metadata:
   name: db
   labels:
-    app: vibecarbon-db
+    app: carbon8-db
     component: database
 spec:
   type: ClusterIP
@@ -18,14 +18,14 @@ spec:
       targetPort: postgres
       protocol: TCP
   selector:
-    app: vibecarbon-db
+    app: carbon8-db
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: db-headless
   labels:
-    app: vibecarbon-db
+    app: carbon8-db
     component: database
 spec:
   clusterIP: None
@@ -36,4 +36,4 @@ spec:
       targetPort: postgres
       protocol: TCP
   selector:
-    app: vibecarbon-db
+    app: carbon8-db

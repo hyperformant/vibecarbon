@@ -230,13 +230,13 @@ describe('StateUndecryptableError', () => {
   it('leads with the cause a teammate can fix, and backs up before any destroy', () => {
     const err = new StateUndecryptableError('prod');
     expect(err.message).toBe(
-      "vibecarbon can't decrypt the Pulumi state for prod with this project's passphrase. " +
-        'If a teammate deployed this project, pull the latest .vibecarbon.json and copy their VIBECARBON_STATE_PASSPHRASE into .env.local. Then run this again. ' +
+      "carbon8 can't decrypt the Pulumi state for prod with this project's passphrase. " +
+        'If a teammate deployed this project, pull the latest .carbon8.json and copy their CARBON8_STATE_PASSPHRASE into .env.local. Then run this again. ' +
         "If it was written with a passphrase nobody has any more, that state can't be recovered. " +
-        'Run `vibecarbon backup prod` first to keep a copy of your database, then `vibecarbon destroy prod` removes the servers so you can deploy again.',
+        'Run `carbon8 backup prod` first to keep a copy of your database, then `carbon8 destroy prod` removes the servers so you can deploy again.',
     );
-    expect(err.message.indexOf('vibecarbon backup')).toBeLessThan(
-      err.message.indexOf('vibecarbon destroy'),
+    expect(err.message.indexOf('carbon8 backup')).toBeLessThan(
+      err.message.indexOf('carbon8 destroy'),
     );
     expect(err.message).not.toContain('—');
     expect(err.stackName).toBe('prod');
@@ -245,14 +245,14 @@ describe('StateUndecryptableError', () => {
   it('a passphrase this run made: the same words destroy uses, then the backup before destroy', () => {
     const err = new StateUndecryptableError('prod', { madeThisRun: true });
     expect(err.message).toBe(
-      "vibecarbon made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read the Pulumi state for prod. " +
-        "If the project has one, pull the latest .vibecarbon.json (dropping the `stateEncryption` entry this run wrote) and copy the project's VIBECARBON_STATE_PASSPHRASE into .env.local in place of the new one, then run this again. " +
+      "carbon8 made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read the Pulumi state for prod. " +
+        "If the project has one, pull the latest .carbon8.json (dropping the `stateEncryption` entry this run wrote) and copy the project's CARBON8_STATE_PASSPHRASE into .env.local in place of the new one, then run this again. " +
         "If it was written with a passphrase nobody has any more, that state can't be recovered. " +
-        'Run `vibecarbon backup prod` first to keep a copy of your database, then `vibecarbon destroy prod` removes the servers so you can deploy again.',
+        'Run `carbon8 backup prod` first to keep a copy of your database, then `carbon8 destroy prod` removes the servers so you can deploy again.',
     );
-    expect(passphraseMadeThisRunText('this state', 'run `vibecarbon destroy prod` again')).toBe(
-      "vibecarbon made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read this state. " +
-        "If the project has one, pull the latest .vibecarbon.json (dropping the `stateEncryption` entry this run wrote) and copy the project's VIBECARBON_STATE_PASSPHRASE into .env.local in place of the new one, then run `vibecarbon destroy prod` again.",
+    expect(passphraseMadeThisRunText('this state', 'run `carbon8 destroy prod` again')).toBe(
+      "carbon8 made this project's state passphrase during this run, because this clone had neither the passphrase nor its fingerprint, and that new passphrase can't read this state. " +
+        "If the project has one, pull the latest .carbon8.json (dropping the `stateEncryption` entry this run wrote) and copy the project's CARBON8_STATE_PASSPHRASE into .env.local in place of the new one, then run `carbon8 destroy prod` again.",
     );
   });
 
@@ -260,9 +260,7 @@ describe('StateUndecryptableError', () => {
     expect(new StateUndecryptableError('prod-primary').message).toContain(
       'Pulumi state for prod-primary',
     );
-    expect(new StateUndecryptableError('prod-standby').message).toContain(
-      '`vibecarbon destroy prod`',
-    );
+    expect(new StateUndecryptableError('prod-standby').message).toContain('`carbon8 destroy prod`');
   });
 
   it('asStateUndecryptableError wraps only a raw Pulumi refusal', () => {
@@ -276,9 +274,7 @@ describe('StateUndecryptableError', () => {
     expect(typed.message).toContain('If a teammate deployed this project');
     // The caller says when this run made the passphrase.
     const made = asStateUndecryptableError(raw, 'e1', { madeThisRun: true });
-    expect(made.message).toContain(
-      "vibecarbon made this project's state passphrase during this run",
-    );
+    expect(made.message).toContain("carbon8 made this project's state passphrase during this run");
     expect(made.cause).toBe(raw);
 
     // Already typed, or not about the passphrase: handed back untouched.

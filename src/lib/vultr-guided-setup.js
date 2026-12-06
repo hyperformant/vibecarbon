@@ -121,7 +121,7 @@ export function displayS3CredentialsGuide(projectName) {
     [
       `${c.bold('1.')} Open: ${c.boldCyanUnderline(link('https://my.vultr.com/objectstorage/'))} ${c.dim('and click')} ${c.boldCyan('Create Object Storage')}`,
       `${c.dim('   ├─')} Tier + location: ${c.dim('availability and price vary by location: see')} ${c.boldCyanUnderline(link('https://www.vultr.com/pricing/'))}`,
-      `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'vibecarbon'}-s3"`)}`,
+      `${c.dim('   ├─')} Name: ${c.info(`"${projectName || 'carbon8'}-s3"`)}`,
       `${c.dim('   └─')} ${c.boldYellow('Note:')} ${c.dim('each subscription bills a FLAT monthly fee, one is enough.')}`,
       '',
       `${c.bold('2.')} Open the new subscription → ${c.boldCyan('Overview')} → ${c.boldCyan('S3 Credentials')}`,

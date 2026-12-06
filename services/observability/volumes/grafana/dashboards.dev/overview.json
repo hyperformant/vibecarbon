@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "System overview for vibecarbon",
+  "description": "System overview for carbon8",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
@@ -144,13 +144,13 @@
   "refresh": "30s",
   "schemaVersion": 38,
   "style": "dark",
-  "tags": ["vibecarbon"],
+  "tags": ["carbon8"],
   "templating": { "list": [] },
   "time": { "from": "now-1h", "to": "now" },
   "timepicker": {},
   "timezone": "",
-  "title": "vibecarbon Overview",
-  "uid": "vibecarbon-overview",
+  "title": "carbon8 Overview",
+  "uid": "carbon8-overview",
   "version": 1,
   "weekStart": ""
 }

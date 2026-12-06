@@ -19,9 +19,9 @@ create a new project with this CLI.
   token copies from clusters (`K8S_RETIRED_CLOUD_SECRETS`) and of kubectl's
   last-applied annotation from Secrets, the DNS token filter on a compose
   scale's env replay, the deletes of the bare repl-gateway Pod, the
-  `vibecarbon-secrets` Secret and the `grafana-tls` certificate, and the sweep
+  `carbon8-secrets` Secret and the `grafana-tls` certificate, and the sweep
   of temp file names only v0.52.0 and earlier made.
-- Old project layouts, each a refusal that named `vibecarbon upgrade`: the
+- Old project layouts, each a refusal that named `carbon8 upgrade`: the
   retired database stack in `docker-compose.yml`, the scaffold from before
   the wal-g role file (`assertScaffoldSupportsRoleFile`), the k8s base from
   before the db StatefulSet, a cluster still running the retired Helm

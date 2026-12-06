@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('vibecarbon telemetry', () => {
+describe('carbon8 telemetry', () => {
   it('off persists disabled=true; on re-enables', async () => {
     await run(['off'], { stateDir: dir });
     expect(getTelemetryState(dir).disabled).toBe(true);

@@ -47,7 +47,7 @@ afterEach(() => {
 describe('sweepS3Buckets', () => {
   it('deletes scratch-prefixed buckets through the location that listed them, and no others', async () => {
     const fsn1 = fakeStore({
-      listBuckets: vi.fn().mockResolvedValue(['testapp-k8s-1-backups', 'vibecarbon-web-prod']),
+      listBuckets: vi.fn().mockResolvedValue(['testapp-k8s-1-backups', 'carbon8-web-prod']),
     });
     const hel1 = fakeStore({ listBuckets: vi.fn().mockResolvedValue(['citest-compose-9-app']) });
     const result = await sweepS3Buckets({

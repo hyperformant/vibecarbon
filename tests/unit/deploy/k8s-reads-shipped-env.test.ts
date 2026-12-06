@@ -65,12 +65,12 @@ function render(dir: string) {
   return {
     app: secretValues(
       secretManifest(
-        'vibecarbon-app-secrets',
+        'carbon8-app-secrets',
         buildAppSecretData({ envLocal, environment: 'prod', domain: 'example.com' }),
       ),
     ),
     infra: secretValues(
-      secretManifest('vibecarbon-infra-secrets', buildInfraSecretData({ envLocal })),
+      secretManifest('carbon8-infra-secrets', buildInfraSecretData({ envLocal })),
     ),
   };
 }
@@ -121,7 +121,7 @@ describe('a k8s deploy ships .env, never .env.local', () => {
       BETTER_AUTH_SECRET: 'shipped-auth',
       APP_DB_PASSWORD: 'app%db',
       SITE_URL: 'https://example.com',
-      VIBECARBON_ENV: 'prod',
+      CARBON8_ENV: 'prod',
     });
     expect(infra.DB_PASSWORD).toBe('db%');
   });
@@ -273,7 +273,7 @@ describe('census: the k8s deploy names .env.local for no value it ships', () => 
             .filter((line) => !/^\s*(\*|\/\/)/.test(line))
             .map(() => file),
         );
-    expect(calls('applyVibecarbonSecrets')).toEqual(['src/lib/deploy/k8s/k3s.js']);
+    expect(calls('applyCarbon8Secrets')).toEqual(['src/lib/deploy/k8s/k3s.js']);
     expect(calls('applyK3sManifests')).toEqual(['src/lib/deploy/k8s/k3s.js']);
     expect(calls('loadShippedEnv')).toEqual(['src/lib/deploy/k8s/k3s.js']);
   });

@@ -173,6 +173,19 @@ describe('readReleases', () => {
     expect(imagesRead.map(([tag]) => tag).sort()).toEqual(['v0.55.2', 'v0.56.0']);
   });
 
+  it('a release that fetches lines.json under the repo name before the rename is served too', () => {
+    files['v0.56.1'] = {
+      'src/lib/version-channel.js': linesReader.replace(
+        'hyperformant/carbon8/channel',
+        'hyperformant/vibecarbon/channel',
+      ),
+      'src/lib/images.js': readFileSync('src/lib/images.js', 'utf8'),
+    };
+    const { current } = readReleases(git(['v0.55.2', 'v0.56.0', 'v0.56.1']));
+    expect(current.map((r: { name: string }) => r.name)).toEqual(['v0.56.0', 'v0.56.1']);
+    delete files['v0.56.1'];
+  });
+
   it('refuses a reader that fetches anything else, naming the tag', () => {
     files['v0.58.0'] = {
       'src/lib/version-channel.js': linesReader.replace('/channel/lines.json', '/channel/x.json'),

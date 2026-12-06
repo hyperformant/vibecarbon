@@ -1,14 +1,14 @@
 /**
- * `vibecarbon shell [env]`
+ * `carbon8 shell [env]`
  *
  * An interactive bash with KUBECONFIG and the provider CLI token exported
  * (CLI_TOKEN_ENV from TOKEN_ENV, plus the network env var from
- * .vibecarbon.json when the provider has one, e.g. HCLOUD_NETWORK), so kubectl
+ * .carbon8.json when the provider has one, e.g. HCLOUD_NETWORK), so kubectl
  * and the provider CLI work against the environment. The banner shows the
  * master IP and ssh key for per-node debug.
  *
  * env defaults to `prod`. Paths match the deploy's:
- * <cwd>/.vibecarbon/kubeconfig-<env> and <cwd>/.vibecarbon/deploy_key_<env>.
+ * <cwd>/.carbon8/kubeconfig-<env> and <cwd>/.carbon8/deploy_key_<env>.
  */
 
 import { spawn } from 'node:child_process';
@@ -99,10 +99,10 @@ export const SPEC = {
     '(master IP + ssh key path are in the welcome banner).',
     '',
     'Exports:',
-    '  KUBECONFIG       <cwd>/.vibecarbon/kubeconfig-<env>',
-    '  VC_SSH_KEY       <cwd>/.vibecarbon/deploy_key_<env>',
+    '  KUBECONFIG       <cwd>/.carbon8/kubeconfig-<env>',
+    '  VC_SSH_KEY       <cwd>/.carbon8/deploy_key_<env>',
     `  ${shellSpecProvider.CLI_TOKEN_ENV}     From ${shellSpecProvider.TOKEN_ENV} (env or .env.local)`,
-    `  ${shellSpecProvider.K8S_ASSETS.networkEnvVar}   From .vibecarbon/state.json (if present)`,
+    `  ${shellSpecProvider.K8S_ASSETS.networkEnvVar}   From .carbon8/state.json (if present)`,
     '  VC_ENV           Environment name (so PS1 can reference it)',
     '',
     "On a k8s-ha pair, KUBECONFIG is the role primary's cluster. The banner",
@@ -130,7 +130,7 @@ export async function run(args) {
   const { positional, handled } = parseFlagsOrExit(args, SPEC);
   if (handled) return;
 
-  // Project guard runs first so an accidental `vibecarbon shell` from a
+  // Project guard runs first so an accidental `carbon8 shell` from a
   // parent directory emits the canonical message instead of confusing
   // "kubeconfig not found" warnings.
   assertInProjectDir();
@@ -167,7 +167,7 @@ export async function run(args) {
   const hcloudNetwork = loadHcloudNetwork(envName);
 
   // Auto-detect operator IP and ensure firewall lets us in. If the IP is
-  // already covered by an entry in .vibecarbon.json's operatorCidrs we
+  // already covered by an entry in .carbon8.json's operatorCidrs we
   // refresh lastUsedAt and proceed silently.
   const projectConfig = loadProjectConfig();
   await ensureOperatorIpAccessWarn({
@@ -216,7 +216,7 @@ export async function run(args) {
     'scp()  { command scp  -i "$VC_SSH_KEY" -o "UserKnownHostsFile=$VC_KNOWN_HOSTS" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10 "$@"; }',
     'export -f ssh scp',
     'echo ""',
-    `echo "  vibecarbon shell: env=${envName}"`,
+    `echo "  carbon8 shell: env=${envName}"`,
     `echo "  KUBECONFIG=${kubeconfig}"`,
     `echo "  VC_SSH_KEY=${sshKey}"`,
     `echo "  VC_KNOWN_HOSTS=${khPath}"`,
@@ -244,7 +244,7 @@ export async function run(args) {
   // Write rc to a temp dir that's removed when the shell closes (and by the
   // exit sweep on any other way out, temp-dir.js).
   const { writeFileSync } = await import('node:fs');
-  const tmpDir = makeTempDir('vibecarbon-shell-');
+  const tmpDir = makeTempDir('carbon8-shell-');
   const rcPath = join(tmpDir, 'bashrc');
   writeFileSync(rcPath, rcContent, { mode: 0o600 });
 

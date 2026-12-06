@@ -1,4 +1,4 @@
-// Grafana Alloy configuration for Vibecarbon
+// Grafana Alloy configuration for Carbon8
 // Collects logs from all Docker containers and ships them to Loki.
 //
 // Generated from our former Promtail config by upstream's converter:

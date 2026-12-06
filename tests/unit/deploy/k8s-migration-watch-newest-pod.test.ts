@@ -18,14 +18,14 @@ const rs = (revision: number, hash: string) => ({
   metadata: {
     name: `app-${hash}`,
     annotations: { 'deployment.kubernetes.io/revision': String(revision) },
-    labels: { app: 'vibecarbon-app', 'pod-template-hash': hash },
+    labels: { app: 'carbon8-app', 'pod-template-hash': hash },
   },
 });
 const pod = (name: string, hash: string, created: string, extra: object = {}) => ({
   metadata: {
     name,
     creationTimestamp: created,
-    labels: { app: 'vibecarbon-app', 'pod-template-hash': hash },
+    labels: { app: 'carbon8-app', 'pod-template-hash': hash },
     ...extra,
   },
 });
@@ -77,11 +77,11 @@ describe('newestAppPod', () => {
       ],
       execExit: {},
     });
-    expect(await newestAppPod({ env: {}, namespace: 'vibecarbon', exec })).toBe('app-new-2');
+    expect(await newestAppPod({ env: {}, namespace: 'carbon8', exec })).toBe('app-new-2');
     expect(calls[0]).toEqual([
       'kubectl',
       '-n',
-      'vibecarbon',
+      'carbon8',
       'get',
       'replicasets',
       '-l',
@@ -94,12 +94,12 @@ describe('newestAppPod', () => {
 
   it('null while the current ReplicaSet has no pod yet', async () => {
     const { exec } = cluster({ sets: [rs(1, 'a')], pods: [], execExit: {} });
-    expect(await newestAppPod({ env: {}, namespace: 'vibecarbon', exec })).toBeNull();
+    expect(await newestAppPod({ env: {}, namespace: 'carbon8', exec })).toBeNull();
   });
 
   it('null when no ReplicaSet exists', async () => {
     const { exec } = cluster({ sets: [], pods: [], execExit: {} });
-    expect(await newestAppPod({ env: {}, namespace: 'vibecarbon', exec })).toBeNull();
+    expect(await newestAppPod({ env: {}, namespace: 'carbon8', exec })).toBeNull();
   });
 });
 

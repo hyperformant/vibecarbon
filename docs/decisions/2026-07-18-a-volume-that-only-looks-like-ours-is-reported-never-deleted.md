@@ -5,7 +5,7 @@ environment's: its id was captured from the cluster's PersistentVolumes or
 from its servers' attachments, or it carries the exact
 `kubernetes.io/cluster=<clusterName>` label. A heuristic match (a
 `pvc-<uuid>` name in one of the cluster's regions, a `project=<projectName>`
-label, which every environment of the project stamps, or a `vibecarbon`
+label, which every environment of the project stamps, or a `carbon8`
 pvc-namespace label) is deferred and named in the destroy summary when the
 capture was complete (`identityComplete`), when a server we do not own still
 runs in that region (`foreignRegions`), or on a provider whose CSI volumes

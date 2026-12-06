@@ -1,5 +1,5 @@
 /**
- * The k8s-ha failover promotion deletes Certificate/vibecarbon-tls and
+ * The k8s-ha failover promotion deletes Certificate/carbon8-tls and
  * re-creates it around the Secret restore (failover.js
  * promoteTlsFromSnapshot). That is only safe while cert-manager keeps a
  * Secret whose Certificate is deleted, which is its default: with

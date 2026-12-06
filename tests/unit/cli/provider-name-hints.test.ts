@@ -213,7 +213,7 @@ describe('destroy: a compose firewall or SSH key that would not delete', () => {
         results,
         spinner: spin,
         tracker: { spinner: () => spin },
-        cwd: '/nonexistent-vibecarbon-cwd',
+        cwd: '/nonexistent-carbon8-cwd',
         args: {},
       },
       {},
@@ -345,7 +345,7 @@ describe('destroy: a k8s volume left in place', () => {
         },
         spinner: spin,
         tracker: { spinner: () => spin },
-        cwd: '/nonexistent-vibecarbon-cwd',
+        cwd: '/nonexistent-carbon8-cwd',
       },
       {},
     );

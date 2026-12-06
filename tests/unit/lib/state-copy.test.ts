@@ -27,27 +27,27 @@ vi.mock('../../../src/lib/providers/index.js', async (orig) => ({
 
 const BUCKET = 'myapp-ab12cd-storage-pulumi-state-9f8e7d';
 const POINTER = { provider: 'hetzner', bucket: BUCKET, region: 'fsn1' };
-const KEY = 'vibecarbon/myapp/state.json';
+const KEY = 'carbon8/myapp/state.json';
 const ENDPOINT = 'https://fsn1.your-objectstorage.com';
 
 let dir: string;
-const statePath = () => join(dir, '.vibecarbon', 'state.json');
-const markerPath = () => join(dir, '.vibecarbon', 'state.synced');
+const statePath = () => join(dir, '.carbon8', 'state.json');
+const markerPath = () => join(dir, '.carbon8', 'state.synced');
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const bytesOf = (doc: unknown) => Buffer.from(`${JSON.stringify(doc, null, 2)}\n`);
 
 function seedProject({ pointer = POINTER as object | null } = {}) {
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     `${JSON.stringify({ projectName: 'myapp', ...(pointer ? { stateStore: pointer } : {}) }, null, 2)}\n`,
   );
 }
 function seedState(doc: unknown) {
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
   writeFileSync(statePath(), bytesOf(doc));
 }
 function seedMarker(doc: unknown, bucket = BUCKET) {
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
   const bytes = bytesOf(doc);
   writeFileSync(
     markerPath(),
@@ -257,7 +257,7 @@ describe('a project with no pointer is local only', () => {
   });
 
   it('a project config that cannot be read is left for the command to report', async () => {
-    writeFileSync(join(dir, '.vibecarbon.json'), '{ not json');
+    writeFileSync(join(dir, '.carbon8.json'), '{ not json');
     const store = fakeStore();
     await expect(syncProjectState(dir, { when: 'start', store })).resolves.toBeUndefined();
     expect(store.calls).toEqual([]);
@@ -392,9 +392,9 @@ describe('a pointer, and neither side has a copy', () => {
     const store = fakeStore();
     await expect(syncProjectState(dir, { when: 'start', store })).rejects.toThrow(
       [
-        `the state bucket ${BUCKET} holds no copy of this project's environments, and this machine has none either, so vibecarbon cannot tell whether servers already exist. Nothing was changed. If another machine deployed this project, run this there to send its copy, then run this again here:`,
-        '  vibecarbon status',
-        'If this project has no environments left, remove "stateStore" from .vibecarbon.json, then run this again.',
+        `the state bucket ${BUCKET} holds no copy of this project's environments, and this machine has none either, so carbon8 cannot tell whether servers already exist. Nothing was changed. If another machine deployed this project, run this there to send its copy, then run this again here:`,
+        '  carbon8 status',
+        'If this project has no environments left, remove "stateStore" from .carbon8.json, then run this again.',
       ].join('\n'),
     );
     expect(localBytes()).toBeNull();
@@ -411,7 +411,7 @@ describe('no credentials', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'start', log });
     expect(lines).toEqual([
-      `warn: ${VARS} are not set, so vibecarbon could not check the state bucket ${BUCKET}. This run uses the copy on this machine.`,
+      `warn: ${VARS} are not set, so carbon8 could not check the state bucket ${BUCKET}. This run uses the copy on this machine.`,
     ]);
     expect(built.args).toEqual([]);
   });
@@ -437,7 +437,7 @@ describe('no credentials', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'end', log });
     expect(lines).toEqual([
-      `warn: could not save this run's changes to the state bucket ${BUCKET} (${VARS} are not set). They are safe in .vibecarbon/state.json on this machine, and the next vibecarbon command sends them.`,
+      `warn: could not save this run's changes to the state bucket ${BUCKET} (${VARS} are not set). They are safe in .carbon8/state.json on this machine, and the next carbon8 command sends them.`,
     ]);
   });
 });
@@ -451,7 +451,7 @@ describe('the bucket cannot be reached', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'start', store, log });
     expect(lines).toEqual([
-      `warn: could not reach the state bucket ${BUCKET} (${NO_ANSWER}), so this run uses the copy on this machine, revision 6. vibecarbon syncs the two the next time the bucket answers.`,
+      `warn: could not reach the state bucket ${BUCKET} (${NO_ANSWER}), so this run uses the copy on this machine, revision 6. carbon8 syncs the two the next time the bucket answers.`,
     ]);
     expect(existsSync(markerPath())).toBe(false);
   });
@@ -486,7 +486,7 @@ describe('the bucket cannot be reached', () => {
     expect(localBytes()).toBeNull();
   });
 
-  it('a pointer naming a provider vibecarbon does not know counts too', async () => {
+  it('a pointer naming a provider carbon8 does not know counts too', async () => {
     seedProject({ pointer: { provider: 'nope', bucket: BUCKET, region: 'fsn1' } });
     await expect(syncProjectState(dir, { when: 'start' })).rejects.toThrow(
       /could not reach the state bucket .* \(Unknown provider: nope/,
@@ -501,7 +501,7 @@ describe('the bucket cannot be reached', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'start', store, log });
     expect(lines).toEqual([
-      `warn: could not reach the state bucket ${BUCKET} (InternalError: We encountered an internal error.), so this run uses the copy on this machine, revision 6. vibecarbon syncs the two the next time the bucket answers.`,
+      `warn: could not reach the state bucket ${BUCKET} (InternalError: We encountered an internal error.), so this run uses the copy on this machine, revision 6. carbon8 syncs the two the next time the bucket answers.`,
     ]);
     // Noted as sent, never as shared: only the bucket holding these bytes makes them shared.
     expect(marker()).toEqual({
@@ -518,7 +518,7 @@ describe('the bucket cannot be reached', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'end', store, log });
     expect(lines).toEqual([
-      `warn: could not save this run's changes to the state bucket ${BUCKET} (${NO_ANSWER}). They are safe in .vibecarbon/state.json on this machine, and the next vibecarbon command sends them.`,
+      `warn: could not save this run's changes to the state bucket ${BUCKET} (${NO_ANSWER}). They are safe in .carbon8/state.json on this machine, and the next carbon8 command sends them.`,
     ]);
     expect(marker()).toEqual({
       bucket: BUCKET,
@@ -567,7 +567,7 @@ describe('both sides changed', () => {
     await expect(syncProjectState(dir, { when: 'start', store })).rejects.toThrow(
       [
         `this project's state changed on this machine (revision 4) and in the bucket ${BUCKET} (revision 5) since they last matched. To choose which copy to keep, run this in a terminal:`,
-        '  vibecarbon status',
+        '  carbon8 status',
         "this machine's copy holds: prod failover in flight",
         "the bucket's copy holds: prod server replacement",
       ].join('\n'),
@@ -646,7 +646,7 @@ describe('both sides changed', () => {
     const { lines, log } = recorder();
     await syncProjectState(dir, { when: 'end', store, log, prompt: async () => 'machine' });
     expect(lines).toEqual([
-      `warn: the state bucket ${BUCKET} changed while this command ran, so this run's changes were not sent. They are in .vibecarbon/state.json on this machine. Run vibecarbon status in a terminal to choose which copy to keep.`,
+      `warn: the state bucket ${BUCKET} changed while this command ran, so this run's changes were not sent. They are in .carbon8/state.json on this machine. Run carbon8 status in a terminal to choose which copy to keep.`,
     ]);
     expect(remote(store)?.equals(before as Buffer)).toBe(true);
   });

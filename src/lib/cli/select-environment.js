@@ -25,7 +25,7 @@ import { exitCancelled } from './exit-guard.js';
 import { resolvePrimary } from './resolve-primary.js';
 
 /**
- * @param {object} projectConfig - parsed `.vibecarbon.json`.
+ * @param {object} projectConfig - parsed `.carbon8.json`.
  * @param {object} options
  * @param {string} options.actionVerb - imperative phrase describing
  *   the operation, e.g. "back up", "deploy to", "restore", "destroy".
@@ -43,7 +43,7 @@ export async function selectEnvironment(projectConfig, options) {
 
   if (envNames.length === 0) {
     p.log.error(`No deployed environments to ${actionVerb}.`);
-    p.log.info(`Run ${c.info('vibecarbon deploy')} first.`);
+    p.log.info(`Run ${c.info('carbon8 deploy')} first.`);
     process.exit(1);
   }
 

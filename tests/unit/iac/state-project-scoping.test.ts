@@ -4,8 +4,8 @@ import { removeCurrentWorkspaceDirs } from '../../_shared/workspace-dirs.js';
 /**
  * Pulumi state keys are scoped per PROJECT: `.pulumi/stacks/<project>/<stack>.json`.
  *
- * The Pulumi project name used to be the constant 'vibecarbon', which made two
- * vibecarbon projects sharing one state bucket collide on state keys: with an
+ * The Pulumi project name used to be the constant 'carbon8', which made two
+ * carbon8 projects sharing one state bucket collide on state keys: with an
  * env name in common (`production`), select would SUCCEED on the other
  * project's stack file, program logical names are constants so the URNs match,
  * and `up` would reconcile someone else's live servers (review finding,

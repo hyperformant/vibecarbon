@@ -12,7 +12,7 @@ workers it left on the standby, read from the standby stack's state, and
 names the deploy that takes the standby back to 0 workers if the operator
 calls the failover off. When the failover's journal is set (a resumed
 failover), a deploy refuses, so the stop names
-`vibecarbon failover <env> -abort` first. A compose server's stop says the
+`carbon8 failover <env> -abort` first. A compose server's stop says the
 app may be down, since the app runs on it.
 
 **Why:** #631 watched only the scale, through a rerun command only the

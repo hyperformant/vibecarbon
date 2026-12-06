@@ -1,5 +1,5 @@
 /**
- * CI-first image setup for `vibecarbon deploy`.
+ * CI-first image setup for `carbon8 deploy`.
  *
  * The deploy command doesn't build images locally — CI (GitHub Actions) does,
  * publishing to GitHub Container Registry. This module bootstraps that pipeline
@@ -38,7 +38,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 // Path to the bundled workflow template that ships with the CLI.
-// Note: carbon/ is copied into user projects by `vibecarbon create`, but the
+// Note: carbon/ is copied into user projects by `carbon8 create`, but the
 // workflow may be missing or out-of-date on existing projects — we copy-on-demand
 // from here so the shipped CLI version is always authoritative.
 const WORKFLOW_TEMPLATE_PATH = join(
@@ -48,10 +48,10 @@ const WORKFLOW_TEMPLATE_PATH = join(
   'carbon',
   '.github',
   'workflows',
-  'vibecarbon-build.yml',
+  'carbon8-build.yml',
 );
 
-const PROJECT_WORKFLOW_PATH = '.github/workflows/vibecarbon-build.yml';
+const PROJECT_WORKFLOW_PATH = '.github/workflows/carbon8-build.yml';
 
 /**
  * The workflows `configure cicd` installs into a project (create does not):
@@ -64,7 +64,7 @@ export const CICD_WORKFLOW_FILES = Object.freeze([PROJECT_WORKFLOW_PATH]);
 
 // The build workflow resolves its Node version from the project's `.nvmrc`
 // (`node-version-file`), so that file is a hard prerequisite — setup-node
-// fails the run outright if the path doesn't exist. `vibecarbon create`
+// fails the run outright if the path doesn't exist. `carbon8 create`
 // writes it, but projects scaffolded before it existed have none, and the
 // workflow is copy-on-demand from the shipped CLI. Install both together or
 // the first CI run after an upgrade dies on a missing file.
@@ -74,12 +74,12 @@ const PROJECT_NODE_VERSION_PATH = '.nvmrc';
 /**
  * Check whether CI/CD is configured for the project.
  *
- * Authoritative signal: `.vibecarbon.json` has `cicdEnabled: true`, set by
- * `vibecarbon configure` → CI/CD. Anything else returns false — direct
+ * Authoritative signal: `.carbon8.json` has `cicdEnabled: true`, set by
+ * `carbon8 configure` → CI/CD. Anything else returns false: direct
  * deploy is the default, CI/CD is an explicit opt-in.
  *
  * Goes through loadProjectConfig rather than reading a path itself. The first
- * cut hand-rolled `join(cwd, 'vibecarbon.json')` and missed the leading dot,
+ * cut hand-rolled `join(cwd, 'carbon8.json')` and missed the leading dot,
  * so the file never existed, this always returned false, resolveBuildMode()
  * could never return 'push', and the CI branch in deploy/prompts.js was
  * unreachable. Nothing failed loudly — the push path just silently never ran.
@@ -340,7 +340,7 @@ export async function waitForGhcrManifest(owner, repo, tag, options = {}) {
  *
  * Separate from installWorkflowFile so it runs even when the workflow is
  * already present: a project created before `.nvmrc` shipped has the old
- * workflow (literal `node-version`), and `vibecarbon upgrade` will replace
+ * workflow (literal `node-version`), and `carbon8 upgrade` will replace
  * that workflow with the `node-version-file` one. Without this the upgraded
  * workflow would reference a file that was never written.
  *
@@ -351,7 +351,7 @@ export function installNodeVersionFile(cwd = process.cwd()) {
   if (existsSync(target)) return false;
   if (!existsSync(NODE_VERSION_TEMPLATE_PATH)) {
     throw new Error(
-      `Node version template not found at ${NODE_VERSION_TEMPLATE_PATH}, vibecarbon install is incomplete`,
+      `Node version template not found at ${NODE_VERSION_TEMPLATE_PATH}, carbon8 install is incomplete`,
     );
   }
   const content = readFileSync(NODE_VERSION_TEMPLATE_PATH, 'utf-8');
@@ -361,9 +361,9 @@ export function installNodeVersionFile(cwd = process.cwd()) {
 }
 
 /**
- * Install the vibecarbon build workflow into the project if missing.
+ * Install the carbon8 build workflow into the project if missing.
  * Returns true if THE WORKFLOW was newly created — not whether anything was
- * written. `vibecarbon configure` → CI/CD reports on the workflow specifically
+ * written. `carbon8 configure` → CI/CD reports on the workflow specifically
  * and then tells the operator to stage both files by hand, so it wants exactly
  * this signal.
  *
@@ -377,7 +377,7 @@ export function installWorkflowFile(cwd = process.cwd()) {
   if (existsSync(target)) return false;
   if (!existsSync(WORKFLOW_TEMPLATE_PATH)) {
     throw new Error(
-      `Workflow template not found at ${WORKFLOW_TEMPLATE_PATH}, vibecarbon install is incomplete`,
+      `Workflow template not found at ${WORKFLOW_TEMPLATE_PATH}, carbon8 install is incomplete`,
     );
   }
   const content = readFileSync(WORKFLOW_TEMPLATE_PATH, 'utf-8');
@@ -398,7 +398,7 @@ export function installWorkflowFile(cwd = process.cwd()) {
  * alone would leave that file untracked in the operator's working tree: an
  * unrequested mutation, in a module whose commit path deliberately stages only
  * its own files ("don't sweep the user's working tree"). Worse, the next
- * `vibecarbon upgrade` swaps in the node-version-file workflow, and CI then
+ * `carbon8 upgrade` swaps in the node-version-file workflow, and CI then
  * dies at setup-node on a path that was never committed.
  *
  * Anything this function writes must end up in the commit. ensureCIImageReady
@@ -458,7 +458,7 @@ export function detectGitHubUsername() {
 const CI_FILES = [PROJECT_WORKFLOW_PATH, PROJECT_NODE_VERSION_PATH];
 
 /**
- * The project files `configure cicd` may write besides .vibecarbon.json: the
+ * The project files `configure cicd` may write besides .carbon8.json: the
  * GitHub refs in compose and k8s, and the build workflow with its .nvmrc.
  * Its end names those it changed and left uncommitted
  * (uncommitted-changes.js).
@@ -530,9 +530,9 @@ function ciFilesPlan(cwd, { tag, rerun }) {
       }) === null,
   );
   let commit = null;
-  if (missing.includes(PROJECT_WORKFLOW_PATH)) commit = 'chore: add vibecarbon build workflow';
+  if (missing.includes(PROJECT_WORKFLOW_PATH)) commit = 'chore: add carbon8 build workflow';
   else if (missing.length > 0) {
-    commit = `chore: add ${PROJECT_NODE_VERSION_PATH} for the vibecarbon build workflow`;
+    commit = `chore: add ${PROJECT_NODE_VERSION_PATH} for the carbon8 build workflow`;
   }
   return { missing, commit, push: commit !== null || relation !== 'same' };
 }
@@ -593,7 +593,7 @@ export async function ensureCIImageReady(options = {}) {
     tracker,
     cwd = process.cwd(),
     buildArgs = null,
-    rerun = 'vibecarbon deploy',
+    rerun = 'carbon8 deploy',
   } = options;
 
   if (!checkDependency('gh')) {
@@ -685,7 +685,7 @@ export async function ensureCIImageReady(options = {}) {
     let dispatched = false;
     for (let attempt = 0; attempt < 9; attempt++) {
       try {
-        execFileSync('gh', ['workflow', 'run', 'vibecarbon-build.yml', '--ref', CI_BUILD_BRANCH], {
+        execFileSync('gh', ['workflow', 'run', 'carbon8-build.yml', '--ref', CI_BUILD_BRANCH], {
           env: gitSafeEnv(),
           cwd,
           stdio: ['ignore', 'pipe', 'pipe'],
@@ -699,7 +699,7 @@ export async function ensureCIImageReady(options = {}) {
     }
     if (!dispatched) {
       p.log.warn(
-        'Could not dispatch vibecarbon-build.yml after 90s, relying on push trigger if it fires.',
+        'Could not dispatch carbon8-build.yml after 90s, relying on push trigger if it fires.',
       );
     }
     const ok = await waitForCIImage(repo.owner, repo.name, imageTag, { tracker });
@@ -735,7 +735,7 @@ export async function ensureCIImageReady(options = {}) {
         'run',
         'list',
         '--workflow',
-        'vibecarbon-build.yml',
+        'carbon8-build.yml',
         '--limit',
         '3',
         '--json',
@@ -747,7 +747,7 @@ export async function ensureCIImageReady(options = {}) {
         detailLines.push(
           'gh run list returned 0 runs, workflow_dispatch never started a run ' +
             '(workflow file likely not yet indexed when push event fired). ' +
-            'Check `gh workflow list` and re-trigger with `gh workflow run vibecarbon-build.yml`.',
+            'Check `gh workflow list` and re-trigger with `gh workflow run carbon8-build.yml`.',
         );
       } else {
         for (const run of listResult.parsed) {

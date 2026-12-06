@@ -1,5 +1,5 @@
 /**
- * vibecarbon console — minimal matrix. -h wins over the missing <node>
+ * carbon8 console — minimal matrix. -h wins over the missing <node>
  * (parseFlagsOrExit answers -h before it validates), and a bare `console`
  * prints its help and exits 1, since it has no useful default node.
  *
@@ -20,9 +20,9 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-const TITLE = "Vibecarbon Console - Open Hetzner's web VNC console for a node";
+const TITLE = "Carbon8 Console - Open Hetzner's web VNC console for a node";
 
-describe('vibecarbon console', () => {
+describe('carbon8 console', () => {
   let project: string;
   beforeEach(() => {
     project = realProject();
@@ -44,7 +44,7 @@ describe('vibecarbon console', () => {
   });
 
   it('never requests console credentials, so their password never reaches its output', () => {
-    const configPath = join(project, '.vibecarbon.json');
+    const configPath = join(project, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     writeFileSync(
       configPath,

@@ -32,7 +32,7 @@ const CONFIG = JSON.stringify({
   architecture: 'amd64',
   rootfs: { type: 'layers', diff_ids: DIFF_IDS },
 });
-const TAG = 'vibecarbon-local/app:abc-1';
+const TAG = 'carbon8-local/app:abc-1';
 const SRC_ID = `sha256:${sha('base-image')}`;
 
 let root: string;
@@ -398,10 +398,10 @@ describe.each(SHELLS)('layer-delta-remote.sh under %s', (shell) => {
     it('tags the imported image under the registry ref when the two differ', () => {
       holdBlobs();
       storeLoaded();
-      const imported = 'docker.io/vibecarbon-local/app:abc-1';
+      const imported = 'docker.io/carbon8-local/app:abc-1';
       const r = runScript(
         shell,
-        ['k3s', 'vibecarbon-local/app:abc-1', imported, REF],
+        ['k3s', 'carbon8-local/app:abc-1', imported, REF],
         deltaTar({ fill: k3sFill }),
         {
           ...env,
@@ -418,7 +418,7 @@ describe.each(SHELLS)('layer-delta-remote.sh under %s', (shell) => {
     // M5: the push deliverImage defers until the registry serves (pushAfter)
     // runs this same script in push mode, through the same ctr steps.
     it('push mode: tags and pushes an imported image, nothing else', () => {
-      const imported = 'docker.io/vibecarbon-local/app:abc-1';
+      const imported = 'docker.io/carbon8-local/app:abc-1';
       const r = spawnSync(shell, ['-c', REMOTE_SCRIPT, 'layer-delta', 'push', imported, REF], {
         encoding: 'buffer',
         env: {
@@ -513,8 +513,8 @@ describe('layer-delta-remote.sh text', () => {
     expect(REMOTE_SCRIPT).not.toMatch(/^\s*set\s+-[a-z]*x/m);
   });
 
-  it('works under /var/lib/vibecarbon/delta by default and removes its dir on every exit', () => {
-    expect(REMOTE_SCRIPT).toContain('/var/lib/vibecarbon/delta');
+  it('works under /var/lib/carbon8/delta by default and removes its dir on every exit', () => {
+    expect(REMOTE_SCRIPT).toContain('/var/lib/carbon8/delta');
     expect(REMOTE_SCRIPT).toContain(`trap 'rm -rf "$d"' EXIT`);
   });
 });

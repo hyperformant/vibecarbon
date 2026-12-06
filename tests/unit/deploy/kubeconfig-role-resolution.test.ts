@@ -35,8 +35,8 @@ afterEach(() => {
 
 function makeProject(files: string[]) {
   dir = createTempDir('vc-kcfg-');
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
-  for (const f of files) writeFileSync(join(dir, '.vibecarbon', f), 'kubeconfig');
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
+  for (const f of files) writeFileSync(join(dir, '.carbon8', f), 'kubeconfig');
   process.chdir(dir);
 }
 

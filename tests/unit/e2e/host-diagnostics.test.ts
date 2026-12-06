@@ -166,12 +166,12 @@ describe('redactHostDiagnostics', () => {
 describe('findClusterHosts', () => {
   const project = () => {
     const dir = createTempDir('hostdiag-');
-    mkdirSync(join(dir, '.vibecarbon'));
+    mkdirSync(join(dir, '.carbon8'));
     return dir;
   };
   const state = (dir: string, stackEnv: string, result: Record<string, unknown>) =>
     writeFileSync(
-      join(dir, '.vibecarbon', `deploy-state-${stackEnv}.json`),
+      join(dir, '.carbon8', `deploy-state-${stackEnv}.json`),
       JSON.stringify({ version: 2, steps: { 'k3s-infra': { status: 'completed', result } } }),
     );
 
@@ -195,10 +195,10 @@ describe('findClusterHosts', () => {
     expect(findClusterHosts(dir, 'e3').map((h) => h.label)).toEqual(['e3 master', 'e3 db']);
   });
 
-  it('falls back to .vibecarbon.json, then to the kubeconfig server address', () => {
+  it('falls back to .carbon8.json, then to the kubeconfig server address', () => {
     const dir = project();
     writeFileSync(
-      join(dir, '.vibecarbon.json'),
+      join(dir, '.carbon8.json'),
       JSON.stringify({
         environments: {
           e3: { ha: { enabled: true, primary: { masterIp: '1.1.1.1', dbIp: '1.1.1.2' } } },
@@ -206,7 +206,7 @@ describe('findClusterHosts', () => {
       }),
     );
     writeFileSync(
-      join(dir, '.vibecarbon', 'kubeconfig-e3-standby'),
+      join(dir, '.carbon8', 'kubeconfig-e3-standby'),
       'apiVersion: v1\nclusters:\n- cluster:\n    server: https://2.2.2.1:6443\n  name: default\n',
     );
     expect(findClusterHosts(dir, 'e3')).toEqual([
@@ -242,7 +242,7 @@ describe('collectHostDiagnostics', () => {
     );
     const sections = await collectHostDiagnostics({
       hosts,
-      sshKeyPath: '/p/.vibecarbon/deploy_key_e3',
+      sshKeyPath: '/p/.carbon8/deploy_key_e3',
       run,
     });
     expect(run).toHaveBeenCalledTimes(2);
@@ -253,7 +253,7 @@ describe('collectHostDiagnostics', () => {
       Record<string, unknown>,
     ];
     expect(ip).toBe('2.2.2.1');
-    expect(key).toBe('/p/.vibecarbon/deploy_key_e3');
+    expect(key).toBe('/p/.carbon8/deploy_key_e3');
     expect(argv).toEqual(hostDiagnosticArgv('k3s'));
     expect(opts).toMatchObject({ timeout: HOST_DIAG_SSH_TIMEOUT_MS, transportRetry: false });
     expect((run.mock.calls[1] as unknown as [string, string, string[]])[2]).toEqual(
@@ -432,7 +432,7 @@ describe('collectUpdateDiagnostics', () => {
     );
     const sections = await collectUpdateDiagnostics({
       ips,
-      sshKeyPath: '/p/.vibecarbon/deploy_key_e3',
+      sshKeyPath: '/p/.carbon8/deploy_key_e3',
       sinceMs: SINCE_MS,
       run,
     });
@@ -440,7 +440,7 @@ describe('collectUpdateDiagnostics', () => {
     for (const [, key, argv, opts] of run.mock.calls as unknown as Array<
       [string, string, string[], Record<string, unknown>]
     >) {
-      expect(key).toBe('/p/.vibecarbon/deploy_key_e3');
+      expect(key).toBe('/p/.carbon8/deploy_key_e3');
       expect(argv).toEqual(['bash', '-c', buildUpdateDiagnosticScript(SINCE_MS)]);
       expect(opts).toEqual({ timeout: UPDATE_DIAG_SSH_TIMEOUT_MS, transportRetry: false });
     }

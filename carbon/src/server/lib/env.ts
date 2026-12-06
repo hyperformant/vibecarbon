@@ -12,7 +12,7 @@ const envBool = (def: boolean) =>
 
 const envSchema = z.object({
   // Session signing and encryption key for the in-process auth (cookies,
-  // verification tokens). At least 32 characters; `vibecarbon create`
+  // verification tokens). At least 32 characters; `carbon8 create`
   // generates 64.
   BETTER_AUTH_SECRET: z.string().min(32),
 
@@ -34,7 +34,7 @@ const envSchema = z.object({
   // the CSP connectSrc.
   SITE_URL: z.string().url(),
 
-  // App storage bucket (provider-native S3, provisioned by `vibecarbon deploy`).
+  // App storage bucket (provider-native S3, provisioned by `carbon8 deploy`).
   // All optional: when any is missing, uploads are disabled (503) and the app
   // still boots.
   S3_ENDPOINT: z.string().url().optional(),
@@ -57,7 +57,7 @@ const envSchema = z.object({
   DEV_PROMETHEUS_PORT: z.coerce.number().optional(),
   DEV_LOKI_PORT: z.coerce.number().optional(),
 
-  // OAuth (optional, set by `vibecarbon configure`). A provider is offered
+  // OAuth (optional, set by `carbon8 configure`). A provider is offered
   // only when it is enabled AND its client id and secret are set. Redirect
   // URI: <SITE_URL>/api/auth/callback/<google|microsoft>.
   GOOGLE_ENABLED: envBool(false),

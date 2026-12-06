@@ -1,6 +1,6 @@
 /**
  * Unit tests for lib/upgrade-policy.js — the pure classifier that decides
- * which template files `vibecarbon upgrade` may auto-replace (safe), must
+ * which template files `carbon8 upgrade` may auto-replace (safe), must
  * hand to the operator (merge), or must never touch (never). A wrong 'safe'
  * here silently overwrites user code, so the category rules get pinned.
  */
@@ -27,7 +27,7 @@ describe('getFilePolicy', () => {
     // The Garage config the dev override mounts: missing, Docker mounts a directory.
     expect(getFilePolicy('volumes/s3/garage.toml')).toBe('safe');
     expect(getFilePolicy('k8s/base/deep/nested/file.yaml')).toBe('safe');
-    expect(getFilePolicy('.github/workflows/vibecarbon-build.yml')).toBe('safe');
+    expect(getFilePolicy('.github/workflows/carbon8-build.yml')).toBe('safe');
     // The compose db entrypoint docker-compose.yml mounts: missing, the db
     // container gets a directory there and never starts. The rest of
     // volumes/db stays never.
@@ -45,7 +45,7 @@ describe('getFilePolicy', () => {
   });
 
   it('keeps the build workflow current, and adds it back only where the manifest says CI/CD is on', () => {
-    const build = '.github/workflows/vibecarbon-build.yml';
+    const build = '.github/workflows/carbon8-build.yml';
     expect(getFilePolicy(build)).toBe('safe');
     expect(upgradeAddsWhenMissing(build)).toBe(false);
     expect(upgradeAddsWhenMissing(build, 'safe', {})).toBe(false);

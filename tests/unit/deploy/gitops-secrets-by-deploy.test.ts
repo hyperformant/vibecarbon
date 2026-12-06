@@ -1,6 +1,6 @@
 /**
  * On a GitOps environment the app and infra Secrets are applied by
- * `vibecarbon deploy <env>`, as on any k8s environment: Flux drops both from
+ * `carbon8 deploy <env>`, as on any k8s environment: Flux drops both from
  * its build and no workflow writes them any more. This pins what makes that
  * true: a secret changed in .env changes the k3s apply gate's digest,
  * so the next deploy re-applies the Secrets, and no deploy step is skipped

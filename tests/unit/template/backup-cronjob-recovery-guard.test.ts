@@ -107,7 +107,7 @@ describe('backup CronJob recovery guard', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The TLS snapshot step: after the wal-g exec, it saves the vibecarbon-tls
+// The TLS snapshot step: after the wal-g exec, it saves the carbon8-tls
 // Secret to the backups bucket (Task 6 restores it on a new cluster). It
 // streams the Secret from kubectl straight into the db container's
 // `wal-g st put -s` (which holds the bucket credentials), so the key is never
@@ -139,7 +139,7 @@ const container = () =>
     .containers[0];
 const cronScript = () => container().command[2];
 const PREFIX = 's3://proj-backups/backups/proj/prod/tls/prod';
-const UPLOAD = `kubectl exec -i -n vibecarbon statefulset/db -c db -- env WALG_S3_PREFIX=${PREFIX} wal-g st put -s -f --no-compress --no-encrypt k8s-secret.json`;
+const UPLOAD = `kubectl exec -i -n carbon8 statefulset/db -c db -- env WALG_S3_PREFIX=${PREFIX} wal-g st put -s -f --no-compress --no-encrypt k8s-secret.json`;
 
 /** The TLS step: from after the wal-g exec to the rc-75 line. */
 function tlsStep() {
@@ -155,7 +155,7 @@ describe('backup CronJob TLS snapshot step', () => {
   it('reads TLS_SNAPSHOT_S3_PREFIX from the deploy-owned settings ConfigMap, optionally', () => {
     const ref = container().env.find((e) => e.name === 'TLS_SNAPSHOT_S3_PREFIX');
     expect(ref?.valueFrom?.configMapKeyRef).toEqual({
-      name: 'vibecarbon-backup-settings',
+      name: 'carbon8-backup-settings',
       key: 'TLS_SNAPSHOT_S3_PREFIX',
       optional: true,
     });
@@ -163,19 +163,19 @@ describe('backup CronJob TLS snapshot step', () => {
 
   it('sits after the wal-g exec and before the rc-75 line, guarded on rc 0, 3 or 75', () => {
     const step = tlsStep();
-    expect(step).toContain('kubectl get secret vibecarbon-tls -n vibecarbon -o json');
+    expect(step).toContain('kubectl get secret carbon8-tls -n carbon8 -o json');
     expect(step).toContain(`"${STANDBY_SELFSIGNED_ISSUER}"`);
     expect(step).toContain('cert-manager\\.io/issuer-name');
     expect(step).toContain(
-      'kubectl exec -i -n vibecarbon statefulset/db -c db -- env WALG_S3_PREFIX="$TLS_SNAPSHOT_S3_PREFIX" wal-g st put -s -f --no-compress --no-encrypt k8s-secret.json',
+      'kubectl exec -i -n carbon8 statefulset/db -c db -- env WALG_S3_PREFIX="$TLS_SNAPSHOT_S3_PREFIX" wal-g st put -s -f --no-compress --no-encrypt k8s-secret.json',
     );
     expect(step).toMatch(/"\$rc" -eq 0 \] \|\| \[ "\$rc" -eq 3 \] \|\| \[ "\$rc" -eq 75 \]/);
     // The step never assigns rc (its own status lives in tls_rc).
     expect(step).not.toMatch(/\brc=/);
     // Both ends of the upload are bounded, the upload by the shorter one, and
     // a timeout (GNU 124, busybox 143) is a note.
-    expect(step).toContain('timeout 130 kubectl get secret vibecarbon-tls -n vibecarbon -o json |');
-    expect(step).toContain('timeout 120 kubectl exec -i -n vibecarbon statefulset/db');
+    expect(step).toContain('timeout 130 kubectl get secret carbon8-tls -n carbon8 -o json |');
+    expect(step).toContain('timeout 120 kubectl exec -i -n carbon8 statefulset/db');
     expect(step).toMatch(
       /"\$tls_rc" -eq 124 \] \|\| \[ "\$tls_rc" -eq 143 \][\s\S]{0,200}timed out after 120s/,
     );
@@ -218,7 +218,7 @@ describe('backup CronJob TLS snapshot step', () => {
     writeFileSync(log, '');
     const secret = JSON.stringify({
       kind: 'Secret',
-      metadata: { name: 'vibecarbon-tls', annotations: { 'cert-manager.io/issuer-name': issuer } },
+      metadata: { name: 'carbon8-tls', annotations: { 'cert-manager.io/issuer-name': issuer } },
       data: { 'tls.crt': 'Y2VydA==', 'tls.key': 'S3CR3T-KEY-MATERIAL' },
     });
     writeFileSync(join(root, 'secret.json'), secret);
@@ -227,10 +227,10 @@ describe('backup CronJob TLS snapshot step', () => {
       `#!/bin/bash
 printf '%s\\n' "kubectl $*" >> "${log}"
 case "$*" in
-  "exec -n vibecarbon statefulset/db -c db -- env "*) ${rc === 0 || rc === 3 ? 'echo "BACKUP_RESULT=pushed:base_1"' : ':'}; exit ${rc} ;;
-  "get secret vibecarbon-tls -n vibecarbon -o jsonpath="*) ${secretExists ? `echo -n "${issuer}"` : 'echo "Error from server (NotFound)" >&2; exit 1'} ;;
-  "get secret vibecarbon-tls -n vibecarbon -o json") ${secretExists ? `cat "${root}/secret.json"` : 'exit 1'} ;;
-  "exec -i -n vibecarbon statefulset/db -c db -- env WALG_S3_PREFIX="*) cat > "${root}/uploaded"; echo "INFO: put ok" >&2 ;;
+  "exec -n carbon8 statefulset/db -c db -- env "*) ${rc === 0 || rc === 3 ? 'echo "BACKUP_RESULT=pushed:base_1"' : ':'}; exit ${rc} ;;
+  "get secret carbon8-tls -n carbon8 -o jsonpath="*) ${secretExists ? `echo -n "${issuer}"` : 'echo "Error from server (NotFound)" >&2; exit 1'} ;;
+  "get secret carbon8-tls -n carbon8 -o json") ${secretExists ? `cat "${root}/secret.json"` : 'exit 1'} ;;
+  "exec -i -n carbon8 statefulset/db -c db -- env WALG_S3_PREFIX="*) cat > "${root}/uploaded"; echo "INFO: put ok" >&2 ;;
   *) echo "unexpected kubectl call: $*" >&2; exit 99 ;;
 esac
 `,
@@ -313,7 +313,7 @@ esac
     expect(uploads(r).length).toBe(upload ? 1 : 0);
     if (!upload) {
       expect(r.stderr).toContain(
-        `tls snapshot skipped: Secret vibecarbon-tls was issued by ${issuer}, another CA than the ${prefix.split('/').pop()} folder of the snapshot prefix`,
+        `tls snapshot skipped: Secret carbon8-tls was issued by ${issuer}, another CA than the ${prefix.split('/').pop()} folder of the snapshot prefix`,
       );
     }
   });

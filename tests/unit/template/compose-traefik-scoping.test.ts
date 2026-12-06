@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * RCA 2026-07-17: two vibecarbon dev stacks on one machine (my-app + swim2)
+ * RCA 2026-07-17: two carbon8 dev stacks on one machine (my-app + swim2)
  * cross-contaminated — each project's traefik watches the whole docker
  * socket, adopted BOTH projects' identically-labeled services as backends of
  * one load balancer, and round-robined onto cross-network (unreachable) IPs

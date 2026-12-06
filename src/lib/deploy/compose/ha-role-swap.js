@@ -5,7 +5,7 @@
  * `ha.standby` name the stack serving each role, and failover only swaps
  * those (swapHaRoles). Entry names, stacks and WireGuard addresses keep their
  * birth identity (R11: re-addressing would recreate the primary's db).
- * `vibecarbon deploy` then reconverges by role (R12, `planComposeHaReconverge`):
+ * `carbon8 deploy` then reconverges by role (R12, `planComposeHaReconverge`):
  * the promoted node stays primary and is never stopped or reseeded; the retired
  * node is rebuilt as standby from it. It requires no failover journal, the
  * promoted node out of recovery, and DNS on it. Until streaming is verified,
@@ -79,7 +79,7 @@ export function detectComposeHaRoleSwap({ projectName, environment, envConfig } 
  * @returns {string[]}
  */
 const COMPOSE_HA_SWAPPED_RECOVERY = (environment) => [
-  `Run \`vibecarbon deploy ${environment}\` to get back to two nodes: it keeps the promoted node`,
+  `Run \`carbon8 deploy ${environment}\` to get back to two nodes: it keeps the promoted node`,
   'serving as the primary and rebuilds the retired node as the new standby from it,',
   'with no downtime.',
 ];
@@ -123,7 +123,7 @@ export function assertNoComposeHaRoleSwap({ projectName, environment, envConfig 
 }
 
 /**
- * The recovery steps `vibecarbon failover` prints after a compose-HA swap.
+ * The recovery steps `carbon8 failover` prints after a compose-HA swap.
  * Shares COMPOSE_HA_SWAPPED_RECOVERY with the refusal so the two cannot drift.
  *
  * @param {{envName: string, promotedIp: string, retiredIp: string}} args
@@ -134,16 +134,16 @@ export function composeHaFailoverRecoveryInstructions({ envName, promotedIp, ret
     `1. ${promotedIp} is now the primary, every write from here on lands there.`,
     `2. Fix the issue on the retired node (${retiredIp}) but keep it out of service: its`,
     '   database is frozen at the moment of the failover. The moment it answers again, run',
-    `   \`vibecarbon status ${envName}\`: that fences it (backups and writes refused) before`,
+    `   \`carbon8 status ${envName}\`: that fences it (backups and writes refused) before`,
     '   its own backup cron or WAL archiver can push.',
-    `3. Run \`vibecarbon deploy ${envName}\` once ${retiredIp} answers: it keeps ${promotedIp}`,
+    `3. Run \`carbon8 deploy ${envName}\` once ${retiredIp} answers: it keeps ${promotedIp}`,
     `   serving as the primary and rebuilds ${retiredIp} as the new standby from it.`,
   ];
 }
 
 /**
  * How to resync a compose-HA standby that restore's re-seed did not (or must
- * not) bring back. `vibecarbon deploy` is the resync in every case: on a failed
+ * not) bring back. `carbon8 deploy` is the resync in every case: on a failed
  * over environment it is the role-aware reconverge. A failover still in flight
  * has to finish first.
  *
@@ -154,7 +154,7 @@ export function composeHaStandbyResyncHint({ projectName, environment, envConfig
   if (envConfig?.ha?.failoverInFlight) {
     return (
       `A failover is still in flight: ${failoverInFlightNextStep(environment)}, ` +
-      `then run \`vibecarbon deploy ${environment}\` to rebuild the standby.`
+      `then run \`carbon8 deploy ${environment}\` to rebuild the standby.`
     );
   }
   if (
@@ -162,11 +162,11 @@ export function composeHaStandbyResyncHint({ projectName, environment, envConfig
     swappedSinceLastDeploy(envConfig)
   ) {
     return (
-      `Run \`vibecarbon deploy ${environment}\`: it rebuilds the standby from the primary by ` +
+      `Run \`carbon8 deploy ${environment}\`: it rebuilds the standby from the primary by ` +
       'role, with no downtime.'
     );
   }
-  return `Run \`vibecarbon deploy ${environment}\` to resync the standby.`;
+  return `Run \`carbon8 deploy ${environment}\` to resync the standby.`;
 }
 
 /** The fields of a servers[] entry a reconverge carries, plus its stack. */
@@ -194,7 +194,7 @@ function reconvergeNode(entry, stack) {
  *
  * @param {{ projectName: string, environment: string, envConfig: object }} args
  * @returns {null | { promoted: object, retired: object }}
- * @throws one line naming `vibecarbon failover` while a failover journal is set
+ * @throws one line naming `carbon8 failover` while a failover journal is set
  */
 export function planComposeHaReconverge({ projectName, environment, envConfig } = {}) {
   if (tierOrNull(envConfig) !== 'compose-ha') return null;
@@ -234,7 +234,7 @@ export function assertReseedTargetNotServing({ environment, target, state, domai
     throw new Error(
       `Refusing to reseed ${target.ip}: it is out of recovery and ${domain} resolves to it, so it ` +
         `may be the serving primary. point DNS at the promoted primary only, then rerun ` +
-        `vibecarbon deploy ${environment}`,
+        `carbon8 deploy ${environment}`,
     );
   }
 }
@@ -274,13 +274,13 @@ export async function assertComposeHaReconvergeReady({
   if (promotedState?.inRecovery == null) {
     refuse(
       `could not read the promoted primary's recovery state (${promoted.ip}). check its db is ` +
-        `up, then rerun vibecarbon deploy ${environment}`,
+        `up, then rerun carbon8 deploy ${environment}`,
     );
   }
   if (promotedState.inRecovery === true) {
     refuse(
       `the promoted node ${promoted.ip} is still in recovery, so the failover never finished ` +
-        `promoting it. run \`vibecarbon failover ${environment}\` to finish it, then deploy`,
+        `promoting it. run \`carbon8 failover ${environment}\` to finish it, then deploy`,
     );
   }
   if (!domain) return { dnsAnswer: null };
@@ -299,7 +299,7 @@ export async function assertComposeHaReconvergeReady({
       refuse(
         `could not point ${domain} at the promoted primary ${promoted.ip} (${flip?.reason ?? 'unknown'}), ` +
           `and the retired node is rebuilt only once DNS stops sending clients to it. fix the ` +
-          `DNS provider or token, then rerun vibecarbon deploy ${environment}`,
+          `DNS provider or token, then rerun carbon8 deploy ${environment}`,
       );
     }
     dnsAnswer = [promoted.ip];
@@ -313,7 +313,7 @@ export async function assertComposeHaReconvergeReady({
       refuse(
         `${domain} resolves to ${dnsAnswer.join(', ') || 'nothing'}, not the promoted primary ` +
           `${promoted.ip}, so the failover's DNS flip has not landed. point the A records for ` +
-          `${domain} (apex and *.${domain}) at ${promoted.ip}, then rerun vibecarbon deploy ` +
+          `${domain} (apex and *.${domain}) at ${promoted.ip}, then rerun carbon8 deploy ` +
           `${environment}`,
       );
     }

@@ -6,7 +6,7 @@
  *   - every namespaced binding to the app ServiceAccount is a RoleBinding to
  *     a Role that grants only `get/list` on `pods` and `get` on `pods/log`:
  *     never `secrets`, `configmaps`, a wildcard, or a write verb;
- *   - the one cluster-wide grant is ClusterRole `vibecarbon-app-nodes`, bound
+ *   - the one cluster-wide grant is ClusterRole `carbon8-app-nodes`, bound
  *     to the app by a ClusterRoleBinding, granting `list` on `nodes` and
  *     nothing else (the app reads each node's host restart state from it);
  *   - pod specs reach credentials by `valueFrom` (a Secret key's name), so a
@@ -24,7 +24,7 @@ import { loadAll } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 
-const APP_SA = 'vibecarbon-app';
+const APP_SA = 'carbon8-app';
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed YAML
 type Doc = any;
@@ -43,7 +43,7 @@ function addonDocs(): Doc[] {
     if (!existsSync(dir)) continue;
     for (const file of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
       // Some add-on manifests carry {{…}} placeholders (a PVC's storage
-      // class); fill them so the file parses, as `vibecarbon add` would.
+      // class); fill them so the file parses, as `carbon8 add` would.
       const text = readFileSync(join(dir, file), 'utf-8').replace(/\{\{[^}]+\}\}/g, 'x');
       docs.push(...(loadAll(text) as Doc[]).filter(Boolean));
     }
@@ -97,12 +97,12 @@ describe('k8s: the app ServiceAccount reads pods and their logs, nothing else', 
   });
 
   it('is bound to exactly one ClusterRole, which grants list on nodes and nothing else', () => {
-    expect(clusterBindings.map((b) => b.metadata?.name)).toEqual(['vibecarbon-app-nodes']);
+    expect(clusterBindings.map((b) => b.metadata?.name)).toEqual(['carbon8-app-nodes']);
     const [binding] = clusterBindings;
     expect(binding.roleRef).toEqual({
       apiGroup: 'rbac.authorization.k8s.io',
       kind: 'ClusterRole',
-      name: 'vibecarbon-app-nodes',
+      name: 'carbon8-app-nodes',
     });
     const roles = all.filter(
       (d) => d.kind === 'ClusterRole' && d.metadata?.name === binding.roleRef.name,
@@ -116,7 +116,7 @@ describe('k8s: the app ServiceAccount reads pods and their logs, nothing else', 
     // Every pod's ServiceAccount is in these groups, the app's included.
     const BROAD = [
       'system:serviceaccounts',
-      'system:serviceaccounts:vibecarbon',
+      'system:serviceaccounts:carbon8',
       'system:authenticated',
       'system:unauthenticated',
     ];

@@ -1,8 +1,8 @@
 /**
- * The cert-manager install a k8s cluster runs with. The vibecarbon CLI
+ * The cert-manager install a k8s cluster runs with. The carbon8 CLI
  * imports this module when it applies a cluster (applyK3sManifests writes the
  * kustomization into a temp dir and renders it here, then applies the result
- * on the master); on a GitOps cluster too, where `vibecarbon deploy <env>`
+ * on the master); on a GitOps cluster too, where `carbon8 deploy <env>`
  * installs it.
  *
  * The upstream install manifest is the one resource; our settings are
@@ -12,7 +12,7 @@
  * client-side `kubectl apply` replaces wholesale, so a post-apply patch was
  * undone by every re-apply and re-done by the next patch. That rolled the
  * controller twice per deploy, warm redeploys included, and a controller
- * handoff can miss a restored Secret/vibecarbon-tls in its cache and issue a
+ * handoff can miss a restored Secret/carbon8-tls in its cache and issue a
  * brand-new certificate. Rendered in, an identical re-apply is a no-op.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';

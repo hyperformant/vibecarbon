@@ -70,7 +70,7 @@ describe('SHIPPED_WORKFLOWS', () => {
   }
 
   it('isShippedWorkflow: byte for byte only, and only for its own path', () => {
-    const rel = '.github/workflows/vibecarbon-build.yml';
+    const rel = '.github/workflows/carbon8-build.yml';
     const text = readRepoFile('carbon', rel);
     expect(isShippedWorkflow(rel, text)).toBe(true);
     expect(isShippedWorkflow(rel, `${text}\n`)).toBe(false);

@@ -69,10 +69,10 @@ describe('private-NIC guard is wired into every Hetzner k3s role', () => {
   it('installs the watchdog + its systemd unit in master, database, AND worker user-data', async () => {
     const renders = await hetznerRenders();
     for (const [role, script] of Object.entries(renders)) {
-      expect(script, role).toContain('/usr/local/sbin/vibecarbon-private-net-guard');
-      expect(script, role).toContain('/etc/systemd/system/vibecarbon-private-net.service');
-      expect(script, role).toMatch(/systemctl enable[^\n]*vibecarbon-private-net/);
-      expect(script, role).toMatch(/systemctl (start|restart)[^\n]*vibecarbon-private-net/);
+      expect(script, role).toContain('/usr/local/sbin/carbon8-private-net-guard');
+      expect(script, role).toContain('/etc/systemd/system/carbon8-private-net.service');
+      expect(script, role).toMatch(/systemctl enable[^\n]*carbon8-private-net/);
+      expect(script, role).toMatch(/systemctl (start|restart)[^\n]*carbon8-private-net/);
     }
   });
 
@@ -81,7 +81,7 @@ describe('private-NIC guard is wired into every Hetzner k3s role', () => {
     // (stripShellComments). The guard script itself is a heredoc, so every
     // line of it, comments included, is still there.
     const sent = stripShellComments(snippet);
-    expect(sent).toContain('\n# vibecarbon private-network address guard - see the RCA');
+    expect(sent).toContain('\n# carbon8 private-network address guard - see the RCA');
     expect(sent.length).toBeLessThan(snippet.length);
     const renders = await hetznerRenders();
     for (const [role, script] of Object.entries(renders)) {
@@ -95,7 +95,7 @@ describe('private-NIC guard is wired into every Hetzner k3s role', () => {
     const renders = await hetznerRenders();
     for (const [role, script] of Object.entries(renders)) {
       const loopIdx = script.indexOf('Waiting for private network interface...');
-      const guardIdx = script.indexOf('/usr/local/sbin/vibecarbon-private-net-guard');
+      const guardIdx = script.indexOf('/usr/local/sbin/carbon8-private-net-guard');
       expect(loopIdx, role).toBeGreaterThan(-1);
       expect(guardIdx, role).toBeGreaterThan(loopIdx);
     }
@@ -122,7 +122,7 @@ describe('private-NIC guard is wired into every Hetzner k3s role', () => {
       }),
     );
     expect(cfg.nodeGroups['worker-pool'].cloudInit).toContain(
-      '/usr/local/sbin/vibecarbon-private-net-guard',
+      '/usr/local/sbin/carbon8-private-net-guard',
     );
   });
 
@@ -210,7 +210,7 @@ describe('private-NIC guard behaviour', () => {
   });
 
   it('persists the recorded config so a repair survives a guard restart', () => {
-    expect(snippet).toContain('/etc/vibecarbon/private-net.env');
+    expect(snippet).toContain('/etc/carbon8/private-net.env');
   });
 
   it('repairs a missing ROUTE as well as a missing address', () => {
@@ -287,7 +287,7 @@ describe('provider + tier scoping (deliberate — do not widen without evidence)
       cluster_name: 'acme-prod',
     };
     const worker = await DigitalOceanProvider.getK8sWorkerUserData(doVars);
-    expect(worker).not.toContain('vibecarbon-private-net-guard');
+    expect(worker).not.toContain('carbon8-private-net-guard');
     expect(worker).toContain('http://169.254.169.254/metadata/v1/');
   });
 

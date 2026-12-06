@@ -23,9 +23,9 @@ describe('compose cloud-init user_data', () => {
     );
   });
 
-  it('cloud-init touches /var/lib/vibecarbon/ready as the marker file setupServer polls', () => {
+  it('cloud-init touches /var/lib/carbon8/ready as the marker file setupServer polls', () => {
     const contents = readFileSync(cloudInitPath, 'utf-8');
-    expect(contents).toContain('/var/lib/vibecarbon/ready');
+    expect(contents).toContain('/var/lib/carbon8/ready');
   });
 
   it('cloud-init opens only the Traefik-facing ports (22, 80, 443) in ufw', () => {

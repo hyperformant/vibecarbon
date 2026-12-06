@@ -354,7 +354,7 @@ describe('sweepK8sBackstopTargets on Scaleway', () => {
   const workerTags = (cluster: string, environment: string) =>
     scalewayLabels({
       'cluster-autoscaler/node': 'worker-pool',
-      'managed-by': 'vibecarbon',
+      'managed-by': 'carbon8',
       environment,
       cluster,
     });
@@ -703,7 +703,7 @@ describe('a saved reserved IP address is released only while it is still ours', 
       expect(entry.reason).toBe(
         `not released: it is still assigned to ${holder}, which is still there`,
       );
-      expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
+      expect(entry.hint).toContain('Run `carbon8 destroy prod` again');
       expect(results.unreleasedReservedIps).toEqual(['203.0.113.7']);
     },
   );
@@ -714,7 +714,7 @@ describe('a saved reserved IP address is released only while it is still ours', 
     ]);
     const results = makeResults();
     await sweep(linode(), results, { purgeBackups: true });
-    expect(results.leaks.entries[0].hint).toContain('Run `vibecarbon destroy prod -purge` again');
+    expect(results.leaks.entries[0].hint).toContain('Run `carbon8 destroy prod -purge` again');
   });
 
   it('Linode: an address no longer reserved on the account is already released', async () => {
@@ -790,7 +790,7 @@ describe('the address path reports a release it cannot prove', () => {
     expect(entry).toMatchObject({ severity: 'unverified', resourceClass: 'reserved-ip' });
     expect(entry.reason).toContain('Linode could not complete the delete (HTTP 503)');
     expect(entry.reason).toContain('cannot tell whether Linode released it');
-    expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
+    expect(entry.hint).toContain('Run `carbon8 destroy prod` again');
     expect(results.unreleasedReservedIps).toEqual([IP]);
   });
 
@@ -964,7 +964,7 @@ describe('the label sweep runs beside a recorded address', () => {
     expect(entry).toMatchObject({ severity: 'leak', resourceClass: 'reserved-ip' });
     expect(entry.resource).toBe('203.0.113.8');
     expect(entry.reason).toContain('Linode refused the delete (HTTP 403)');
-    expect(entry.hint).toContain('Run `vibecarbon destroy prod` again');
+    expect(entry.hint).toContain('Run `carbon8 destroy prod` again');
     expect(`${entry.reason} ${entry.hint}`).not.toContain('—');
     expect(results.unreleasedReservedIps).toEqual(['203.0.113.8']);
   });

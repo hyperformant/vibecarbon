@@ -1,7 +1,7 @@
 /**
  * Lightweight performance-timing helper for deploy-path sub-steps.
  *
- * Enabled via `VIBECARBON_PERF=1`. When enabled, every `perfAsync` /
+ * Enabled via `CARBON8_PERF=1`. When enabled, every `perfAsync` /
  * `perfTimer` call emits a single stderr line in the form:
  *
  *   [perf] <stage.name> <ms>ms [<optional-note>]
@@ -18,9 +18,9 @@
  */
 
 const enabled =
-  process.env.VIBECARBON_PERF === '1' ||
-  process.env.VIBECARBON_PERF === 'true' ||
-  process.env.VIBECARBON_PERF === 'yes';
+  process.env.CARBON8_PERF === '1' ||
+  process.env.CARBON8_PERF === 'true' ||
+  process.env.CARBON8_PERF === 'yes';
 
 /**
  * Returns whether perf tracing is enabled. Cheap; call at boundaries

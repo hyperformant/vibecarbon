@@ -1,5 +1,5 @@
 /**
- * Census: every place vibecarbon can change a server's plan goes through the
+ * Census: every place carbon8 can change a server's plan goes through the
  * watched path (lib/iac/resize-stall.js), which arms in runUp on the provider
  * alone (up-stack-resize-stall-armed.test.ts). Read with parseAst over src/:
  *   1. the engine's update is called only in runUp (lib/iac/index.js), with

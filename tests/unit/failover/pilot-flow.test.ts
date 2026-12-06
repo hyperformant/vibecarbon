@@ -1,7 +1,7 @@
 /**
  * Pilot-light failover: standby worker provisioning half (Task 9).
  *
- * `vibecarbon failover` on a pilot-light HA topology must first bring the
+ * `carbon8 failover` on a pilot-light HA topology must first bring the
  * standby cluster's worker floor 0→N through the hardened IaC converge seam
  * (src/lib/iac/converge-cluster.js), wait for those nodes to register Ready,
  * then let the caller (Task 10) scale the app tier up. Provisioning is the
@@ -119,7 +119,7 @@ function standbyStall() {
     reported: 'power_status stopped, status active, server_status ok',
     command: 'failover',
     side: 'standby',
-    rerunCommand: 'vibecarbon failover e4 -y',
+    rerunCommand: 'carbon8 failover e4 -y',
   });
 }
 
@@ -225,7 +225,7 @@ describe('provisionStandbyCapacity', () => {
     const ledger = { invalidateStep: vi.fn() };
     const err = await provisionStandbyCapacity({
       ...base,
-      rerunCommand: 'vibecarbon failover e4 -y',
+      rerunCommand: 'carbon8 failover e4 -y',
       deps: { converge, kubectl, countStandbyWorkers: async () => 2, standbyLedger: ledger },
     }).catch((e) => e);
 
@@ -236,7 +236,7 @@ describe('provisionStandbyCapacity', () => {
     expect(err.logLines).toEqual([
       stall.message,
       'The standby has 2 workers running, left as they are rather than taken back to 0: that converge would reach the stuck server again, and the rerun uses them. Vultr bills each worker until it is removed.',
-      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: carbon8 deploy e4',
       STALL_DEPLOY_EARLY,
     ]);
     // The deploy that line names runs the standby's up: its ledger forgets
@@ -251,7 +251,7 @@ describe('provisionStandbyCapacity', () => {
     const linesFor = async (countStandbyWorkers: () => Promise<number | null>) => {
       const err = await provisionStandbyCapacity({
         ...base,
-        rerunCommand: 'vibecarbon failover e4 -y',
+        rerunCommand: 'carbon8 failover e4 -y',
         deps: {
           converge: vi.fn().mockRejectedValueOnce(standbyStall()),
           kubectl: vi.fn(),
@@ -262,7 +262,7 @@ describe('provisionStandbyCapacity', () => {
       return err.logLines.slice(1);
     };
     const standDown =
-      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4';
+      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: carbon8 deploy e4';
     expect(await linesFor(async () => 1)).toEqual([
       'The standby has 1 worker running, left as it is rather than taken back to 0: that converge would reach the stuck server again, and the rerun uses it. Vultr bills each worker until it is removed.',
       standDown,
@@ -297,7 +297,7 @@ describe('provisionStandbyCapacity', () => {
     };
     const err = await provisionStandbyCapacity({
       ...journaled,
-      rerunCommand: 'vibecarbon failover e4 -y',
+      rerunCommand: 'carbon8 failover e4 -y',
       deps: {
         converge: vi.fn().mockRejectedValueOnce(standbyStall()),
         kubectl: vi.fn(),
@@ -306,18 +306,18 @@ describe('provisionStandbyCapacity', () => {
       },
     }).catch((e) => e);
     expect(err.logLines.slice(2)).toEqual([
-      "This failover's journal is set, from an earlier run of it, so a deploy refuses until the failover is finished or called off. To call it off instead, wait until Vultr has finished or reverted the resize, then run: vibecarbon failover e4 -abort",
-      'After that, a deploy converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+      "This failover's journal is set, from an earlier run of it, so a deploy refuses until the failover is finished or called off. To call it off instead, wait until Vultr has finished or reverted the resize, then run: carbon8 failover e4 -abort",
+      'After that, a deploy converges each cluster to its role and so takes the standby back to 0 workers: carbon8 deploy e4',
       STALL_DEPLOY_EARLY,
     ]);
     // The deploy refuses with this journal, and names the same abort.
     expect(() =>
       assertNoFailoverInFlight({ environment: 'e4', envConfig: journaled.envConfig }),
-    ).toThrow('`vibecarbon failover e4 -abort`');
+    ).toThrow('`carbon8 failover e4 -abort`');
     // Without one, the deploy is named alone, and it does not refuse.
     const plain = await provisionStandbyCapacity({
       ...base,
-      rerunCommand: 'vibecarbon failover e4 -y',
+      rerunCommand: 'carbon8 failover e4 -y',
       deps: {
         converge: vi.fn().mockRejectedValueOnce(standbyStall()),
         kubectl: vi.fn(),
@@ -326,7 +326,7 @@ describe('provisionStandbyCapacity', () => {
       },
     }).catch((e) => e);
     expect(plain.logLines.slice(2)).toEqual([
-      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: vibecarbon deploy e4',
+      'To call the failover off instead, wait until Vultr has finished or reverted the resize, then run a deploy, which converges each cluster to its role and so takes the standby back to 0 workers: carbon8 deploy e4',
       STALL_DEPLOY_EARLY,
     ]);
     expect(plain.logLines.join('\n')).not.toContain('-abort');
@@ -338,7 +338,7 @@ describe('provisionStandbyCapacity', () => {
   it('a stalled resize whose deploy ledger cannot be written names no deploy, which would skip the standby', async () => {
     const err = await provisionStandbyCapacity({
       ...base,
-      rerunCommand: 'vibecarbon failover e4 -y',
+      rerunCommand: 'carbon8 failover e4 -y',
       deps: {
         converge: vi.fn().mockRejectedValueOnce(standbyStall()),
         kubectl: vi.fn(),
@@ -352,7 +352,7 @@ describe('provisionStandbyCapacity', () => {
     }).catch((e) => e);
     expect(err).toBeInstanceOf(AbortProvisioningError);
     expect(err.logLines).toHaveLength(2);
-    expect(err.logLines.join('\n')).not.toContain('vibecarbon deploy');
+    expect(err.logLines.join('\n')).not.toContain('carbon8 deploy');
   });
 
   // The ledger the stop edits is the one the next k8s-ha deploy reads for the
@@ -370,7 +370,7 @@ describe('provisionStandbyCapacity', () => {
 
       await provisionStandbyCapacity({
         ...base,
-        rerunCommand: 'vibecarbon failover e4 -y',
+        rerunCommand: 'carbon8 failover e4 -y',
         deps: {
           converge: vi.fn().mockRejectedValueOnce(standbyStall()),
           kubectl: vi.fn(),
@@ -389,13 +389,13 @@ describe('provisionStandbyCapacity', () => {
     const converge = vi.fn(async () => ({ outputs: {} }));
     await provisionStandbyCapacity({
       ...base,
-      rerunCommand: 'vibecarbon failover e4 -server-type cx33 -y',
+      rerunCommand: 'carbon8 failover e4 -server-type cx33 -y',
       deps: { converge, kubectl: readyKubectl(2) },
     });
     expect(converge).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'failover',
-        rerunCommand: 'vibecarbon failover e4 -server-type cx33 -y',
+        rerunCommand: 'carbon8 failover e4 -server-type cx33 -y',
         side: 'standby',
       }),
     );
@@ -410,7 +410,7 @@ describe('provisionStandbyCapacity', () => {
       if (calls.length === 1) throw standbyStall();
       return { outputs: {} };
     });
-    const args = { ...base, rerunCommand: 'vibecarbon failover e4 -y' };
+    const args = { ...base, rerunCommand: 'carbon8 failover e4 -y' };
     const stallSeams = {
       countStandbyWorkers: async () => 2,
       standbyLedger: { invalidateStep: vi.fn() },
@@ -465,7 +465,7 @@ describe('provisionStandbyCapacity', () => {
       // the EU, where the whole cpx*1 line is unorderable since 2026-01-01.
       expect(report).toContain('cpx32');
       expect(report).not.toContain('cpx11');
-      expect(report).toMatch(/vibecarbon failover e4 -server-type cpx32/);
+      expect(report).toMatch(/carbon8 failover e4 -server-type cpx32/);
       // Hetzner cannot rescale across architectures, so the durable fix is a
       // node replacement, not a resize.
       expect(report).toMatch(/restore/i);
@@ -624,16 +624,14 @@ describe('provisionStandbyCapacity', () => {
   });
 
   // A program that refuses to build stops the converge before the stack opens
-  // (operatorCidrs emptied by hand in .vibecarbon.json): nothing was made, so
+  // (operatorCidrs emptied by hand in .carbon8.json): nothing was made, so
   // there is nothing to revert, and a revert would build the same program
   // again and report leftover workers never made.
   it('a converge whose program refused to build: aborts with its reason, no revert, no leftovers', async () => {
     const kubectl = vi.fn();
     const stopped = new ConvergeBuildError(
       'e4-standby',
-      new Error(
-        'allowedSshIps required (no default; pass operatorCidrs from .vibecarbon/state.json)',
-      ),
+      new Error('allowedSshIps required (no default; pass operatorCidrs from .carbon8/state.json)'),
     );
     const converge = vi.fn().mockRejectedValue(stopped);
     const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});
@@ -671,8 +669,8 @@ describe('provisionStandbyCapacity', () => {
     expect(converge).toHaveBeenCalledTimes(2);
     const report = (err.logLines ?? []).join('\n');
     expect(report).toContain('e4-standby');
-    expect(report).toMatch(/vibecarbon failover/);
-    expect(report).toMatch(/vibecarbon destroy/);
+    expect(report).toMatch(/carbon8 failover/);
+    expect(report).toMatch(/carbon8 destroy/);
     expectNoClusterWrites(kubectl);
   });
 });
@@ -991,11 +989,11 @@ describe('waitForStandbyCaughtUp (planned zero-data-loss gate, any transport)', 
 // readiness-gate.test.ts, one level up.
 // ============================================================================
 
-/** Persisted scale-up list shape (Task 7): app + extra vibecarbon Deployments + CA in kube-system. */
+/** Persisted scale-up list shape (Task 7): app + extra carbon8 Deployments + CA in kube-system. */
 const SCALE_UP_LIST = [
-  { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-  { name: 'worker-a', namespace: 'vibecarbon', replicas: 1 },
-  { name: 'worker-b', namespace: 'vibecarbon', replicas: 1 },
+  { name: 'app', namespace: 'carbon8', replicas: 2 },
+  { name: 'worker-a', namespace: 'carbon8', replicas: 1 },
+  { name: 'worker-b', namespace: 'carbon8', replicas: 1 },
   { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
 ];
 
@@ -1196,7 +1194,7 @@ async function runFailoverHA(opts: RunOpts) {
       captured.restoreSnapshot = a.snapshot;
       order.push('restoreTls');
       return {
-        restored: restoreTls?.restored ? ['vibecarbon/vibecarbon-tls'] : [],
+        restored: restoreTls?.restored ? ['carbon8/carbon8-tls'] : [],
         ...(restoreTls ? { tls: restoreTls } : {}),
       };
     },
@@ -1204,7 +1202,7 @@ async function runFailoverHA(opts: RunOpts) {
       captured.promoteIssuerIp = a.promotedIp;
       captured.promoteIssuerArgs = a;
       order.push('promoteIssuer');
-      return { patched: ['vibecarbon/vibecarbon-tls'] };
+      return { patched: ['carbon8/carbon8-tls'] };
     },
     tlsSnapshotInputs: async (a: Record<string, unknown>) => {
       captured.tlsSnapshotInputsArgs = a;
@@ -1382,10 +1380,10 @@ describe('failoverHA step order', () => {
   });
 
   const WITH_ADDONS = [
-    { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-    { name: 'redis', namespace: 'vibecarbon', replicas: 1, addon: true as const },
-    { name: 'n8n', namespace: 'vibecarbon', replicas: 1, addon: true as const },
-    { name: 'metabase', namespace: 'vibecarbon', replicas: 1, addon: true as const },
+    { name: 'app', namespace: 'carbon8', replicas: 2 },
+    { name: 'redis', namespace: 'carbon8', replicas: 1, addon: true as const },
+    { name: 'n8n', namespace: 'carbon8', replicas: 1, addon: true as const },
+    { name: 'metabase', namespace: 'carbon8', replicas: 1, addon: true as const },
     { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
   ];
   const names = (v: unknown) => (v as Array<{ name: string }>).map((d) => d.name);
@@ -1431,7 +1429,7 @@ describe('failoverHA step order', () => {
     // The by-hand start writes each count as failover does (replicasCommand),
     // one shell word for ssh.
     expect(hint).toContain(
-      `ssh root@10.0.0.9 'kubectl -n vibecarbon patch deployment/n8n --type=merge -p '\\''{"spec":{"replicas":1}}'\\'' --field-manager=flux-client-side-apply && kubectl -n vibecarbon patch deployment/metabase --type=merge -p '\\''{"spec":{"replicas":1}}'\\'' --field-manager=flux-client-side-apply'`,
+      `ssh root@10.0.0.9 'kubectl -n carbon8 patch deployment/n8n --type=merge -p '\\''{"spec":{"replicas":1}}'\\'' --field-manager=flux-client-side-apply && kubectl -n carbon8 patch deployment/metabase --type=merge -p '\\''{"spec":{"replicas":1}}'\\'' --field-manager=flux-client-side-apply'`,
     );
     warn.mockRestore();
   });
@@ -1585,7 +1583,7 @@ describe('failoverHA step order', () => {
   it('a stalled resize says its own next step, ending with the rerun line, instead of the generic one', async () => {
     const abort = await provisionStandbyCapacity({
       ...base,
-      rerunCommand: 'vibecarbon failover e4 -y',
+      rerunCommand: 'carbon8 failover e4 -y',
       deps: {
         converge: vi.fn().mockRejectedValue(standbyStall()),
         kubectl: vi.fn(),
@@ -1612,7 +1610,7 @@ describe('failoverHA step order', () => {
       });
       expect(order).toEqual(['preflight', 'provision', 'exit(1)']);
       // The run hands provisioning its own rerun line (parsed: -y).
-      expect(captured.provisionRerun).toBe('vibecarbon failover e4 -y');
+      expect(captured.provisionRerun).toBe('carbon8 failover e4 -y');
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
@@ -1627,8 +1625,8 @@ describe('failoverHA step order', () => {
     // What the stop left on the standby, and how to stand it down, print
     // under the error, before the hint.
     expect(lines.join('\n')).toContain('The standby has 2 workers running');
-    expect(lines.join('\n')).toContain('takes the standby back to 0 workers: vibecarbon deploy e4');
-    expect(abort.hint.endsWith('\n  vibecarbon failover e4 -y')).toBe(true);
+    expect(lines.join('\n')).toContain('takes the standby back to 0 workers: carbon8 deploy e4');
+    expect(abort.hint.endsWith('\n  carbon8 failover e4 -y')).toBe(true);
     expect(info.join('\n')).not.toContain('Resolve the issue');
   });
 
@@ -1727,7 +1725,7 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
       }));
     });
     expect(order).not.toContain('loadSizeCatalog');
-    expect(lines.join('\n')).not.toMatch(/vibecarbon scale/);
+    expect(lines.join('\n')).not.toMatch(/carbon8 scale/);
   });
 
   it('a smaller promoted side: each smaller role, then the one scale line that sizes it up, last, after the recovery lines', async () => {
@@ -1747,8 +1745,8 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
       HEADING,
       'message   database server: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
       'message   workers: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
-      'info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. sizing the database server restarts it once, so pick a quiet time.',
-      'message   vibecarbon scale e4 -type cx33 -y',
+      'info run this once `carbon8 deploy e4` has rebuilt the old primary as the standby, since scale waits for that. sizing the database server restarts it once, so pick a quiet time.',
+      'message   carbon8 scale e4 -type cx33 -y',
     ]);
   });
 
@@ -1762,7 +1760,7 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
       }));
     });
     expect(order).toContain('loadSizeCatalog');
-    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+    expect(lines.join('\n')).not.toMatch(/carbon8 scale|smaller servers/);
   });
 
   it('one role bigger, one smaller: only the smaller is a line, and the command asks rather than size the bigger one down', async () => {
@@ -1776,8 +1774,8 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
     const from = lines.indexOf(HEADING);
     expect(lines.slice(from + 1)).toEqual([
       'message   workers: cx23 (2 vCPU, 4 GB) now, the old primary ran cx33 (4 vCPU, 8 GB)',
-      "info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx33.",
-      'message   vibecarbon scale e4',
+      "info run this once `carbon8 deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx33.",
+      'message   carbon8 scale e4',
     ]);
   });
 
@@ -1805,7 +1803,7 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
         sizeCatalog: null,
       });
     });
-    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+    expect(lines.join('\n')).not.toMatch(/carbon8 scale|smaller servers/);
   });
 
   it('workers -server-type chose are no gap to report, smaller or not', async () => {
@@ -1817,7 +1815,7 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
         provisioned: { sizes: { master: 'cx33', db: 'cx33', worker: 'cx23' } },
       });
     });
-    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+    expect(lines.join('\n')).not.toMatch(/carbon8 scale|smaller servers/);
   });
 
   it('a -server-type a resume kept out: the workers line, then the scale line for it, last', async () => {
@@ -1836,8 +1834,8 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
     expect(lines.slice(from)).toEqual([
       "info the promoted side's workers stayed on cx33, not the cx43 you asked for with -server-type, since replacing them on a resume would have taken the app down. size them when it suits you:",
       'message   workers: cx33 (4 vCPU, 8 GB) now, you asked for cx43 (8 vCPU, 16 GB)',
-      "info run this once `vibecarbon deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
-      'message   vibecarbon scale e4',
+      "info run this once `carbon8 deploy e4` has rebuilt the old primary as the standby, since scale waits for that. scale's one flag sizes every role, so it asks instead: pick workers cx43.",
+      'message   carbon8 scale e4',
     ]);
   });
 
@@ -1856,7 +1854,7 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
     });
     const text = lines.join('\n');
     expect(text).toContain('message   workers: cx33 (4 vCPU, 8 GB) now, you asked for cx43');
-    expect(text).toContain('message   vibecarbon scale e4');
+    expect(text).toContain('message   carbon8 scale e4');
     // The smaller master and db wait for a failover whose DNS moved.
     expect(text).not.toMatch(/smaller servers|database server: cx23/);
   });
@@ -1870,7 +1868,7 @@ describe('failoverHA: the promoted sizes, said at the end', () => {
         dnsFails: true,
       });
     });
-    expect(lines.join('\n')).not.toMatch(/vibecarbon scale|smaller servers/);
+    expect(lines.join('\n')).not.toMatch(/carbon8 scale|smaller servers/);
   });
 });
 
@@ -1879,7 +1877,7 @@ describe('preflightPilotFailover exit branches', () => {
   // "in a project" guard.
   beforeEach(() => {
     const dir = createTempDir('vc-pilot-preflight-');
-    writeFileSync(join(dir, '.vibecarbon.json'), JSON.stringify({ projectName: 'vibecarbon' }));
+    writeFileSync(join(dir, '.carbon8.json'), JSON.stringify({ projectName: 'carbon8' }));
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
   });
   afterEach(() => vi.restoreAllMocks());
@@ -1981,8 +1979,8 @@ describe('preflightPilotFailover exit branches', () => {
     ).rejects.toThrow('__exit__');
     expect(exitSpy).toHaveBeenCalledWith(1);
     const said = error.mock.calls.flat().join('\n');
-    expect(said).toContain("vibecarbon can't decrypt the Pulumi state for e4-standby");
-    expect(said).toContain('`vibecarbon destroy e4`');
+    expect(said).toContain("carbon8 can't decrypt the Pulumi state for e4-standby");
+    expect(said).toContain('`carbon8 destroy e4`');
     expect(said).toContain('Nothing was changed.');
     expect(said).not.toContain('unreachable');
     expect(said).not.toContain('PULUMI_CONFIG_PASSPHRASE');
@@ -2054,7 +2052,7 @@ describe('preflightPilotFailover exit branches', () => {
 
 describe('failoverRerunCommand', () => {
   it('the failover as the operator gave it, its flags in a fixed order', () => {
-    expect(failoverRerunCommand('prod', {})).toBe('vibecarbon failover prod');
+    expect(failoverRerunCommand('prod', {})).toBe('carbon8 failover prod');
     expect(
       failoverRerunCommand('prod', {
         serverType: 'vc2-4c-8gb',
@@ -2064,13 +2062,13 @@ describe('failoverRerunCommand', () => {
         yes: true,
       }),
     ).toBe(
-      'vibecarbon failover prod -server-type vc2-4c-8gb -force-unproven -force-unplanned -allow-degraded -y',
+      'carbon8 failover prod -server-type vc2-4c-8gb -force-unproven -force-unplanned -allow-degraded -y',
     );
   });
 
   it("leaves -confirm out: production's type-to-confirm is given each time", () => {
     const line = failoverRerunCommand('production', { yes: true, confirm: 'production' } as never);
-    expect(line).toBe('vibecarbon failover production -y');
+    expect(line).toBe('carbon8 failover production -y');
     expect(line).not.toContain('-confirm');
   });
 

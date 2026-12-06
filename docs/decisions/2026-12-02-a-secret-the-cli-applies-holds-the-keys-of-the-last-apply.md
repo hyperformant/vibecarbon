@@ -9,10 +9,10 @@ Secret, as compose's `app.env`, rewritten whole, always dropped it. The `''`
 written over unset analytics keys (#667) is gone with the reason for it.
 
 **Why:** the CLI applies its Secrets server-side under the field manager
-`vibecarbon-cli`, and a server-side apply removes only fields its manager
+`carbon8-cli`, and a server-side apply removes only fields its manager
 owns. `stringData` is write-only: the apiserver folds it into `data` and
 stores nothing under it, so the CLI owned `stringData.<KEY>` and nobody owned
-the key it became. Every key ever sent stayed. After `vibecarbon remove redis`
+the key it became. Every key ever sent stayed. After `carbon8 remove redis`
 the app Secret kept `REDIS_URL` and the app kept dialing a Redis that was
 gone, a cleared OAuth or SMTP key stayed set, and k8s and compose gave two
 answers for one project. Measured on k3s v1.37.2: `data` A and B, then A
@@ -27,7 +27,7 @@ Secret's resourceVersion with no value changed.
 - Do not switch to delete and create, or to `kubectl replace`, to get the
   same effect. A Secret that is gone for a moment fails every pod that starts
   in that moment, and a replace takes the restore marker with it:
-  `vibecarbon restore` patches the marker into the infra Secret, and it
+  `carbon8 restore` patches the marker into the infra Secret, and it
   survives a deploy only because its keys are the patch's fields and not the
   apply's.
 - Every writer of one Secret sends every key each time (the cluster
@@ -35,7 +35,7 @@ Secret's resourceVersion with no value changed.
   key out now removes it.
 - An add-on's password follows the file: it is sent whenever `.env` holds
   it, never gated on the add-on's `*_ENABLED` flag (`INFRA_SECRET_KEYS`).
-  `vibecarbon remove` only flips the flag, and the leftover workload of a
+  `carbon8 remove` only flips the flag, and the leftover workload of a
   removed add-on keeps running until it is deleted (Flux prunes it; a deploy
   the CLI applies does not), which this change leaves as it was. With
   `REDIS_PASSWORD` gated on the flag, that pod lost a key it requires: its
@@ -44,7 +44,7 @@ Secret's resourceVersion with no value changed.
 - Do not loosen the refusal of a plain deploy while the restore marker is
   set (`assertRestoreMarkerState`). Ownership of a marker key follows the
   last writer that changed its value, so after a `deploy -restore` that died
-  before its clear and a `vibecarbon restore` over it, a plain apply would
+  before its clear and a `carbon8 restore` over it, a plain apply would
   now take some marker keys and leave others, and the db's restore init
   stops on a half marker.
 

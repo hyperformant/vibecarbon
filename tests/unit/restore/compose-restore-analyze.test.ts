@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // A wal-g base backup carries no planner statistics: right after
 // restoreCompose promoted the cluster, `pg_stat_user_tables.n_live_tup` reads
 // 0 for every table until autovacuum gets around to it — which looks exactly
-// like data loss to whoever is verifying the restore (vibecarbon-web prod
+// like data loss to whoever is verifying the restore (carbon8-web prod
 // move, 2026-09-15: every count showed 0; real COUNT(*)s were all intact).
 // Run ANALYZE once postgres is out of recovery, before the app comes back.
 

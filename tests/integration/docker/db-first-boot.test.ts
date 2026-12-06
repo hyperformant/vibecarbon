@@ -29,7 +29,7 @@ const shouldRunDocker = process.env.DOCKER_INTEGRATION === 'true';
 const describeDocker = shouldRunDocker ? describe : describe.skip;
 
 const PROJECT = `vcfirstboot${process.pid}`;
-const IMAGE = 'vibecarbon-db-first-boot';
+const IMAGE = 'carbon8-db-first-boot';
 const TAG = String(process.pid);
 
 const run = (cmd: string, args: string[], cwd?: string) =>

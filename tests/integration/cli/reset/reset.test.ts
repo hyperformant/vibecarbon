@@ -1,5 +1,5 @@
 /**
- * vibecarbon reset — runs against a real project + exec-stubbed npm.
+ * carbon8 reset — runs against a real project + exec-stubbed npm.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -11,7 +11,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon reset', () => {
+describe('carbon8 reset', () => {
   let project: string;
   let stubs: ExecStubs;
   beforeEach(() => {

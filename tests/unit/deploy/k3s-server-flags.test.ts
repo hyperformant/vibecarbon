@@ -53,7 +53,7 @@ describe('k3sServerFlags', () => {
   it('keeps the flags the mirror depends on, with their values', () => {
     const flags = k3sServerFlags(script, VARS);
     const flagValue = (flag: string) => flags[flags.indexOf(flag) + 1];
-    expect(flagValue('--system-default-registry')).toBe('vibecarbon-system.invalid');
+    expect(flagValue('--system-default-registry')).toBe('carbon8-system.invalid');
     expect(flagValue('--flannel-iface')).toBe('eth0');
     expect(flagValue('--node-ip')).toBe('10.0.1.1');
     expect(flags).toContain('--kubelet-arg=cloud-provider=external');
@@ -96,7 +96,7 @@ describe('k3sServerFlags', () => {
       const flags = k3sServerFlags(linode('master'), LINODE_VARS);
       expect(flagArg(flags, '--advertise-address')).toBe('10.0.1.2');
       expect(flags).toContain('--write-kubeconfig-mode=600');
-      expect(flagArg(flags, '--system-default-registry')).toBe('vibecarbon-system.invalid');
+      expect(flagArg(flags, '--system-default-registry')).toBe('carbon8-system.invalid');
       for (const role of ['worker', 'db'] as const) {
         const agent = k3sServerFlags(linode(role), LINODE_VARS, 'agent');
         expect(agent).not.toContain('--advertise-address');
@@ -143,7 +143,7 @@ describe('k3sServerFlags', () => {
       const flags = k3sServerFlags(vultr('master'), VULTR_VARS);
       expect(flagArg(flags, '--advertise-address')).toBe('10.130.5.3');
       expect(flags).toContain('--write-kubeconfig-mode=600');
-      expect(flagArg(flags, '--system-default-registry')).toBe('vibecarbon-system.invalid');
+      expect(flagArg(flags, '--system-default-registry')).toBe('carbon8-system.invalid');
       for (const role of ['worker', 'db'] as const) {
         const agent = k3sServerFlags(vultr(role), VULTR_VARS, 'agent');
         expect(agent).not.toContain('--advertise-address');
@@ -191,7 +191,7 @@ describe('k3sServerFlags', () => {
       const flags = k3sServerFlags(scaleway('master'), SCALEWAY_VARS);
       expect(flagArg(flags, '--advertise-address')).toBe('10.130.5.3');
       expect(flags).toContain('--write-kubeconfig-mode=600');
-      expect(flagArg(flags, '--system-default-registry')).toBe('vibecarbon-system.invalid');
+      expect(flagArg(flags, '--system-default-registry')).toBe('carbon8-system.invalid');
       for (const role of ['worker', 'db'] as const) {
         const agent = k3sServerFlags(scaleway(role), SCALEWAY_VARS, 'agent');
         expect(agent).not.toContain('--advertise-address');

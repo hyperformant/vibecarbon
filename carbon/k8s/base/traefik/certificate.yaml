@@ -1,13 +1,13 @@
-# TLS Certificate for Vibecarbon application
+# TLS Certificate for Carbon8 application
 # Requires cert-manager to be installed (kubectl apply -k k8s/infra/)
 #
-# DEPLOY-OWNED: the vibecarbon deploy renders this file before it applies the
+# DEPLOY-OWNED: the carbon8 deploy renders this file before it applies the
 # base (renderK8sBase in src/lib/deploy/k8s/k3s.js), with the environment's
-# names and issuer, and Flux does not own it (its vibecarbon-base
+# names and issuer, and Flux does not own it (its carbon8-base
 # Kustomization drops it with a $patch: delete, k8s/flux/clusters/*):
 #   - issuerRef.name: letsencrypt-{prod,staging} from ACME_CA_SERVER (a pilot
-#     standby uses vibecarbon-standby-selfsigned; the real issuer rides the
-#     vibecarbon.dev/promote-issuer annotation).
+#     standby uses carbon8-standby-selfsigned; the real issuer rides the
+#     carbon8.dev/promote-issuer annotation).
 #   - dnsNames: [domain]. k8s routes by path on the apex, and HTTP-01 cannot
 #     issue a wildcard.
 #
@@ -17,11 +17,11 @@
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: vibecarbon-tls
+  name: carbon8-tls
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
-  secretName: vibecarbon-tls
+  secretName: carbon8-tls
   issuerRef:
     name: letsencrypt-prod
     kind: ClusterIssuer

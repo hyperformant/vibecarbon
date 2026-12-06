@@ -1,7 +1,7 @@
 /**
  * The marketing nav must not phone home to GitHub UNLESS the project
  * explicitly opts in. It previously fetched
- * api.github.com/repos/hyperformant/vibecarbon on every visitor pageload to
+ * api.github.com/repos/hyperformant/carbon8 on every visitor pageload to
  * show a star count — vendor-specific and a privacy leak from a customer's
  * site — and the 2026-08 landing refresh reintroduced exactly that fetch,
  * hardcoded. The gate is VITE_GITHUB_REPO_URL: unset (every generated app's

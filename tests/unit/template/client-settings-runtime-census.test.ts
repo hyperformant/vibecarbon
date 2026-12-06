@@ -38,7 +38,7 @@ const PROJECT_WIDE: Record<string, string> = {
   VITE_GITHUB_REPO_URL: 'the project repo behind the stars button',
   VITE_ADMIN_EMAIL: 'the legal-page contact; falls back to the create-time ADMIN_EMAIL',
   VITE_APP_VERSION: 'never a build arg: the 0.1.0 fallback in every image',
-  VITE_DEV_PORT_OFFSET: 'local dev only (vibecarbon up); not a Dockerfile ARG',
+  VITE_DEV_PORT_OFFSET: 'local dev only (carbon8 up); not a Dockerfile ARG',
 };
 
 /**
@@ -105,7 +105,7 @@ describe('per-environment client settings are runtime values', () => {
       'carbon/.env.example',
       'carbon/scripts/dev-init.js',
       'carbon/src/client/lib/admin-services.ts',
-      'carbon/.github/workflows/vibecarbon-build.yml',
+      'carbon/.github/workflows/carbon8-build.yml',
       'tests/unit/deploy/compose-build-args.test.ts',
       'docs/history.md',
     ]) {
@@ -128,7 +128,7 @@ describe('per-environment client settings are runtime values', () => {
     expect(names('carbon/Dockerfile', /^ARG (VITE_[A-Z0-9_]+)/gm), why).toEqual(BUILD_ARGS);
     expect(names('carbon/Dockerfile', /^ENV (VITE_[A-Z0-9_]+)=/gm), why).toEqual(BUILD_ARGS);
     expect(
-      names('carbon/.github/workflows/vibecarbon-build.yml', /^\s+(VITE_[A-Z0-9_]+)=/gm),
+      names('carbon/.github/workflows/carbon8-build.yml', /^\s+(VITE_[A-Z0-9_]+)=/gm),
       why,
     ).toEqual(BUILD_ARGS);
     // Every compose file with a build section, the add-ons' included.

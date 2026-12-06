@@ -3,7 +3,7 @@ kind: Service
 metadata:
   name: traefik
   labels:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
     component: ingress
 spec:
   type: ClusterIP
@@ -17,7 +17,7 @@ spec:
       protocol: TCP
       name: websecure
   selector:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
 ---
 # Internal service for dashboard access
 apiVersion: v1
@@ -25,7 +25,7 @@ kind: Service
 metadata:
   name: traefik-dashboard
   labels:
-    app: vibecarbon-traefik
+    app: carbon8-traefik
     component: ingress
 spec:
   type: ClusterIP
@@ -35,4 +35,4 @@ spec:
       protocol: TCP
       name: traefik
   selector:
-    app: vibecarbon-traefik
+    app: carbon8-traefik

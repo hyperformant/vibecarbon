@@ -276,9 +276,9 @@ describe('state passphrase census: every decrypting entry point carries the pass
     __resetStatePassphraseForTests();
     __resetStateProbesForTests();
     dir = createTempDir('state-passphrase-census-');
-    writeFileSync(join(dir, '.vibecarbon.json'), '{}\n');
+    writeFileSync(join(dir, '.carbon8.json'), '{}\n');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
-    vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', PASSPHRASE);
+    vi.stubEnv('CARBON8_STATE_PASSPHRASE', PASSPHRASE);
     // A shell export for another project must never win.
     vi.stubEnv('PULUMI_CONFIG_PASSPHRASE', 'another-projects-passphrase');
     vi.stubEnv('PULUMI_CONFIG_PASSPHRASE_FILE', '/nonexistent/other-passphrase');
@@ -297,7 +297,7 @@ describe('state passphrase census: every decrypting entry point carries the pass
       expect(child.PULUMI_CONFIG_PASSPHRASE_FILE).toBeUndefined();
     }
     // The check ran: the project recorded its fingerprint.
-    const manifest = JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf8'));
+    const manifest = JSON.parse(readFileSync(join(dir, '.carbon8.json'), 'utf8'));
     expect(manifest.stateEncryption?.fingerprint).toMatch(/^scrypt:[0-9a-f]{16}$/);
   }
 
@@ -322,7 +322,7 @@ describe('state passphrase census: every decrypting entry point carries the pass
   });
 
   it('converge preview and up', async () => {
-    mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+    mkdirSync(join(dir, '.carbon8'), { recursive: true });
     const Provider = {
       getK8sProgram: async () => async () => ({}),
       promptObjectStorageCredentials: async () => ({ accessKey: 'AK', secretKey: 'SK' }),
@@ -348,8 +348,8 @@ describe('state passphrase census: every decrypting entry point carries the pass
 
   describe('callers that decrypt nothing work with no passphrase at all', () => {
     beforeEach(() => {
-      vi.stubEnv('VIBECARBON_STATE_PASSPHRASE', undefined);
-      delete process.env.VIBECARBON_STATE_PASSPHRASE;
+      vi.stubEnv('CARBON8_STATE_PASSPHRASE', undefined);
+      delete process.env.CARBON8_STATE_PASSPHRASE;
     });
 
     it('listStacks, openStateBackend and removeStackState need none, and never invent an empty one', async () => {
@@ -364,7 +364,7 @@ describe('state passphrase census: every decrypting entry point carries the pass
       }
       // Nothing was generated or recorded.
       expect(existsSync(join(dir, '.env.local'))).toBe(false);
-      expect(JSON.parse(readFileSync(join(dir, '.vibecarbon.json'), 'utf8'))).toEqual({});
+      expect(JSON.parse(readFileSync(join(dir, '.carbon8.json'), 'utf8'))).toEqual({});
     });
   });
 });

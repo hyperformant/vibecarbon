@@ -2,7 +2,7 @@
  * k8s failover: post-promotion readiness gate.
  *
  * Live RCA (k8s-ha full-lifecycle 2026-07-07 — failover PASSED first-ever):
- * `vibecarbon failover` returned in ~44s (promotion ~9s via the skip-if-
+ * `carbon8 failover` returned in ~44s (promotion ~9s via the skip-if-
  * streaming fast path) BEFORE the promoted cluster's API layer was ready.
  * Post-promotion the promoted cluster's API services (since folded into the
  * app) restart/reconnect; during that window auth 502s and the REST layer
@@ -32,13 +32,13 @@ import {
 import { withSshContract } from '../../_shared/ssh-contract.js';
 
 /**
- * Persisted scale-up list: app + another vibecarbon-namespace Deployment + CA
+ * Persisted scale-up list: app + another carbon8-namespace Deployment + CA
  * (kube-system). The middle entry is a stand-in for any extra Deployment a
  * persisted list can carry, including a stale one the cluster no longer runs.
  */
 const SCALE_UP_LIST = [
-  { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-  { name: 'retired-worker', namespace: 'vibecarbon', replicas: 1 },
+  { name: 'app', namespace: 'carbon8', replicas: 2 },
+  { name: 'retired-worker', namespace: 'carbon8', replicas: 1 },
   { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
 ];
 
@@ -75,7 +75,7 @@ describe('gatePromotedApiReadiness', () => {
       )?.[2] as string[];
       return argv[argv.indexOf('-n') + 1];
     };
-    expect(nsOf('app')).toBe('vibecarbon');
+    expect(nsOf('app')).toBe('carbon8');
     expect(nsOf('cluster-autoscaler')).toBe('kube-system');
 
     // Ordering: every rollout-status is issued before the first public probe.
@@ -96,8 +96,8 @@ describe('gatePromotedApiReadiness', () => {
     const runner = vi.fn(async () => '200');
     await gatePromotedApiReadiness('app.example.com', '9.9.9.9', '/key', noopSpinner(), {
       scaleUpList: [
-        { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-        { name: 'metabase', namespace: 'vibecarbon', replicas: 1, addon: true },
+        { name: 'app', namespace: 'carbon8', replicas: 2 },
+        { name: 'metabase', namespace: 'carbon8', replicas: 1, addon: true },
         { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
       ],
       kubectl,
@@ -207,9 +207,9 @@ describe('gatePromotedApiReadiness', () => {
 describe('checkPromotedAddonRollouts (after the DNS flip, warn-only)', () => {
   afterEach(() => vi.restoreAllMocks());
   const LIST = [
-    { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-    { name: 'redis', namespace: 'vibecarbon', replicas: 1, addon: true },
-    { name: 'metabase', namespace: 'vibecarbon', replicas: 1, addon: true },
+    { name: 'app', namespace: 'carbon8', replicas: 2 },
+    { name: 'redis', namespace: 'carbon8', replicas: 1, addon: true },
+    { name: 'metabase', namespace: 'carbon8', replicas: 1, addon: true },
     { name: 'cluster-autoscaler', namespace: 'kube-system', replicas: 1 },
   ];
 
@@ -232,7 +232,7 @@ describe('checkPromotedAddonRollouts (after the DNS flip, warn-only)', () => {
     release();
     await expect(done).resolves.toEqual({ notReady: [] });
     for (const c of calls) {
-      expect(c.argv).toEqual(expect.arrayContaining(['rollout', 'status', '-n', 'vibecarbon']));
+      expect(c.argv).toEqual(expect.arrayContaining(['rollout', 'status', '-n', 'carbon8']));
       expect(c.argv).toContain('--timeout=300s');
       expect(c.opts).toMatchObject({ timeout: 310_000 });
     }
@@ -256,7 +256,7 @@ describe('checkPromotedAddonRollouts (after the DNS flip, warn-only)', () => {
     expect(line).toContain('timed out waiting for the condition');
     expect(line).not.toContain('more');
     expect(line).toContain(
-      "ssh root@9.9.9.9 'kubectl rollout status deployment/metabase -n vibecarbon'",
+      "ssh root@9.9.9.9 'kubectl rollout status deployment/metabase -n carbon8'",
     );
   });
 });
@@ -264,9 +264,9 @@ describe('checkPromotedAddonRollouts (after the DNS flip, warn-only)', () => {
 describe('scaleDeployments reports whether the cluster answered and what failed', () => {
   afterEach(() => vi.restoreAllMocks());
   const LIST = [
-    { name: 'app', namespace: 'vibecarbon', replicas: 2 },
-    { name: 'n8n', namespace: 'vibecarbon', replicas: 1, addon: true },
-    { name: 'gone', namespace: 'vibecarbon', replicas: 1 },
+    { name: 'app', namespace: 'carbon8', replicas: 2 },
+    { name: 'n8n', namespace: 'carbon8', replicas: 1, addon: true },
+    { name: 'gone', namespace: 'carbon8', replicas: 1 },
   ];
   const exitErr = (status: number | undefined, msg: string) =>
     Object.assign(new Error(msg), { status });

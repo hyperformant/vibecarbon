@@ -1,5 +1,5 @@
 /**
- * Run a `vibecarbon` step from the `?` guide (e.g. `['up']`) as a child that
+ * Run a `carbon8` step from the `?` guide (e.g. `['up']`) as a child that
  * inherits the terminal. A pure library: src/next.js decides what to show.
  *
  * While the child runs, launchCli parks every SIGINT/SIGTERM listener (the
@@ -25,7 +25,7 @@ export function cliEntryPath() {
 }
 
 /**
- * Run `vibecarbon <argv...>` as a child that inherits the terminal, exactly
+ * Run `carbon8 <argv...>` as a child that inherits the terminal, exactly
  * as if the user had typed it. Resolves when the child closes.
  *
  * @param {string[]} argv

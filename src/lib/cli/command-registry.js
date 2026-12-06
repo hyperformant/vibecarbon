@@ -1,5 +1,5 @@
 /**
- * Command registry: the one list of vibecarbon commands, in display order.
+ * Command registry: the one list of carbon8 commands, in display order.
  *
  * Top-level help and generated docs render from this list plus each
  * command's exported `SPEC` (summary + flags). The registry carries only what

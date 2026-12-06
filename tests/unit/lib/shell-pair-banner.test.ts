@@ -1,5 +1,5 @@
 /**
- * `vibecarbon shell` on a k8s-ha pair: KUBECONFIG stays the role primary's,
+ * `carbon8 shell` on a k8s-ha pair: KUBECONFIG stays the role primary's,
  * and the banner names the role standby's kubeconfig with the command that
  * points kubectl at it (proof run 3, 2026-12-01: the shell named only the
  * one, so reaching the standby meant knowing the file layout).

@@ -216,7 +216,7 @@ describe('configureStandbyReplication — WireGuard transport', () => {
     // (live RCA compose-ha 2026-07-07). Post-swap streaming still uses the
     // persistent slot via primary_slot_name.
     expect(script).not.toMatch(/-S \S/);
-    expect(script).toContain("primary_slot_name = 'vibecarbon_standby_slot'");
+    expect(script).toContain("primary_slot_name = 'carbon8_standby_slot'");
 
     // hot_standby pinned on in the staged auto.conf (read last), so no image
     // config can leave the reseeded standby refusing read-only connections.

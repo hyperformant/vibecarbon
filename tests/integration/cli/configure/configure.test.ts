@@ -1,5 +1,5 @@
 /**
- * vibecarbon configure — subcommand matrix.
+ * carbon8 configure — subcommand matrix.
  */
 import { afterEach, beforeEach, describe, it } from 'vitest';
 import {
@@ -10,7 +10,7 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('vibecarbon configure', () => {
+describe('carbon8 configure', () => {
   let project: string;
   beforeEach(() => {
     project = realProject();

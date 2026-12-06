@@ -12,7 +12,7 @@
  * call sites share ONE hardened implementation instead of forking it. The two
  * exec backends differ only in HOW a command reaches postgres:
  *   - compose: `docker compose exec -T db psql …`  (via sshRun)
- *   - k8s:     `sshKubectl exec -n vibecarbon <pod> -- …`
+ *   - k8s:     `sshKubectl exec -n carbon8 <pod> -- …`
  * so the primitives take an injected runner / readState closure rather than
  * hardcoding either transport.
  */
@@ -63,7 +63,7 @@ const RESTORE_FETCH_FLOOR_BYTES_PER_S = 20 * 1024 ** 2;
 /**
  * The db rollout wait for a restore of `sizeBytes`: the boot floor, or the
  * time the fetch needs at RESTORE_FETCH_FLOOR_BYTES_PER_S, whichever is
- * longer. Shared by `vibecarbon restore` and `deploy -restore` (C13).
+ * longer. Shared by `carbon8 restore` and `deploy -restore` (C13).
  */
 export function restoreRolloutTimeoutS(sizeBytes) {
   return Math.max(
@@ -250,7 +250,7 @@ export function buildStagedBasebackupScript({
   const inPlace = inPlaceAttempt !== null && inPlaceAttempt !== undefined;
   if (inPlace && intent !== 'standby') {
     // The intent that decides is the one the NEXT container start reads (the
-    // vibecarbon-db-role ConfigMap, which the CLI's guard read), never the
+    // carbon8-db-role ConfigMap, which the CLI's guard read), never the
     // running container's env, which still names the old role after a
     // failover swapped them.
     throw new Error(
@@ -709,7 +709,7 @@ export class StaleVolumeAttachmentError extends Error {
         `database node: kubelet has tried to format a disk that does not exist for ` +
         `${stale.persistedS}s (${stale.count} times). This is a stale volume attachment at ` +
         'the provider, and waiting does not clear it. To recover, run ' +
-        `\`kubectl scale statefulset ${DB_STATEFULSET} --replicas=0 -n vibecarbon\` on that ` +
+        `\`kubectl scale statefulset ${DB_STATEFULSET} --replicas=0 -n carbon8\` on that ` +
         `cluster, delete the VolumeAttachment for ${stale.volume} ` +
         '(`kubectl get volumeattachment`), wait a minute, then scale it back to 1 or re-run ' +
         'the command that failed.',
@@ -803,14 +803,14 @@ export async function watchDbAttach(waitRollout, { kubectl, pollMs = 15_000, att
       await pause(pollMs);
       if (stop.signal.aborted) return;
       try {
-        const pod = await read(['get', 'pod', DB_POD, '-n', 'vibecarbon', '-o', 'json']);
+        const pod = await read(['get', 'pod', DB_POD, '-n', 'carbon8', '-o', 'json']);
         const uid = pod && JSON.parse(String(pod))?.metadata?.uid;
         if (!uid || stop.signal.aborted) continue;
         const events = await read([
           'get',
           'events',
           '-n',
-          'vibecarbon',
+          'carbon8',
           '--field-selector',
           `involvedObject.uid=${uid}`,
           '-o',
@@ -889,7 +889,7 @@ export function k8sDbRolloutWait({
 export function k8sDbRolloutStatusArgv(timeoutSeconds = DB_STS_BOOT_TIMEOUT_S) {
   return [
     '-n',
-    'vibecarbon',
+    'carbon8',
     'rollout',
     'status',
     `statefulset/${DB_STATEFULSET}`,
@@ -1024,14 +1024,14 @@ export function assertReplicationStreamingOrDegraded({
     `HA deploy aborted: the standby is not verifiably streaming from the primary, so ` +
       `disaster recovery is not guaranteed.\n  Reason: ${reason}.\n` +
       `${fixHint ? `  ${fixHint}\n` : ''}` +
-      `  Re-run \`vibecarbon deploy\` after fixing replication, or re-run with ` +
+      `  Re-run \`carbon8 deploy\` after fixing replication, or re-run with ` +
       `\`-allow-degraded\` to finalize a warm-standby (DEGRADED) deployment that accepts ` +
       `reduced DR.`,
   );
 }
 
 /**
- * Read REPL_PASSWORD from the `vibecarbon-infra-secrets` k8s Secret — the SAME source
+ * Read REPL_PASSWORD from the `carbon8-infra-secrets` k8s Secret: the SAME source
  * the db uses. k8s nodes have NO compose-style `/opt/<project>/.env.local`; the
  * old grep of that path always returned empty, so a re-seed silently no-op'd and
  * the caller promoted a possibly-stale (or empty) standby. jsonpath returns the
@@ -1050,9 +1050,9 @@ export async function getReplPasswordFromSecret(ip, sshKeyPath) {
     [
       'get',
       'secret',
-      'vibecarbon-infra-secrets',
+      'carbon8-infra-secrets',
       '-n',
-      'vibecarbon',
+      'carbon8',
       '-o',
       'jsonpath={.data.REPL_PASSWORD}',
     ],
@@ -1165,9 +1165,9 @@ export async function reseedStandbyFromPrimary(
   const replPassword = await getReplPasswordFromSecret(standbyIp, sshKeyPath);
   if (!replPassword) {
     throw new Error(
-      're-seed aborted: REPL_PASSWORD not found in the vibecarbon-infra-secrets Secret. ' +
+      're-seed aborted: REPL_PASSWORD not found in the carbon8-infra-secrets Secret. ' +
         'Cannot re-seed the standby from the primary, refusing to act on a ' +
-        'possibly-stale standby. Verify the standby cluster was deployed with `vibecarbon deploy -mode k8s-ha`.',
+        'possibly-stale standby. Verify the standby cluster was deployed with `carbon8 deploy -mode k8s-ha`.',
     );
   }
 
@@ -1238,7 +1238,7 @@ export async function reseedStandbyFromPrimary(
  * @param {number} [o.probeDelayS=10]
  * @param {string} o.label
  * @param {string} o.intent the role intent the guard read from the
- *   vibecarbon-db-role ConfigMap (reseedStandbyInPlace passes it); must be 'standby'
+ *   carbon8-db-role ConfigMap (reseedStandbyInPlace passes it); must be 'standby'
  * @returns {string}
  */
 export function buildInPlaceReseedStageScript({
@@ -1300,7 +1300,7 @@ function assertReseedTarget({ envName, standbyIp, primaryIp, envConfig }) {
   const configured = { standby: pair?.standby?.ip, primary: pair?.primary?.ip };
   if (!configured.standby || !configured.primary) {
     throw new Error(
-      `reseed refused: .vibecarbon/state.json names no k8s-ha primary and standby for ${envName}; nothing was touched`,
+      `reseed refused: .carbon8/state.json names no k8s-ha primary and standby for ${envName}; nothing was touched`,
     );
   }
   if (standbyIp !== configured.standby || primaryIp !== configured.primary) {
@@ -1317,10 +1317,10 @@ function assertReseedTarget({ envName, standbyIp, primaryIp, envConfig }) {
   }
 }
 
-/** `kubectl` argv reading the vibecarbon-db-role intent ('' when absent). */
+/** `kubectl` argv reading the carbon8-db-role intent ('' when absent). */
 const DB_ROLE_INTENT_READ = Object.freeze([
   '-n',
-  'vibecarbon',
+  'carbon8',
   'get',
   'configmap',
   DB_ROLE_CONFIGMAP,
@@ -1568,7 +1568,7 @@ export async function reseedStandbyInPlace({
       throw swappedError(
         `${said}. The swap ran (${PGDATA_DIR}/.vc-reseeded-from is ${attempt}): the standby holds the ` +
           'reseeded data directory, but its db did not come back. See why: ' +
-          `kubectl -n vibecarbon logs ${DB_POD} -c ${DB_CONTAINER}`,
+          `kubectl -n carbon8 logs ${DB_POD} -c ${DB_CONTAINER}`,
         error,
       );
     }
@@ -1584,7 +1584,7 @@ export async function reseedStandbyInPlace({
     throw new Error(
       `the swap did not run; the standby booted its previous data directory ` +
         `(${PGDATA_DIR}/.vc-reseeded-from is ${from || 'absent'}, staged attempt ${attempt}). ` +
-        `See why: kubectl -n vibecarbon logs ${DB_POD} -c ${DB_CONTAINER} --previous`,
+        `See why: kubectl -n carbon8 logs ${DB_POD} -c ${DB_CONTAINER} --previous`,
     );
   }
 
@@ -1691,7 +1691,7 @@ async function waitForStandbyRecovery({
 // the scaffold preflight imports too); re-exported for the reseed's callers.
 export { DB_GUARD_COMMAND, DB_GUARD_PROTOCOL_MARKER };
 
-/** Where the wrapper is mounted (subPath of the vibecarbon-wal-archive ConfigMap). */
+/** Where the wrapper is mounted (subPath of the carbon8-wal-archive ConfigMap). */
 const DB_GUARD_PATH = '/usr/local/bin/db-guard.sh';
 
 /** The live pod lacks the wrapper, its mounts, or its protocol: redeploy first (D1). */
@@ -1830,7 +1830,7 @@ export const DB_IN_PLACE_STOP_UNSEEDED = Object.freeze([
  */
 export const DB_IN_PLACE_STOP_BEGIN_TIMEOUT_S = 120;
 
-const DB_POD_GET_ARGV = ['-n', 'vibecarbon', 'get', 'pod', DB_POD, '-o', 'json'];
+const DB_POD_GET_ARGV = ['-n', 'carbon8', 'get', 'pod', DB_POD, '-o', 'json'];
 
 /** The db container's spec and status from a parsed pod, or nulls. */
 function dbContainerOf(pod) {
@@ -1925,7 +1925,7 @@ function evaluateDbGuardPod(podJson) {
  *
  * @param {string|object} podJson `kubectl get pod db-0 -o json`
  * @param {string} markerGrepOut DB_GUARD_MARKER_GREP's stdout: the count line, then `in_recovery=<t|f|>`
- * @param {string} intent the vibecarbon-db-role ConfigMap's VC_WALG_ROLE_INTENT ('' when absent)
+ * @param {string} intent the carbon8-db-role ConfigMap's VC_WALG_ROLE_INTENT ('' when absent)
  * @param {{requireRecovery?: boolean}} [o] false only for the cold deploy's
  *   seed, whose standby runs as its own primary until the swap
  * @returns {{ok: true, uid: string, restartCount: number, containerID: string, inRecovery: string, standbySignal?: true} | {ok: false, reason: string, missing?: true, notRunning?: true}}
@@ -2003,7 +2003,7 @@ export async function assertLiveDbGuardSupportsReseed(
   const refuse = (verdict) => {
     if (verdict.missing) {
       return new DbGuardMissingError(
-        `this cluster's db predates in-place reseeds; run \`vibecarbon deploy ${envName || '<env>'}\` once (one db restart), then retry (${verdict.reason})`,
+        `this cluster's db predates in-place reseeds; run \`carbon8 deploy ${envName || '<env>'}\` once (one db restart), then retry (${verdict.reason})`,
         { reason: verdict.reason },
       );
     }
@@ -2630,7 +2630,7 @@ export async function promoteStandby(standbyIp, sshKeyPath, opts = {}) {
         [
           'exec',
           '-n',
-          'vibecarbon',
+          'carbon8',
           pod,
           '--',
           'su',
@@ -2709,7 +2709,7 @@ export function replicationStateOf(out) {
 
 /**
  * Task 12 (pilot-light standby spec) — replication-lag visibility for
- * `vibecarbon status`. Spec rationale: "Insurance you cannot observe is not
+ * `carbon8 status`. Spec rationale: "Insurance you cannot observe is not
  * trustworthy; silent lag growth is the main RPO risk of a minimal
  * standby." These three pure functions are the read-only queries + line
  * formatter `checkReplication` (src/status.js) drives; they are

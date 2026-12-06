@@ -28,10 +28,10 @@ const SERVER_CUSTOM_TIMEOUTS = Object.freeze({ create: SERVER_CREATE_TIMEOUT });
 
 /**
  * The label every program sets on everything it creates, servers included,
- * beside `project` and `environment`: what tells a server vibecarbon made from
+ * beside `project` and `environment`: what tells a server carbon8 made from
  * one of the same name that it didn't (lib/iac/state-pending.js).
  */
-export const SERVER_OWNER_LABELS = Object.freeze({ 'managed-by': 'vibecarbon' });
+export const SERVER_OWNER_LABELS = Object.freeze({ 'managed-by': 'carbon8' });
 
 /**
  * Server-class Pulumi type tokens, with the message noun and the input holding
@@ -307,7 +307,7 @@ export function describeCreateTimeout({
     `something in your project. Delete that ${noun} in the ${provider.label} console and run the ` +
     'deploy again: the deploy notices it is gone and creates a fresh one, which usually lands on a ' +
     `healthy host. If it stalls again, ${elsewhere}${status}. ` +
-    'The full Pulumi output is in the deploy log (~/.vibecarbon/logs).'
+    'The full Pulumi output is in the deploy log (~/.carbon8/logs).'
   );
 }
 
@@ -324,7 +324,7 @@ function lastSegment(type) {
  * read after the failure. The providers record the resource as soon as the
  * create call returns an id, before they wait on it, so a stalled resource is
  * in state with its inputs: that is where the provider-side name and the
- * location come from, and it is also why `vibecarbon destroy` and the next
+ * location come from, and it is also why `carbon8 destroy` and the next
  * deploy's refresh can see it.
  *
  * @param {unknown} err - the original automation API error (kept as `cause`)

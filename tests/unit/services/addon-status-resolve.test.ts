@@ -6,7 +6,7 @@ import {
 } from '../../../src/lib/services/addon-start.js';
 
 /**
- * I-A1 / M-A5: what `vibecarbon status` and the e2e addons_ready check read.
+ * I-A1 / M-A5: what `carbon8 status` and the e2e addons_ready check read.
  *   - A file from the job of the current deploy (or failover) is trusted, and
  *     an add-on it still says is `starting` with no live job reads `stopped`.
  *   - No file (a promoted node that never ran the job), or a file from before

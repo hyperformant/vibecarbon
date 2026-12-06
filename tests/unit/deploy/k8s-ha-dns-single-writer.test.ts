@@ -300,7 +300,7 @@ function gathered(ha: boolean) {
   };
 }
 
-/** One `vibecarbon deploy`, through the post-deploy DNS block. */
+/** One `carbon8 deploy`, through the post-deploy DNS block. */
 async function deploy(ha: boolean) {
   run.dns.length = 0;
   await expect(executeDeployment({ yes: true }, gathered(ha) as never)).rejects.toThrow(
@@ -312,7 +312,7 @@ async function deploy(ha: boolean) {
 const WARMUP = 'setupSimple 0.0.0.0';
 
 // Each case runs in a scratch project dir: the deploy's command log goes to
-// <cwd>/.vibecarbon/logs, never the repo's.
+// <cwd>/.carbon8/logs, never the repo's.
 let scratch = '';
 beforeEach(() => {
   scratch = createTempDir('vc-k8s-ha-dns-writer-');
@@ -380,7 +380,7 @@ describe('a k8s-ha deploy writes its DNS records once, through setupHA', () => {
 
   it('redeploy after a failover: setupHA once at the promoted primary, no setupSimple', async () => {
     await deploy(true);
-    // What `vibecarbon failover` persists: the role mapping swaps.
+    // What `carbon8 failover` persists: the role mapping swaps.
     store.current?.updateProjectConfig((c) => {
       const env = c.environments.prod;
       env.status = 'deployed';

@@ -13,7 +13,7 @@ with no tests to find. On pnpm the push also left out the file that holds the
 dependency security floors.
 
 **Do not undo:** the list stays explicit. No `.env` name goes on it, the two
-example files included, and `.vibecarbon.json` stays the operator's to commit.
+example files included, and `.carbon8.json` stays the operator's to commit.
 Keep the `.env*` exclusion: the project's `.gitignore` does not cover every
 env file name, and a project created without git has no `.gitignore`.
 (Since the entry "A project created without git still gets its `.gitignore`"

@@ -32,7 +32,7 @@ describe('GET /api/health', () => {
     expect(new Date(body.timestamp).toString()).not.toBe('Invalid Date');
   });
 
-  // `vibecarbon deploy` waits for adminReady before calling a deploy done,
+  // `carbon8 deploy` waits for adminReady before calling a deploy done,
   // and stops early on a terminal adminStatus.
   it('reports the startup bootstrap: pending, then ready or a terminal reason', async () => {
     const { setAdminStatus } = await import('@server/auth/admin-status');
@@ -49,7 +49,7 @@ describe('GET /api/health', () => {
     setAdminStatus('pending');
   });
 
-  // `vibecarbon deploy` also waits for the migrations; a failure carries a
+  // `carbon8 deploy` also waits for the migrations; a failure carries a
   // SQLSTATE, never the error message.
   it('reports the migrations: pending, applied, or failed with a SQLSTATE', async () => {
     const { setMigrationStatus } = await import('@server/db/migration-status');

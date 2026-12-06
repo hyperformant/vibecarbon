@@ -246,7 +246,7 @@ describe('deploy -server-type on a running HA pair', () => {
       `prod runs ${tier}, and a deploy never changes a running pair's server type: it would ` +
       'resize the primary and the standby in place at the same time, with nothing to fail over ' +
       `to while both are down. To move it to ${type}, use scale, which never resizes both ` +
-      `sides at once:\nvibecarbon scale prod -type ${type}`;
+      `sides at once:\ncarbon8 scale prod -type ${type}`;
 
     it('compose-ha', async () => {
       await expect(
@@ -289,7 +289,7 @@ describe('deploy -server-type on a running HA pair', () => {
         }),
       ).rejects.toThrow(/exit 1/);
       expect(String(clackMock.log.error.mock.calls[0][0])).toContain(
-        'vibecarbon scale prod -type cpx22',
+        'carbon8 scale prod -type cpx22',
       );
     });
 

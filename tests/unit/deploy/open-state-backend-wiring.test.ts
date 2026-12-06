@@ -207,7 +207,7 @@ function expectOpenedOnce() {
 
 describe('every HA deploy opens the state backend before the pair starts', () => {
   // Each case runs in a scratch project dir: the deploy's command log goes to
-  // <cwd>/.vibecarbon/logs, never the repo's.
+  // <cwd>/.carbon8/logs, never the repo's.
   let scratch = '';
   beforeEach(() => {
     scratch = createTempDir('vc-open-state-wiring-');

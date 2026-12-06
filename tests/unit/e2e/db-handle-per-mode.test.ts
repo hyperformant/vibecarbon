@@ -7,7 +7,7 @@
  * db_migrations_applied, db_cron_jobs and db_server_config with
  * "Cannot reach the database: no sshKeyPath (serverIp present)" while compose
  * passed all five. A k8s single-cluster deploy wrote its key to
- * `.vibecarbon/ssh-<env>` while the harness probed only `deploy_key_<env>`, so
+ * `.carbon8/ssh-<env>` while the harness probed only `deploy_key_<env>`, so
  * on k8s it returned null at every step. Every mode now writes
  * `deploy_key_<env>` through sshKeyPathFor.
  *
@@ -30,7 +30,7 @@ vi.mock('../../../src/lib/command.js', async (importOriginal) => {
   const fakeKeygen = (args: string[]) => {
     const keyPath = args[args.indexOf('-f') + 1];
     write(keyPath, 'fake-private-key\n');
-    write(`${keyPath}.pub`, 'ssh-ed25519 AAAAfake vibecarbon\n');
+    write(`${keyPath}.pub`, 'ssh-ed25519 AAAAfake carbon8\n');
     return '';
   };
   return {
@@ -58,11 +58,11 @@ const WORKER = '10.0.0.3';
 
 const srcFile = (rel: string) => readRepoFile(`src/${rel}`);
 
-/** Write `.vibecarbon/deploy_key_<env>` the way generateSSHKeyPair leaves it. */
+/** Write `.carbon8/deploy_key_<env>` the way generateSSHKeyPair leaves it. */
 function writeDeployKey(dir: string): void {
-  mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
-  writeFileSync(join(dir, '.vibecarbon', `deploy_key_${ENV}`), 'fake-private-key\n');
-  writeFileSync(join(dir, '.vibecarbon', `deploy_key_${ENV}.pub`), 'ssh-ed25519 AAAAfake\n');
+  mkdirSync(join(dir, '.carbon8'), { recursive: true });
+  writeFileSync(join(dir, '.carbon8', `deploy_key_${ENV}`), 'fake-private-key\n');
+  writeFileSync(join(dir, '.carbon8', `deploy_key_${ENV}.pub`), 'ssh-ed25519 AAAAfake\n');
 }
 
 type EnvConfig = Record<string, unknown>;
@@ -71,9 +71,9 @@ interface ModeFixture {
   mode: DeployMode;
   /** Writes the key file exactly where this mode's deploy writes it. */
   writeKey: (dir: string) => Promise<void>;
-  /** .vibecarbon.json environment entry as the deploy persists it. */
+  /** .carbon8.json environment entry as the deploy persists it. */
   deployed: (provider: string) => EnvConfig;
-  /** The same entry after `vibecarbon failover` (HA modes only). */
+  /** The same entry after `carbon8 failover` (HA modes only). */
   failedOver?: (provider: string) => EnvConfig;
   /** The node the db checks must run on before failover. */
   dbHost: string;
@@ -199,34 +199,34 @@ function resolveDbHandle(dir: string, mode: DeployMode, stepName: StepName): Rep
 
 function writeConfig(dir: string, env: EnvConfig): void {
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     JSON.stringify({ projectName: PROJECT, environments: { [ENV]: env } }),
   );
 }
 
 describe('the deploy writes each mode key where the harness looks', () => {
-  it('compose and compose-ha deploys write .vibecarbon/deploy_key_<env>', () => {
+  it('compose and compose-ha deploys write .carbon8/deploy_key_<env>', () => {
     const orchestrator = srcFile('lib/deploy/orchestrator.js');
     const writes = orchestrator.match(/const sshKeyPath = sshKeyPathFor\(environment\);/g);
     // One for the compose branch, one for the compose-ha branch.
     expect(writes?.length).toBe(2);
   });
 
-  it('the k8s-ha deploy writes the shared .vibecarbon/deploy_key_<env>', () => {
+  it('the k8s-ha deploy writes the shared .carbon8/deploy_key_<env>', () => {
     expect(srcFile('lib/deploy/effects/k8s-ha.js')).toMatch(
       /sharedSshKeyPath = sshKeyPathFor\(options\.environment\);/,
     );
   });
 
-  it('the k8s single-cluster deploy writes .vibecarbon/deploy_key_<env>', async () => {
+  it('the k8s single-cluster deploy writes .carbon8/deploy_key_<env>', async () => {
     const dir = createTempDir('db-handle-k8s-key-');
     const { privateKeyPath } = await ensureSshKey(dir, ENV);
-    expect(privateKeyPath).toBe(join(dir, '.vibecarbon', `deploy_key_${ENV}`));
+    expect(privateKeyPath).toBe(join(dir, '.carbon8', `deploy_key_${ENV}`));
     expect(getSshKeyPath(dir, ENV)).toBe(privateKeyPath);
   });
 });
 
-// One provider: it is written into .vibecarbon.json, but nothing in the
+// One provider: it is written into .carbon8.json, but nothing in the
 // resolution chain reads it, so a second provider would rerun the same path.
 describe('db handle per mode on hetzner', () => {
   const provider = 'hetzner';
@@ -249,7 +249,7 @@ describe('db handle per mode on hetzner', () => {
 
         expect(handle, `db handle missing: ${String(handle)}`).toEqual({
           ip: fixture.dbHost,
-          sshKeyPath: expect.stringContaining(join(dir, '.vibecarbon')),
+          sshKeyPath: expect.stringContaining(join(dir, '.carbon8')),
           mode: fixture.mode,
           projectName: PROJECT,
           label: 'primary',
@@ -267,7 +267,7 @@ describe('db handle per mode on hetzner', () => {
 
         expect(typeof handle, `db handle missing: ${String(handle)}`).toBe('object');
         expect((handle as ReplTarget).ip).toBe(STANDBY);
-        expect((handle as ReplTarget).sshKeyPath).toContain(join(dir, '.vibecarbon'));
+        expect((handle as ReplTarget).sshKeyPath).toContain(join(dir, '.carbon8'));
       });
     }
 
@@ -286,21 +286,21 @@ describe('getSshKeyPath', () => {
 
   beforeEach(() => {
     dir = createTempDir('db-handle-keypath-');
-    mkdirSync(join(dir, '.vibecarbon'), { recursive: true });
+    mkdirSync(join(dir, '.carbon8'), { recursive: true });
   });
 
   it('finds deploy_key_<env>', () => {
-    writeFileSync(join(dir, '.vibecarbon', `deploy_key_${ENV}`), 'k\n');
-    expect(getSshKeyPath(dir, ENV)).toBe(join(dir, '.vibecarbon', `deploy_key_${ENV}`));
+    writeFileSync(join(dir, '.carbon8', `deploy_key_${ENV}`), 'k\n');
+    expect(getSshKeyPath(dir, ENV)).toBe(join(dir, '.carbon8', `deploy_key_${ENV}`));
   });
 
   it('never matches another environment key', () => {
-    writeFileSync(join(dir, '.vibecarbon', 'deploy_key_other'), 'k\n');
+    writeFileSync(join(dir, '.carbon8', 'deploy_key_other'), 'k\n');
     expect(getSshKeyPath(dir, ENV)).toBeNull();
   });
 
-  it('returns null for a project with no .vibecarbon directory', () => {
-    rmSync(join(dir, '.vibecarbon'), { recursive: true, force: true });
+  it('returns null for a project with no .carbon8 directory', () => {
+    rmSync(join(dir, '.carbon8'), { recursive: true, force: true });
     expect(getSshKeyPath(dir, ENV)).toBeNull();
   });
 });

@@ -76,7 +76,7 @@ describe('confirmProdOrExit', () => {
   });
 
   describe('-confirm <value> (scripted escape hatch)', () => {
-    // vibecarbon-web prod move, 2026-09-15: `destroy prod -y` and
+    // carbon8-web prod move, 2026-09-15: `destroy prod -y` and
     // `restore prod -y -source latest` both opened the type-to-confirm prompt
     // under a runner with no TTY and hung there until the process was reaped.
     // A runbook has to be scriptable without weakening the gate: the operator

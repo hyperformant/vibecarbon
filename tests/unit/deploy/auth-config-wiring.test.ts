@@ -70,21 +70,21 @@ describe('compose: the app reads auth config from its own environment', () => {
   });
 });
 
-describe('k8s: the app pod reads auth config from vibecarbon-app-secrets', () => {
+describe('k8s: the app pod reads auth config from carbon8-app-secrets', () => {
   const deployment = readRepoFile('carbon/k8s/base/app/deployment.yaml');
 
   it('takes every secret key (OAuth, SMTP, BETTER_AUTH_SECRET) via envFrom', () => {
-    expect(deployment).toMatch(/envFrom:[\s\S]*?- secretRef:\s+name: vibecarbon-app-secrets/);
+    expect(deployment).toMatch(/envFrom:[\s\S]*?- secretRef:\s+name: carbon8-app-secrets/);
   });
 
   // SITE_URL is per environment, so it is in the Secret the deploy writes
   // (buildAppSecretData), never in the k8s/base every environment on a Flux
   // branch shares.
-  it('pins SITE_URL and BETTER_AUTH_URL to the SITE_URL key of vibecarbon-app-secrets', () => {
+  it('pins SITE_URL and BETTER_AUTH_URL to the SITE_URL key of carbon8-app-secrets', () => {
     for (const name of ['SITE_URL', 'BETTER_AUTH_URL']) {
       expect(deployment).toMatch(
         new RegExp(
-          `- name: ${name}\\s+valueFrom:\\s+secretKeyRef:\\s+name: vibecarbon-app-secrets\\s+key: SITE_URL`,
+          `- name: ${name}\\s+valueFrom:\\s+secretKeyRef:\\s+name: carbon8-app-secrets\\s+key: SITE_URL`,
         ),
       );
     }
@@ -92,9 +92,9 @@ describe('k8s: the app pod reads auth config from vibecarbon-app-secrets', () =>
   });
 
   // A key reference the ConfigMap lacks keeps the pod from starting
-  // (CreateContainerConfigError): when SITE_URL left vibecarbon-config, the
+  // (CreateContainerConfigError): when SITE_URL left carbon8-config, the
   // n8n and Metabase add-ons still read it there.
-  it('every vibecarbon-config key a Deployment reads is in the ConfigMap', () => {
+  it('every carbon8-config key a Deployment reads is in the ConfigMap', () => {
     const cm = loadYaml(readRepoFile('carbon/k8s/base/config/configmap.yaml')) as {
       data: Record<string, string>;
     };
@@ -105,9 +105,9 @@ describe('k8s: the app pod reads auth config from vibecarbon-app-secrets', () =>
         .filter((rel) => existsSync(join(REPO_ROOT, rel))),
     ];
     const refs = files.flatMap((rel) =>
-      [
-        ...readRepoFile(rel).matchAll(/configMapKeyRef:\s+name: vibecarbon-config\s+key: (\S+)/g),
-      ].map((m) => `${rel}: ${m[1]}`),
+      [...readRepoFile(rel).matchAll(/configMapKeyRef:\s+name: carbon8-config\s+key: (\S+)/g)].map(
+        (m) => `${rel}: ${m[1]}`,
+      ),
     );
     expect(files.length).toBeGreaterThan(3);
     expect(refs.filter((ref) => !(ref.split(': ')[1] in cm.data))).toEqual([]);
@@ -117,16 +117,16 @@ describe('k8s: the app pod reads auth config from vibecarbon-app-secrets', () =>
       'services/metabase/k8s/deployment.yaml',
     ]) {
       expect(readRepoFile(rel), rel).toMatch(
-        /secretKeyRef:\s+name: vibecarbon-app-secrets\s+key: SITE_URL/,
+        /secretKeyRef:\s+name: carbon8-app-secrets\s+key: SITE_URL/,
       );
     }
   });
 
-  // vibecarbon-app-secrets is built from APP_RUNTIME_KEYS by every deploy, a
+  // carbon8-app-secrets is built from APP_RUNTIME_KEYS by every deploy, a
   // GitOps cluster's too. It must carry what the app's auth reads, or the pod
   // boots without a session key or the deploy waits forever for an admin
   // that cannot be created.
-  it('vibecarbon-app-secrets carries the session secret and the admin credentials', () => {
+  it('carbon8-app-secrets carries the session secret and the admin credentials', () => {
     for (const key of ['BETTER_AUTH_SECRET', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']) {
       expect(APP_RUNTIME_KEYS, key).toContain(key);
     }

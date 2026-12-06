@@ -55,7 +55,7 @@ const UP_HA_ARGV =
  * newline — which is the property the pattern relies on to stay precise.
  */
 const LOCK_BLOB_404_TAIL =
-  'error: blob (key ".pulumi/locks/organization/vibecarbon/e2-primary/' +
+  'error: blob (key ".pulumi/locks/organization/carbon8/e2-primary/' +
   '9bba65d9-fef2-4ce2-abb5-d5af945646b9.json") (code=NotFound): NoSuchKey: \n' +
   '\tstatus code: 404, request id: tx00000cf1a81e7ee26a9fc-006a6d0971-99ac30-nbg1-prod1-ceph5, ' +
   'host id: ';
@@ -86,7 +86,7 @@ function commandError(
   return err;
 }
 
-/** compose/k8s scale path — `vibecarbon scale` drives the same upStack. */
+/** compose/k8s scale path — `carbon8 scale` drives the same upStack. */
 const UP_E3_ARGV =
   'pulumi up --yes --skip-preview --color never --client=127.0.0.1:41003 ' +
   '--exec-kind auto.inline --stack e3 --non-interactive';
@@ -97,18 +97,18 @@ const UP_E3_ARGV =
  * NOT the AccessDenied/403 spelling.
  */
 const HISTORY_WRITE_403_STDERR =
-  'error: saving update info: blob (key ".pulumi/history/vibecarbon/e3/' +
+  'error: saving update info: blob (key ".pulumi/history/carbon8/e3/' +
   'e3-1785538035700410364.history.json") (code=Unknown): AccessDenied: \n' +
   '\tstatus code: 403, request id: tx000004cce7ebb5e8bea14-006a6d25f3-9a33ba-nbg1-prod1-ceph5';
 
 /** Same write, a different storage code — must still qualify. */
 const HISTORY_WRITE_NOSUCHBUCKET_STDERR =
-  'error: saving update info: blob (key ".pulumi/history/vibecarbon/e3/' +
+  'error: saving update info: blob (key ".pulumi/history/carbon8/e3/' +
   'e3-1785538035700410364.history.json") (code=NotFound): NoSuchBucket: ';
 
 /** The same 403 on a CHECKPOINT write — real state loss, must stay fatal. */
 const CHECKPOINT_WRITE_403_STDERR =
-  'error: saving update info: blob (key ".pulumi/stacks/vibecarbon/e3.json") ' +
+  'error: saving update info: blob (key ".pulumi/stacks/carbon8/e3.json") ' +
   '(code=Unknown): AccessDenied: \n\tstatus code: 403, request id: tx000004cce7';
 
 /**
@@ -307,7 +307,7 @@ describe('HISTORY_WRITE_FAILURE_PATTERN', () => {
 
   it('does NOT match a history key without the "saving update info" prefix', async () => {
     const { HISTORY_WRITE_FAILURE_PATTERN: p } = await load();
-    expect(p.test('error: blob (key ".pulumi/history/vibecarbon/e3/x.json"): AccessDenied')).toBe(
+    expect(p.test('error: blob (key ".pulumi/history/carbon8/e3/x.json"): AccessDenied')).toBe(
       false,
     );
   });

@@ -19,7 +19,7 @@ beforeEach(() => {
   dir = createTempDir('vc-status-detect-');
   const at = '2026-11-01T00:00:00.000Z';
   writeFileSync(
-    join(dir, '.vibecarbon.json'),
+    join(dir, '.carbon8.json'),
     JSON.stringify({
       projectName: 'demo',
       operatorCidrs: [{ cidr: '198.51.100.1/32', addedAt: at, lastUsedAt: at }],

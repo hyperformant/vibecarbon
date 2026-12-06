@@ -49,7 +49,7 @@ import {
  * What Vultr treats as one firewall rule: it refuses a second with the same
  * fields. Read rows and create bodies give the same key (an icmp rule reads
  * back with port ''). The network is compared canonically (canonicalCidr):
- * `vibecarbon access` takes an IPv4 CIDR with host bits and IPv6 in any
+ * `carbon8 access` takes an IPv4 CIDR with host bits and IPv6 in any
  * spelling, and Vultr may read either back in another form. Matched
  * verbatim, such a rule is never found again, and every push would POST it
  * once more, which Vultr refuses as already defined.
@@ -355,7 +355,7 @@ export class VultrProvider extends BaseProvider {
 
   // The prices no Vultr API states (BaseProvider.DOC_PRICES). Every
   // instance's public IPv4 is included in its plan price. The db PVC is 10Gi
-  // on NVMe block storage (vultr-block-storage-vibecarbon, sold from 10 GB).
+  // on NVMe block storage (vultr-block-storage-carbon8, sold from 10 GB).
   static DOC_PRICES = [
     {
       item: 'ipv4',
@@ -429,7 +429,7 @@ export class VultrProvider extends BaseProvider {
    * file.
    * @type {string}
    */
-  static K8S_STORAGE_CLASS = 'vultr-block-storage-vibecarbon';
+  static K8S_STORAGE_CLASS = 'vultr-block-storage-carbon8';
   static CSI_DRIVER = {
     name: 'block.csi.vultr.com',
     regionKeys: ['region', 'topology.kubernetes.io/region'],

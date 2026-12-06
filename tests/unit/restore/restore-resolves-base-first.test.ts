@@ -1,5 +1,5 @@
 /**
- * H3: `vibecarbon restore` resolves the exact base backup in the CLI, from the
+ * H3: `carbon8 restore` resolves the exact base backup in the CLI, from the
  * stop sentinels in the backup bucket, BEFORE anything on the server stops.
  * With no restorable base the command must refuse while the database is still
  * serving: no `docker compose stop`, no `kubectl patch` of the restore marker,
@@ -173,12 +173,12 @@ describe('restore run(): the real credential lookup with -y', () => {
   // Off a TTY a prompt would fail with assertInteractiveStdin's wording, not
   // this one: the message proves -y took the skipPrompts path.
   it('reads the env vars, never prompts, and exits 1 naming them when they are missing', async () => {
-    // The real resolveS3Config: the backup bucket from .vibecarbon.json in the
+    // The real resolveS3Config: the backup bucket from .carbon8.json in the
     // cwd, the keys from the provider's env vars, skipPrompts from -y.
     envConfig = { deployMode: 'compose', provider: 'hetzner', servers: [{ ip: '10.0.0.1' }] };
     const projectDir = createTempDir('vc-restore-creds-');
     writeFileSync(
-      join(projectDir, '.vibecarbon.json'),
+      join(projectDir, '.carbon8.json'),
       JSON.stringify({
         projectName: 'myapp',
         environments: {

@@ -2,11 +2,11 @@ name: Build & Push
 
 # Builds the app image on every push to main and every tagged release, then
 # publishes to GitHub Container Registry. Nothing here connects to a server
-# or a cluster: `vibecarbon deploy` runs from your machine, and a k8s cluster
-# handed to Flux (`vibecarbon configure cicd <env>`) pulls on its own.
+# or a cluster: `carbon8 deploy` runs from your machine, and a k8s cluster
+# handed to Flux (`carbon8 configure cicd <env>`) pulls on its own.
 #
 # On main, once the image is pushed, the deploy-branch job moves the
-# vibecarbon/deploy branch to main's commit with the app image pinned to the
+# carbon8/deploy branch to main's commit with the app image pinned to the
 # digest just built. That branch is what Flux follows, so on a cluster
 # handed to Flux a green build of main is the deploy.
 
@@ -41,8 +41,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Node comes from this project's .nvmrc — the same file your local nvm /
-      # fnm / asdf reads, so CI and your machine can't drift. `vibecarbon
-      # create` writes it, and `vibecarbon deploy`/`configure` re-installs it
+      # fnm / asdf reads, so CI and your machine can't drift. `carbon8
+      # create` writes it, and `carbon8 deploy`/`configure` re-installs it
       # alongside this workflow if it's missing.
       - uses: actions/setup-node@v4
         with:
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # Native amd64 build on the GitHub runner — no QEMU. This is not a
-      # convenience pin, it is the architecture standard: vibecarbon targets
+      # convenience pin, it is the architecture standard: carbon8 targets
       # x86-64 (amd64) servers only (decision 2026-07-30). DigitalOcean offers
       # no ARM instances at all — and its CCM/CSI ship amd64-only images
       # regardless — while Hetzner ARM is 4 SKUs in 3 of 6 locations, behind a
@@ -93,7 +93,7 @@ jobs:
       #
       # Do NOT "restore" arm64 here — there is no arm64 consumer, and the
       # pin is guarded by tests/unit/deploy/workflow-platforms.test.ts in the
-      # vibecarbon CLI repo.
+      # carbon8 CLI repo.
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
@@ -122,7 +122,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           # Vite inlines import.meta.env.VITE_* at build time, so the browser
           # bundle bakes whatever these resolve to. They come from repo-level
-          # Actions variables that `vibecarbon deploy` and `configure cicd`
+          # Actions variables that `carbon8 deploy` and `configure cicd`
           # seed (seedBuildVars), and they are the same in every environment:
           # one image runs in all of them. What differs per environment (the
           # public origin, analytics) the app fills in at request time from
@@ -136,18 +136,18 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Flux follows vibecarbon/deploy, never main, on a cluster handed over with
-  # `vibecarbon configure cicd <env>`. This job rebuilds that branch from each
+  # Flux follows carbon8/deploy, never main, on a cluster handed over with
+  # `carbon8 configure cicd <env>`. This job rebuilds that branch from each
   # green build of main: one commit on top of main's, with every app image
   # line under k8s/ pinned to the digest the build job just pushed, so every
   # node runs that exact build. The commit records its source in a
-  # `Vibecarbon-Source:` trailer and is force-pushed over the last one; main
+  # `Carbon8-Source:` trailer and is force-pushed over the last one; main
   # itself never gets a bot commit, and Flux's deploy keys stay read-only.
   #
   # Only this job can move the branch. `configure cicd <env>` gives the repo
   # a ruleset that lets nobody create, move or delete it but a deploy key,
-  # and a write deploy key whose private half is the VIBECARBON_DEPLOY_KEY
-  # secret of the vibecarbon-deploy environment, which only main may deploy
+  # and a write deploy key whose private half is the CARBON8_DEPLOY_KEY
+  # secret of the carbon8-deploy environment, which only main may deploy
   # to. A GITHUB_TOKEN can't be the gate: anyone with write access gets one
   # with contents: write by pushing a workflow on their own branch. So this
   # job pushes over ssh with that key, against GitHub's published host keys,
@@ -159,13 +159,13 @@ jobs:
   deploy-branch:
     needs: [build]
     # Only on a repo `configure cicd <env>` set up, which sets
-    # VIBECARBON_GITOPS: any other project (compose, or k8s before it) skips
+    # CARBON8_GITOPS: any other project (compose, or k8s before it) skips
     # this job, so it names no environment, which GitHub would create, and
     # records no deployment.
-    if: github.ref == 'refs/heads/main' && vars.VIBECARBON_GITOPS == 'true'
+    if: github.ref == 'refs/heads/main' && vars.CARBON8_GITOPS == 'true'
     runs-on: ubuntu-latest
     # The key lives here, and only main may deploy to it.
-    environment: vibecarbon-deploy
+    environment: carbon8-deploy
     # It runs git and nothing from the project (no npm, no build), and its
     # token reads only: the push goes with the environment's key.
     permissions:
@@ -175,20 +175,20 @@ jobs:
     # does not cancel this job). The source check in the step keeps a rerun
     # of an older build from putting back an older commit.
     concurrency:
-      group: vibecarbon-deploy-branch
+      group: carbon8-deploy-branch
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Pin the app image and move vibecarbon/deploy
+      - name: Pin the app image and move carbon8/deploy
         shell: bash
         env:
-          BRANCH: vibecarbon/deploy
+          BRANCH: carbon8/deploy
           SOURCE: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
           DIGEST: ${{ needs.build.outputs.digest }}
-          DEPLOY_KEY: ${{ secrets.VIBECARBON_DEPLOY_KEY }}
+          DEPLOY_KEY: ${{ secrets.CARBON8_DEPLOY_KEY }}
           # GitHub's published ssh host keys (docs: "GitHub's SSH key
           # fingerprints"), pinned: the push trusts these and nothing else.
           GITHUB_HOST_KEYS: |
@@ -215,7 +215,7 @@ jobs:
           deployed=""
           if git fetch --no-tags --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
             lease=$(git rev-parse "refs/remotes/origin/$BRANCH")
-            deployed=$(git log -1 --format='%(trailers:key=Vibecarbon-Source,valueonly)' "$lease" | sed -n 1p | tr -d '[:space:]')
+            deployed=$(git log -1 --format='%(trailers:key=Carbon8-Source,valueonly)' "$lease" | sed -n 1p | tr -d '[:space:]')
           fi
           # Older than what the branch carries: an older build finishing
           # late. A deployed commit no longer on main (main was reset to an
@@ -242,10 +242,10 @@ jobs:
           # or a hand-edited image line).
           if [ "${#files[@]}" -eq 0 ]; then
             if [ -n "$lease" ]; then
-              echo "::error::no image line under k8s/ names $image, so $BRANCH cannot move and this build does not deploy. if the repository was renamed or moved, vibecarbon configure cicd <env> points k8s/ at it again; push that to main"
+              echo "::error::no image line under k8s/ names $image, so $BRANCH cannot move and this build does not deploy. if the repository was renamed or moved, carbon8 configure cicd <env> points k8s/ at it again; push that to main"
               exit 1
             fi
-            echo "::notice::no image line under k8s/ names $image, so $BRANCH stays where it is. vibecarbon configure cicd points k8s/ at this repository"
+            echo "::notice::no image line under k8s/ names $image, so $BRANCH stays where it is. carbon8 configure cicd points k8s/ at this repository"
             exit 0
           fi
           # The key `configure cicd <env>` gave this job. Without one, a
@@ -253,22 +253,22 @@ jobs:
           # branch yet, nothing runs it, and the build stays green.
           if [ -z "${DEPLOY_KEY:-}" ]; then
             if [ -n "$lease" ]; then
-              echo "::error::this job has no VIBECARBON_DEPLOY_KEY, so $BRANCH cannot move and this build does not deploy. a new key comes with vibecarbon configure cicd <env>"
+              echo "::error::this job has no CARBON8_DEPLOY_KEY, so $BRANCH cannot move and this build does not deploy. a new key comes with carbon8 configure cicd <env>"
               exit 1
             fi
-            echo "::notice::no VIBECARBON_DEPLOY_KEY yet, so $BRANCH is not made. the key comes with vibecarbon configure cicd <env>"
+            echo "::notice::no CARBON8_DEPLOY_KEY yet, so $BRANCH is not made. the key comes with carbon8 configure cicd <env>"
             exit 0
           fi
           sed -E -i "s~$line_re~\1$image@$DIGEST\4~I" "${files[@]}"
           # Both trailers in the message's last paragraph, where git reads them.
-          trailers=$(printf 'Vibecarbon-Source: %s\nVibecarbon-Image: %s' "$SOURCE" "$image@$DIGEST")
+          trailers=$(printf 'Carbon8-Source: %s\nCarbon8-Image: %s' "$SOURCE" "$image@$DIGEST")
           git -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet --allow-empty -m "deploy: $image@$DIGEST" -m "$trailers" -- "${files[@]}"
           # The push: ssh with the job's key, against the pinned host keys
           # only, never one learned on the way. The key sits in a private
           # temp directory that is removed when the step ends.
-          ssh_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/vibecarbon-deploy.XXXXXX")
+          ssh_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/carbon8-deploy.XXXXXX")
           trap 'rm -rf "$ssh_dir"' EXIT
           (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key")
           printf '%s\n' "$GITHUB_HOST_KEYS" > "$ssh_dir/known_hosts"
@@ -276,7 +276,7 @@ jobs:
           # Every configure cicd run rotates the key: a build that read the
           # old one before the run and pushes after it is refused here.
           if ! git push --quiet --force-with-lease="refs/heads/$BRANCH:$lease" "git@github.com:$REPOSITORY.git" "HEAD:refs/heads/$BRANCH"; then
-            echo "::error::github refused the push to $BRANCH. if vibecarbon configure cicd ran during this build, it replaced the deploy key this job had read, so the old one no longer works. the next push to main moves the branch with the new key, or rerun this job"
+            echo "::error::github refused the push to $BRANCH. if carbon8 configure cicd ran during this build, it replaced the deploy key this job had read, so the old one no longer works. the next push to main moves the branch with the new key, or rerun this job"
             exit 1
           fi
           echo "::notice::$BRANCH now runs $SOURCE with $image@$DIGEST"

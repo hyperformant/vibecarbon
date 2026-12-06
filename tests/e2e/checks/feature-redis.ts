@@ -62,8 +62,8 @@ export async function runRedisChecks(
     redisCliPrefix = `docker exec \\$(${containerCmd}) redis-cli`;
   } else {
     const podCmd =
-      'kubectl get pod -n vibecarbon -l app=redis -o jsonpath="{.items[0].metadata.name}" 2>/dev/null';
-    redisCliPrefix = `kubectl exec -n vibecarbon \\$(${podCmd}) -- redis-cli`;
+      'kubectl get pod -n carbon8 -l app=redis -o jsonpath="{.items[0].metadata.name}" 2>/dev/null';
+    redisCliPrefix = `kubectl exec -n carbon8 \\$(${podCmd}) -- redis-cli`;
   }
 
   results.push(

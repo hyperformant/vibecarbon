@@ -66,7 +66,7 @@ describe('workspace directories are removed when the process exits', () => {
       mkdirSync(projectDir);
       mkdirSync(backend);
       writeFileSync(
-        join(projectDir, '.vibecarbon.json'),
+        join(projectDir, '.carbon8.json'),
         `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
       );
       const { status, report, stderr } = runChild(
@@ -88,7 +88,7 @@ report({
           // this test's records stay in its own.
           PULUMI_HOME: join(root, 'pulumi-home'),
           PULUMI_SKIP_UPDATE_CHECK: 'true',
-          VIBECARBON_STATE_PASSPHRASE: PASSPHRASE,
+          CARBON8_STATE_PASSPHRASE: PASSPHRASE,
         },
       );
       expect(status, stderr).toBe(0);
@@ -98,7 +98,7 @@ report({
       expect(report.dirs).toContain(report.workDir);
       expect(report.files).toEqual(['Pulumi.exit-e1.yaml', 'Pulumi.yaml']);
       for (const dir of report.dirs) {
-        expect(basename(dir)).toMatch(/^vibecarbon-pulumi-/);
+        expect(basename(dir)).toMatch(/^carbon8-pulumi-/);
         expect(existsSync(dir), dir).toBe(false);
       }
       // And the SDK made none of its own in the temp dir the child shared.

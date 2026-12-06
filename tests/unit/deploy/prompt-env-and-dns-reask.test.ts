@@ -1,5 +1,5 @@
 /**
- * A bare `vibecarbon deploy` used to go straight to "prod" without a pause.
+ * A bare `carbon8 deploy` used to go straight to "prod" without a pause.
  * promptEnvironmentName pauses on an editable "prod" default so a first
  * deploy always offers the choice, and stays silent for -y, non-TTY runs and
  * an env named on the command line.

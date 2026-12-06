@@ -195,7 +195,7 @@
   - Selection persisted to localStorage via i18next's LanguageDetector
   - Renders in both desktop and mobile nav
 - Ships English-only by default: the locale JSON files under `carbon/src/client/locales/` are the language configuration, globbed at build time (no env var)
-- Languages are added or removed with `vibecarbon configure globalization`, from the supported picker set: en, es, fr, de, pt
+- Languages are added or removed with `carbon8 configure globalization`, from the supported picker set: en, es, fr, de, pt
 - Not yet translated: server-side error messages, email templates, MDX content, landing page marketing copy
 
 ## Background Jobs (pg_cron)
@@ -314,7 +314,7 @@
 - Service role key never exposed to client
 - Kubernetes pod security: non-root user, read-only root filesystem, no capabilities, no privilege escalation
 - Deny-all NetworkPolicy as default in Kubernetes
-- Operator-IP firewall lock. SSH (port 22) and Kubernetes API (port 6443) are restricted to a project-level CIDR allowlist; auto-detected on first run, manageable via `vibecarbon access`
+- Operator-IP firewall lock. SSH (port 22) and Kubernetes API (port 6443) are restricted to a project-level CIDR allowlist; auto-detected on first run, manageable via `carbon8 access`
 
 ## API
 
@@ -408,7 +408,7 @@
   - Compose-based HA: primary + standby VPS with PostgreSQL streaming replication
   - Kubernetes-based HA: full k3s clusters per region with PostgreSQL streaming replication
   - Failover is deliberate: one command promotes the standby and repoints DNS
-- Failover (`vibecarbon failover`)
+- Failover (`carbon8 failover`)
   - Dry-run mode to preview plan
   - PostgreSQL promotion on standby
   - Service scale-up on standby region
@@ -419,15 +419,15 @@
   - S3 backend with auto-created bucket
   - Configurable retention (7 days default, 30 days production)
   - Manual backup trigger and list
-  - Restore from backup (`vibecarbon restore`)
+  - Restore from backup (`carbon8 restore`)
 - CI/CD via GitHub Actions
   - Auto-generated build workflow: test (lint + typecheck + test) → build (Docker image to ghcr.io). It never deploys, and holds no credential for a server or a cluster
   - Package manager auto-detection for correct CI setup
   - Build-time `VITE_*` values as repo-level Actions variables (`gh variable set`)
   - A Compose push-mode deploy waits for the image CI built, and prints the build run's state when it never arrives
 - Pulumi programs for all five providers' infrastructure, and Cloudflare DNS
-- Flux GitOps on the Kubernetes modes, opt-in via `vibecarbon configure cicd <env>` after a cluster is up: the cluster pulls your repo with its own read-only deploy key, so a push under `k8s/` deploys and nothing at GitHub ever connects to the cluster. The CLI installs Flux and applies the cluster file from your machine; `vibecarbon deploy` keeps owning what Flux leaves out (secrets, the database, the certificate, the backup schedule). The build workflow the same command installs works in every mode
-- Pod autoscaling via Kubernetes HPA (2-10 replicas); worker nodes and server sizes scale via `vibecarbon scale`
+- Flux GitOps on the Kubernetes modes, opt-in via `carbon8 configure cicd <env>` after a cluster is up: the cluster pulls your repo with its own read-only deploy key, so a push under `k8s/` deploys and nothing at GitHub ever connects to the cluster. The CLI installs Flux and applies the cluster file from your machine; `carbon8 deploy` keeps owning what Flux leaves out (secrets, the database, the certificate, the backup schedule). The build workflow the same command installs works in every mode
+- Pod autoscaling via Kubernetes HPA (2-10 replicas); worker nodes and server sizes scale via `carbon8 scale`
 
 ## Observability (add-on)
 
@@ -442,7 +442,7 @@
 
 ## Developer Experience
 
-- Full CLI (`vibecarbon create/up/down/reset/deploy/destroy/add/remove/configure/status/backup/restore/failover/scale/upgrade`)
+- Full CLI (`carbon8 create/up/down/reset/deploy/destroy/add/remove/configure/status/backup/restore/failover/scale/upgrade`)
 - Interactive prompts via `@clack/prompts` with non-interactive CI mode (`-y` flag)
 - Package manager support: npm (default), pnpm, bun
 - Package manager version validation with upgrade hints
@@ -457,14 +457,14 @@
 - `tsx watch` for API server with auto-restart on changes
 - `concurrently` runs both dev servers via `npm run dev`
 - Multi-stage Docker build (build + minimal runtime)
-- `vibecarbon status` command
+- `carbon8 status` command
   - Local health: API server, Vite, Docker containers (PostgreSQL, Traefik, local S3, any add-ons)
   - Remote health: HTTPS check with latency
   - Hetzner server status (optional, via API token)
   - Git sync tracking (deployed commit SHA, commits ahead)
   - Monthly cost estimation
   - JSON output mode for scripting/CI
-  - Global registry: list all Vibecarbon projects on the machine
+  - Global registry: list all Carbon8 projects on the machine
 - AI development experience
   - Agent team: lead-coordinator + backend-engineer + frontend-engineer + security-reviewer + test-maintainer
   - Quality gate hooks: lint + typecheck on engineer idle, unit tests on QA task complete

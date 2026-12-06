@@ -40,8 +40,8 @@ import { createTempDir } from '../../_shared/temp-dir.js';
 
 const ROLE_MOUNT = {
   name: 'data',
-  mountPath: '/var/lib/vibecarbon/role',
-  subPath: 'vibecarbon-role',
+  mountPath: '/var/lib/carbon8/role',
+  subPath: 'carbon8-role',
 };
 const GUARD_MOUNT = {
   name: 'wal-archive-script',
@@ -52,7 +52,7 @@ const GUARD_MOUNT = {
 const INTENT_ENV = {
   name: 'VC_WALG_ROLE_INTENT',
   valueFrom: {
-    configMapKeyRef: { name: 'vibecarbon-db-role', key: 'VC_WALG_ROLE_INTENT', optional: true },
+    configMapKeyRef: { name: 'carbon8-db-role', key: 'VC_WALG_ROLE_INTENT', optional: true },
   },
 };
 /** DB_GUARD_MARKER_GREP's output on a guarded standby: the count, then recovery. */
@@ -155,7 +155,7 @@ describe('evaluateDbGuardSupport', () => {
     });
   });
 
-  it('refuses a pod whose db container does not take its intent from vibecarbon-db-role', () => {
+  it('refuses a pod whose db container does not take its intent from carbon8-db-role', () => {
     for (const env of [
       [],
       [{ name: 'VC_WALG_ROLE_INTENT', value: 'standby' }],
@@ -169,7 +169,7 @@ describe('evaluateDbGuardSupport', () => {
       expect(evaluateDbGuardSupport(pod({ env }), OUT, 'standby')).toMatchObject({
         ok: false,
         missing: true,
-        reason: expect.stringMatching(/VC_WALG_ROLE_INTENT.*vibecarbon-db-role/),
+        reason: expect.stringMatching(/VC_WALG_ROLE_INTENT.*carbon8-db-role/),
       });
     }
   });
@@ -304,18 +304,18 @@ describe('assertLiveDbGuardSupportsReseed', () => {
       intent: 'standby',
     });
     expect(argvs).toEqual([
-      ['-n', 'vibecarbon', 'get', 'pod', 'db-0', '-o', 'json'],
+      ['-n', 'carbon8', 'get', 'pod', 'db-0', '-o', 'json'],
       [
         '-n',
-        'vibecarbon',
+        'carbon8',
         'get',
         'configmap',
-        'vibecarbon-db-role',
+        'carbon8-db-role',
         '--ignore-not-found',
         '-o',
         'jsonpath={.data.VC_WALG_ROLE_INTENT}',
       ],
-      ['-n', 'vibecarbon', 'exec', 'db-0', '-c', 'db', '--', ...DB_GUARD_MARKER_GREP],
+      ['-n', 'carbon8', 'exec', 'db-0', '-c', 'db', '--', ...DB_GUARD_MARKER_GREP],
     ]);
   });
 
@@ -324,7 +324,7 @@ describe('assertLiveDbGuardSupportsReseed', () => {
     const err = await assertLiveDbGuardSupportsReseed(kubectl, { envName: 'prod' }).catch((e) => e);
     expect(err).toBeInstanceOf(DbGuardMissingError);
     expect(err.message).toContain(
-      "this cluster's db predates in-place reseeds; run `vibecarbon deploy prod` once (one db restart), then retry",
+      "this cluster's db predates in-place reseeds; run `carbon8 deploy prod` once (one db restart), then retry",
     );
     expect(kubectl).toHaveBeenCalledTimes(1);
   });
@@ -522,10 +522,10 @@ describe('restartDbContainerInPlace', () => {
         log: () => {},
       }),
     ).rejects.toThrow(`${DB_STS_BOOT_TIMEOUT_S}s`);
-    expect(argvs[0]).toEqual(['-n', 'vibecarbon', 'get', 'pod', 'db-0', '-o', 'json']);
+    expect(argvs[0]).toEqual(['-n', 'carbon8', 'get', 'pod', 'db-0', '-o', 'json']);
     expect(argvs[1]).toEqual([
       '-n',
-      'vibecarbon',
+      'carbon8',
       'exec',
       'db-0',
       '-c',
@@ -533,7 +533,7 @@ describe('restartDbContainerInPlace', () => {
       '--',
       ...DB_IN_PLACE_STOP,
     ]);
-    expect(argvs.slice(2).every((a) => a.join(' ') === '-n vibecarbon get pod db-0 -o json')).toBe(
+    expect(argvs.slice(2).every((a) => a.join(' ') === '-n carbon8 get pod db-0 -o json')).toBe(
       true,
     );
   });
@@ -556,7 +556,7 @@ describe('restartDbContainerInPlace', () => {
         log: () => {},
       }),
     ).rejects.toThrow(re);
-    expect(argvs).toEqual([['-n', 'vibecarbon', 'get', 'pod', 'db-0', '-o', 'json']]);
+    expect(argvs).toEqual([['-n', 'carbon8', 'get', 'pod', 'db-0', '-o', 'json']]);
   };
   it('a container restart between the guard and the stop refuses with no stop sent', async () => {
     await refusesBeforeStop(
@@ -856,7 +856,7 @@ describe('a failed exec whose message quotes the script is never read as its ref
       ),
       { stdout, stderr: `${stderr}\n`, status, timedOut: false },
     );
-  const stopArgv = ['-n', 'vibecarbon', 'exec', 'db-0', '-c', 'db', '--', ...DB_IN_PLACE_STOP];
+  const stopArgv = ['-n', 'carbon8', 'exec', 'db-0', '-c', 'db', '--', ...DB_IN_PLACE_STOP];
 
   it('the realistic message does carry the sentinel text (the trap this guards)', () => {
     expect(sshFailure(stopArgv, { stderr: 'x', status: 255 }).message).toContain(
@@ -933,7 +933,7 @@ describe('a failed exec whose message quotes the script is never read as its ref
       const err = sshFailure(
         [
           '-n',
-          'vibecarbon',
+          'carbon8',
           'exec',
           '-i',
           'db-0',
@@ -956,7 +956,7 @@ describe('a failed exec whose message quotes the script is never read as its ref
   });
 
   it('a status-1 stdout busy line is busy', async () => {
-    const err = sshFailure(['-n', 'vibecarbon', 'exec', 'db-0', '--', 'sh'], {
+    const err = sshFailure(['-n', 'carbon8', 'exec', 'db-0', '--', 'sh'], {
       stderr: 'a restore or another reseed stage holds the lock',
       status: 1,
       stdout: 'RESEED_REFUSED busy\n',
@@ -1037,8 +1037,8 @@ describe('shJoin: remote commands survive the remote shell (C13)', () => {
       .slice(0, -1);
   };
   it.each([
-    [['exec', 'db-0', '-n', 'vibecarbon', '-c', 'db', '--', ...DB_IN_PLACE_STOP]],
-    [['exec', 'db-0', '-n', 'vibecarbon', '-c', 'db', '--', ...DB_GUARD_MARKER_GREP]],
+    [['exec', 'db-0', '-n', 'carbon8', '-c', 'db', '--', ...DB_IN_PLACE_STOP]],
+    [['exec', 'db-0', '-n', 'carbon8', '-c', 'db', '--', ...DB_GUARD_MARKER_GREP]],
   ])('%j arrives as the same argv', (argv) => {
     expect(argvSeenRemotely(argv)).toEqual(argv);
   });

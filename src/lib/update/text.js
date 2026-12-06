@@ -1,5 +1,5 @@
 /**
- * Every line `vibecarbon update` prints about the plan. Pure strings; copy
+ * Every line `carbon8 update` prints about the plan. Pure strings; copy
  * follows the CLI voice rules (lowercase facts, no dashes).
  *
  * Names, addresses, packages, versions and error text come from the servers
@@ -50,17 +50,17 @@ const BORROWED_ADDRESS = [
 
 function skippedLine(envName, s) {
   const head = `${s.name} (${s.ip ?? 'no address'}): skipped, ${s.reason}.`;
-  let hint = `Check the server is running, then run vibecarbon update ${envName} again`;
+  let hint = `Check the server is running, then run carbon8 update ${envName} again`;
   if (s.reason.startsWith('could not check for updates'))
-    hint = `The daily security updates may be running, so try vibecarbon update ${envName} again in a few minutes`;
+    hint = `The daily security updates may be running, so try carbon8 update ${envName} again in a few minutes`;
   else if (s.reason === 'no public address' || s.reason === 'reports no valid public address')
     hint =
-      'vibecarbon reaches servers over their public address, so this one has to be updated by hand';
+      'carbon8 reaches servers over their public address, so this one has to be updated by hand';
   else if (BORROWED_ADDRESS.some((re) => re.test(s.reason)))
     hint =
-      'Check its address in your provider console, since vibecarbon updates a node only at an address it can confirm belongs to that node';
+      'Check its address in your provider console, since carbon8 updates a node only at an address it can confirm belongs to that node';
   else if (s.reason.startsWith('no recorded address'))
-    hint = `Run vibecarbon deploy ${envName} to record it before you try again`;
+    hint = `Run carbon8 deploy ${envName} to record it before you try again`;
   return `${head} ${hint}`;
 }
 
@@ -138,7 +138,7 @@ export function formatTotal(plan) {
 export const nothingToDoLine = (envName) => `everything on ${envName} is up to date, nothing to do`;
 export const noServersError = (envName) => `could not find any servers for ${envName}`;
 export const noServersHint = (envName) =>
-  `Run vibecarbon deploy ${envName} to record them before you try again`;
+  `Run carbon8 deploy ${envName} to record them before you try again`;
 export const releasedLine = (names) =>
   printable(`uncordoned ${names.join(', ')}, left from an earlier update`);
 export const unmarkedLine = (names) =>
@@ -166,7 +166,7 @@ export function unexpectedRestartPrompt({ target, pkg }) {
 }
 export const unexpectedRestartYesLine = ({ envName, name, pkg }) =>
   printable(
-    `a restart became due on ${name} (${pkg}): run vibecarbon update ${envName} again to restart it`,
+    `a restart became due on ${name} (${pkg}): run carbon8 update ${envName} again to restart it`,
   );
 export const recheckSkippedLine = (names) =>
   printable(
@@ -176,7 +176,7 @@ export const allClearLine = () => 'no reboot due on any server';
 /** @param {{ envName: string, names: string[] }} input */
 export const stillDueLine = ({ envName, names }) =>
   printable(
-    `a restart is still due on ${names.join(', ')}, so run vibecarbon update ${envName} again`,
+    `a restart is still due on ${names.join(', ')}, so run carbon8 update ${envName} again`,
   );
 
 /**
@@ -228,7 +228,7 @@ export const noRestartAfterAllLine = (name) => printable(`${name}: no restart ne
 export const noLongerDueLine = (name) => printable(`${name} no longer needs a restart`);
 export const reporterFailedLine = (name, why) =>
   printable(
-    `could not install the restart reporter on ${name} (${why}), so vibecarbon status may not show when it needs a restart`,
+    `could not install the restart reporter on ${name} (${why}), so carbon8 status may not show when it needs a restart`,
   );
 export const unmarkFailedLine = (name, why) =>
   printable(`${name} is uncordoned but kept its update mark (${why}), the next update removes it`);
@@ -247,7 +247,7 @@ const ACTIONS = {
   docker: (name) => `update Docker on ${name}`,
   check: (name) => `check whether ${name} needs a restart`,
   cordon: (name) => `cordon ${name}`,
-  mark: (name) => `mark ${name} as cordoned by vibecarbon update`,
+  mark: (name) => `mark ${name} as cordoned by carbon8 update`,
   drain: (name) => `drain ${name}`,
   restart: (name) => `restart ${name}`,
   uncordon: (name) => `uncordon ${name}`,
@@ -315,9 +315,9 @@ export const SEEN = {
 };
 
 export const installHint = ({ envName, name }) =>
-  printable(`run vibecarbon update ${envName} again once ${name} is reachable and apt is not busy`);
+  printable(`run carbon8 update ${envName} again once ${name} is reachable and apt is not busy`);
 export const cordonedHint = (envName) =>
-  `it is still cordoned, run vibecarbon update ${envName} again once it is Ready, which uncordons it`;
+  `it is still cordoned, run carbon8 update ${envName} again once it is Ready, which uncordons it`;
 export const consoleHint = (envName) =>
-  `check it in your provider console, then run vibecarbon status ${envName}`;
-export const retryHint = (envName) => `run vibecarbon update ${envName} again`;
+  `check it in your provider console, then run carbon8 status ${envName}`;
+export const retryHint = (envName) => `run carbon8 update ${envName} again`;

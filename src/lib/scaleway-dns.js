@@ -113,7 +113,7 @@ async function apiError(response, prefix) {
   const hint =
     response.status === 403 && /domain not found/i.test(String(body.message ?? ''))
       ? ', Scaleway does not manage this domain yet. Add it as an external domain and prove ' +
-        `ownership with a ${EXTERNAL_DOMAIN_CHALLENGE_NAME} TXT record first (vibecarbon offers ` +
+        `ownership with a ${EXTERNAL_DOMAIN_CHALLENGE_NAME} TXT record first (carbon8 offers ` +
         'this when it finds no zone for your domain).'
       : '';
   return new Error(`${prefix}: ${message}${hint}`);
@@ -504,7 +504,7 @@ export async function registerExternalDomain(apiToken, domain, projectId) {
     throw new Error(
       'Registering an external domain needs a Scaleway Project ID. Set ' +
         "SCALEWAY_DEFAULT_PROJECT_ID in your shell or the project's .env.local " +
-        '(vibecarbon configure → Providers → Scaleway collects it).',
+        '(carbon8 configure → Providers → Scaleway collects it).',
     );
   }
 

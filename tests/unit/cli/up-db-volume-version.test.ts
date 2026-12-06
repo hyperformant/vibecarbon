@@ -33,7 +33,7 @@ const INSPECT = JSON.stringify([{ Name: 'p_db_data', CreatedAt: '2026-04-10T17:5
 const check = (docker: (argv: string[]) => string) =>
   checkDbVolumeVersion({ composeProject: 'p', image: IMAGE, tag: TAG, docker });
 
-describe('vibecarbon up: the db volume must hold the PostgreSQL major this project runs', () => {
+describe('carbon8 up: the db volume must hold the PostgreSQL major this project runs', () => {
   it('reads the major from the image tag', () => {
     expect(pgMajorFromTag('17.11-walg3.0.9-r5')).toBe(17);
     expect(pgMajorFromTag('18.0-walg3.0.9-r1')).toBe(18);
@@ -193,7 +193,7 @@ describe('reportDbVolumeMismatch', () => {
       'Docker volume p_db_data holds PostgreSQL 15 data (created 2026-04-10), and this project runs PostgreSQL 17, which cannot open it.',
     );
     const lines = info.mock.calls.map((c) => String(c[0]));
-    expect(lines.join('\n')).toContain('vibecarbon down');
+    expect(lines.join('\n')).toContain('carbon8 down');
     expect(lines.join('\n')).toContain('docker volume rm p_db_data');
     expect(lines.join('\n')).toContain('COMPOSE_PROJECT_NAME');
     expect(exit).toHaveBeenCalledWith(1);

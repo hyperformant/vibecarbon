@@ -106,7 +106,7 @@ function vpcRefused(stackEnv: string) {
 const strayMaster = (stackEnv: string): Server => ({
   id: 7,
   name: `proj-${stackEnv}-master`,
-  labels: { 'managed-by': 'vibecarbon', project: 'proj', environment: stackEnv },
+  labels: { 'managed-by': 'carbon8', project: 'proj', environment: stackEnv },
 });
 
 const spinner = { start: () => {}, stop: () => {}, message: () => {} };
@@ -141,7 +141,7 @@ function makeCtx(tier: 'k8s' | 'k8s-ha') {
     },
     spinner,
     tracker: { spinner: () => spinner },
-    cwd: '/tmp/vibecarbon-second-pass-nowhere',
+    cwd: '/tmp/carbon8-second-pass-nowhere',
   };
 }
 type Ctx = ReturnType<typeof makeCtx>;

@@ -71,11 +71,11 @@ describe('HetznerProvider destroy primitives — exact wire URLs (C10a)', () => 
 
   it('listServers(labels) → appends &label_selector= with url-encoded selector', async () => {
     fetchWithRetryMock.mockResolvedValue(resp({ servers: [] }));
-    await provider.listServers({ 'managed-by': 'vibecarbon', environment: 'prod' });
+    await provider.listServers({ 'managed-by': 'carbon8', environment: 'prod' });
     expect(calls()).toEqual([
       [
         'GET',
-        `${BASE}/servers?per_page=50&label_selector=managed-by%3Dvibecarbon%2Cenvironment%3Dprod&page=1`,
+        `${BASE}/servers?per_page=50&label_selector=managed-by%3Dcarbon8%2Cenvironment%3Dprod&page=1`,
       ],
     ]);
   });

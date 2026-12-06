@@ -63,7 +63,7 @@ const defaultDeps: AuthoritativeDeps = {
  * Candidate zone names for `domain`, most specific first:
  * `e1.env.example.dev` → `e1.env.example.dev`, `env.example.dev`, `example.dev`.
  * The first candidate that answers NS is the zone cut — the environment domain
- * itself is usually a record inside a wider zone (`vibecarbon.dev`), so the walk
+ * itself is usually a record inside a wider zone (`carbon8.dev`), so the walk
  * cannot start at the registrable name and cannot assume a fixed depth either.
  */
 export function zoneCandidates(domain: string): string[] {
@@ -147,7 +147,7 @@ export interface DnsFlipCheckOptions {
  * promoted node's IP.
  *
  * Bounded polling rather than a single shot: the flip is issued by
- * `vibecarbon failover` moments earlier and some DNS backends take a few
+ * `carbon8 failover` moments earlier and some DNS backends take a few
  * seconds to make a write visible on every one of the zone's nameservers. The
  * budget is small on purpose — this is an authoritative read, so it is NOT
  * waiting out a cache TTL, and a flip that has not landed within it is a real
@@ -182,7 +182,7 @@ export async function runDnsFailoverFlipCheck(
       details: {
         skipped: true,
         reason:
-          'promoted primary IP is unknown (no ha entry in .vibecarbon/state.json) — nothing to compare the record against',
+          'promoted primary IP is unknown (no ha entry in .carbon8/state.json) — nothing to compare the record against',
       },
     };
   }
