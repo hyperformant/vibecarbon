@@ -357,6 +357,15 @@ export class E2EDb {
     // existed before this column. SQLite resolves the column default for
     // every pre-existing row on read, no backfill UPDATE required.
     addColumnIfMissing('scenarios', 'provider', "TEXT DEFAULT 'hetzner'");
+    // A db written before the product's rename on 2026-12-06 has this column
+    // under the old name: a CI leg that ran on an older commit, or a developer's
+    // own tests/results/e2e.db. A db that never had it says "no such column".
+    try {
+      this.db.exec('ALTER TABLE runs RENAME COLUMN vibecarbon_version TO carbon8_version');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/no such column/i.test(msg)) throw err;
+    }
 
     // -----------------------------------------------------------------------
     // Prepare all statements

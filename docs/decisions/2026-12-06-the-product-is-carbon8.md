@@ -22,7 +22,7 @@ writes NaN for a coordinate within a millionth above a whole number, which
 the hexagon's whole-number band produced for any name with an A.
 
 The old name stays in the files `tests/unit/docs/old-name-census.test.ts`
-lists, for three reasons:
+lists, for four reasons:
 
 - Releases up to v0.56.0 fetch the version channel from
   `raw.githubusercontent.com/hyperformant/vibecarbon/channel/`. GitHub serves a
@@ -33,6 +33,11 @@ lists, for three reasons:
 - The image sources under `docker/` are pinned by fingerprint, and
   `package.json`'s `repository.url` must equal their source label. They move
   together, with a rebuild of the four images.
+- An e2e results db written before the rename names its version column after
+  the old product. `tests/e2e/metrics/db.ts` renames the column when it opens
+  one. Run 47698244512 lost its perf table update without this: the leg ran
+  on an older commit and the publish job read its db with main's code. This
+  is our own test data, not a reader for a project's old names.
 
 **Why:** Brandon renamed the product on 2026-12-06 and supplied the logos,
 and ruled the same day that a created project gets a generic icon, not

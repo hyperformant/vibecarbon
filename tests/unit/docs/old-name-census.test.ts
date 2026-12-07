@@ -27,6 +27,9 @@ const KEEPS_THE_OLD_NAME = [
   // Releases up to v0.56.0 fetch the version channel under the old repo name.
   'scripts/version-channel.mjs',
   'tests/unit/lib/version-channel-lines.test.ts',
+  // Results dbs written before the rename name a column after the product.
+  'tests/e2e/metrics/db.ts',
+  'tests/unit/metrics/old-version-column.test.ts',
   // Byte-for-byte copies of released files, and a recorded corpus.
   'tests/fixtures/build-workflow-075a91df.yml',
   'tests/fixtures/version-channel-v0.54.1/src/lib/images.js',
