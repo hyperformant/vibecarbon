@@ -98,7 +98,7 @@
     "@pulumiverse/scaleway": "^1.64.0",
     "opentype.js": "^2.0.0",
     "protobufjs": "^8.8.0",
-    "undici": "^8.12.4",
+    "undici": "^8.14.1",
     "which": "^7.0.0"
   },
   "pnpm": {
