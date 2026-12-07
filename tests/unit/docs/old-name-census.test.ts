@@ -14,16 +14,6 @@ const OLD_NAME = ['vibe', 'carbon'].join('');
 const KEEPS_THE_OLD_NAME = [
   // The record of the rename.
   'docs/decisions/2026-12-06-the-product-is-carbon8.md',
-  // Image build inputs: a change moves a pinned fingerprint and needs the
-  // image rebuilt and published. package.json's repository.url moves with
-  // their source label (tests/unit/deploy/oci-image-metadata.test.ts).
-  'docker/carbon-autoscaler/Dockerfile',
-  'docker/node-runtime/Dockerfile',
-  'docker/postgres-walg/Dockerfile',
-  'docker/postgres-walg/db-entrypoint.sh',
-  'docker/postgres-walg/postgresql.conf',
-  'docker/wal-g/Dockerfile',
-  'package.json',
   // Releases up to v0.56.0 fetch the version channel under the old repo name.
   'scripts/version-channel.mjs',
   'tests/unit/lib/version-channel-lines.test.ts',

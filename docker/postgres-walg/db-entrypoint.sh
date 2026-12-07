@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entrypoint for vibecarbon's db image: the official docker-entrypoint.sh,
+# Entrypoint for carbon8's db image: the official docker-entrypoint.sh,
 # with WAL archiving kept off the init-time temporary server.
 #
 # WHY: on a fresh volume the official entrypoint runs initdb, then starts a

@@ -80,7 +80,7 @@
   "homepage": "https://carbon8.dev?utm_source=npm&utm_medium=listing&utm_campaign=launch2026",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hyperformant/vibecarbon.git"
+    "url": "git+https://github.com/hyperformant/carbon8.git"
   },
   "bugs": {
     "url": "https://github.com/hyperformant/carbon8/issues"

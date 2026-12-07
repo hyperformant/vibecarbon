@@ -32,15 +32,13 @@ ENTRYPOINT ["node", "src/autoscaler/server.js"]
 # `.source` and `.licenses` are the repo's own declared `repository.url` and
 # `license` from package.json, minus the `.git` suffix — the drift guard
 # asserts that equality rather than letting a second copy of the URL rot here.
-# Note what the value is NOT: it is not the git remote. `repository.url` names
-# hyperformant/vibecarbon, the canonical home; the dev remote today is
-# brandonpowers/vibecarbon. Pointing at the canonical URL is what ghcr wants
-# anyway — it attaches a repo's README to a package only when the two share an
-# owner, and only `hyperformant/*` shares one with these packages. Nothing
-# renders until that repo exists, and then it renders with no change here.
+# Note what the value is NOT: it is not read from the git remote.
+# `repository.url` names hyperformant/carbon8. ghcr attaches a repo's README
+# to a package only when the two share an owner, and `hyperformant/*` shares
+# one with these packages.
 #
 # Guarded by tests/unit/deploy/oci-image-metadata.test.ts.
 LABEL org.opencontainers.image.title="carbon-autoscaler" \
-      org.opencontainers.image.description="Vibecarbon's cloud-agnostic autoscaler backend: it implements the Kubernetes cluster-autoscaler externalgrpc CloudProvider contract on top of vibecarbon's provider registry, so one unmodified cluster-autoscaler can add and remove nodes on any cloud vibecarbon supports. Runs as a sidecar to the mirrored upstream cluster-autoscaler, pinned to the k3s control-plane node. Not a general-purpose autoscaler — it speaks only to the cluster it was deployed alongside." \
-      org.opencontainers.image.source="https://github.com/hyperformant/vibecarbon" \
+      org.opencontainers.image.description="Carbon8's cloud-agnostic autoscaler backend: it implements the Kubernetes cluster-autoscaler externalgrpc CloudProvider contract on top of carbon8's provider registry, so one unmodified cluster-autoscaler can add and remove nodes on any cloud carbon8 supports. Runs as a sidecar to the mirrored upstream cluster-autoscaler, pinned to the k3s control-plane node. Not a general-purpose autoscaler — it speaks only to the cluster it was deployed alongside." \
+      org.opencontainers.image.source="https://github.com/hyperformant/carbon8" \
       org.opencontainers.image.licenses="MIT"
