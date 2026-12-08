@@ -22,7 +22,7 @@ writes NaN for a coordinate within a millionth above a whole number, which
 the hexagon's whole-number band produced for any name with an A.
 
 The old name stays in the files `tests/unit/docs/old-name-census.test.ts`
-lists, for four reasons:
+lists, for three reasons:
 
 - Releases up to v0.56.0 fetch the version channel from
   `raw.githubusercontent.com/hyperformant/vibecarbon/channel/`. GitHub serves a
@@ -30,9 +30,6 @@ lists, for four reasons:
   repository: 200, no redirect), so they keep reading it, and
   `scripts/version-channel.mjs` still counts them as readers.
 - Copies of released files and a recorded corpus are pinned by their bytes.
-- The image sources under `docker/` are pinned by fingerprint, and
-  `package.json`'s `repository.url` must equal their source label. They move
-  together, with a rebuild of the four images.
 - An e2e results db written before the rename names its version column after
   the old product. `tests/e2e/metrics/db.ts` renames the column when it opens
   one. Run 47698244512 lost its perf table update without this: the leg ran

@@ -1,19 +1,19 @@
 # syntax=docker/dockerfile:1
-# vibecarbon's database image: the official postgres Alpine image plus three
+# carbon8's database image: the official postgres Alpine image plus three
 # additions, pg_cron, wal-g and a baked postgresql.conf, minus LLVM and the
 # headers (see the last stage). Built ONCE per version
 # by .github/workflows/publish-db-image.yml and PULLED by every deploy mode
-# (compose, compose-ha, k8s, k8s-ha) and by local `vibecarbon up`. Nothing
+# (compose, compose-ha, k8s, k8s-ha) and by local `carbon8 up`. Nothing
 # builds a database image on a server or a developer machine any more.
 #
 # WHY LLVM GOES: the official image ships libLLVM (about 100 MB) only for
 # PostgreSQL's JIT compiler, and postgresql.conf sets jit = off, so nothing in
-# vibecarbon ever loads it. The library is most of the image, and every deploy
+# carbon8 ever loads it. The library is most of the image, and every deploy
 # pulls and unpacks the image, so removing it is the biggest boot-time saving
 # available. The last stage then flattens what is left into one layer.
 #
 # BASE: postgres:<major>.<minor>-alpine<alpine>, pinned by the multi-arch INDEX
-# digest (amd64 + arm64 children, so an Apple Silicon `vibecarbon up` resolves
+# digest (amd64 + arm64 children, so an Apple Silicon `carbon8 up` resolves
 # its own platform). The builder stage and the final stage MUST name the
 # identical ref (the stage named `db` is the one that carries it into the final
 # image): pg_cron's shared library is compiled against that exact
@@ -22,7 +22,7 @@
 # tests/unit/deploy/walg-dockerfile-arch.test.ts, which also pins the tag in
 # src/lib/images.js to <PG_VERSION>-walg<WALG_VERSION> from these two pins.
 #
-# wal-g comes from vibecarbon's single build point (docker/wal-g/, published as
+# wal-g comes from carbon8's single build point (docker/wal-g/, published as
 # ghcr.io/hyperformant/wal-g): a fully static binary, so there is no libc to
 # match against the base. Pinned by the multi-arch index digest like the base:
 # this line is the one record of which wal-g build the db image carries.
@@ -143,5 +143,5 @@ CMD ["postgres"]
 #
 # Guarded by tests/unit/deploy/oci-image-metadata.test.ts.
 LABEL org.opencontainers.image.title="postgres" \
-      org.opencontainers.image.description="The official PostgreSQL Alpine image with three additions: the pg_cron extension for scheduled jobs inside the database, the wal-g binary for continuous WAL archiving, base backups and point-in-time restore from inside the database container itself, and a small baked postgresql.conf that preloads pg_cron. Every tag names both versions it composes: the PostgreSQL version, then -walg, then the wal-g version. Built once and pulled by every vibecarbon deploy mode, Docker Compose and Kubernetes alike, and by local development." \
-      org.opencontainers.image.source="https://github.com/hyperformant/vibecarbon"
+      org.opencontainers.image.description="The official PostgreSQL Alpine image with three additions: the pg_cron extension for scheduled jobs inside the database, the wal-g binary for continuous WAL archiving, base backups and point-in-time restore from inside the database container itself, and a small baked postgresql.conf that preloads pg_cron. Every tag names both versions it composes: the PostgreSQL version, then -walg, then the wal-g version. Built once and pulled by every carbon8 deploy mode, Docker Compose and Kubernetes alike, and by local development." \
+      org.opencontainers.image.source="https://github.com/hyperformant/carbon8"
