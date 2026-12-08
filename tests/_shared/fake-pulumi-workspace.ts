@@ -30,7 +30,7 @@ export type StackVerb =
   | 'removeStack';
 
 /** The fake workspace's pulumi binary: absent, so nothing can run it. */
-export const FAKE_PULUMI_COMMAND = '/nonexistent/fake-pulumi';
+const FAKE_PULUMI_COMMAND = '/nonexistent/fake-pulumi';
 
 let defaultWorkDirRoot: string | null = null;
 
@@ -39,7 +39,7 @@ let defaultWorkDirRoot: string | null = null;
  * `fakePulumi.workDirRoot` when a test sets one, otherwise under one temp dir
  * per test file.
  */
-export const fakeWorkDir = (stackName: string) => {
+const fakeWorkDir = (stackName: string) => {
   defaultWorkDirRoot ??= createTempDir('fake-pulumi-workdirs-');
   return join(fakePulumi.workDirRoot ?? defaultWorkDirRoot, stackName);
 };

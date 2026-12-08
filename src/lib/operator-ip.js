@@ -126,7 +126,7 @@ const LAST_USED_REFRESH_MS = 86_400_000;
  * @param {string} cidr
  * @param {Date} [now]
  */
-export function touchCidr(list, cidr, now = new Date()) {
+function touchCidr(list, cidr, now = new Date()) {
   const entry = list.find((e) => e.cidr === cidr);
   const age = now.getTime() - new Date(entry?.lastUsedAt).getTime();
   if (entry && age >= 0 && age < LAST_USED_REFRESH_MS) return list;
@@ -619,7 +619,7 @@ const QUICK_DETECT_TIMEOUT_MS = 5_000;
  * @param {string} url
  * @param {RequestInit} [init]
  */
-export function quickDetectFetcher(url, init = {}) {
+function quickDetectFetcher(url, init = {}) {
   return fetchWithRetry(url, {
     ...init,
     maxAttempts: 1,
