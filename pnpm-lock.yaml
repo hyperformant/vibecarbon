@@ -33,14 +33,14 @@ importers:
         specifier: ^4.75.0
         version: 4.86.0(typescript@7.0.2)
       '@pulumi/hcloud':
-        specifier: ^1.39.0
-        version: 1.43.4(typescript@7.0.2)
+        specifier: ^1.44.0
+        version: 1.44.0(typescript@7.0.2)
       '@pulumi/linode':
         specifier: ^6.4.0
         version: 6.10.0(typescript@7.0.2)
       '@pulumi/pulumi':
-        specifier: ^3.274.1
-        version: 3.278.0(typescript@7.0.2)
+        specifier: ^3.279.0
+        version: 3.279.0(typescript@7.0.2)
       '@pulumiverse/scaleway':
         specifier: ^1.64.0
         version: 1.64.0(typescript@7.0.2)
@@ -988,14 +988,14 @@ packages:
   '@pulumi/digitalocean@4.86.0':
     resolution: {integrity: sha512-DS3C146vD+ye3OFjg6sOIHUCZvO+HKycaCcdzkDcGEK3i9nCu8oGh7uCG7dADNuBnKA/kxjs7ZpE2egoGEEjlw==}
 
-  '@pulumi/hcloud@1.43.4':
-    resolution: {integrity: sha512-nZ3xUcjBe6tg65X3RNrxNRsgAy7gvz7ZV/cZhPKaG9Pbcv27rhPcucIOz7Lsxzj6n+jD+dK5pboKXWx2rQ3s1g==}
+  '@pulumi/hcloud@1.44.0':
+    resolution: {integrity: sha512-AA5gWIqksjmv0x+UoxE+f5+KwyrJvtRhduOsMbevJJZ8Co08RHP6WeYD8oE6jxewyWwnrqoeVjsfl7KVv0LjZg==}
 
   '@pulumi/linode@6.10.0':
     resolution: {integrity: sha512-KkVodMolPh1YbnbXb297J8O38l/rE6lTkJRVLboD3SoIYtmizLkFeugsgfnRTPAO4qdr3FI87TDbDbkqyhhEqA==}
 
-  '@pulumi/pulumi@3.278.0':
-    resolution: {integrity: sha512-PedUCQG6IciTBYA5MUYeiFbeoqaI/0hlA7rtrjkETk949BZ4bpLejoHmENifAAdBk0+h0oUv+BdVNtlMQ+AhRA==}
+  '@pulumi/pulumi@3.279.0':
+    resolution: {integrity: sha512-KcUrOZUKIniGJd9vnJThDXSGW24HRW2AexquhXeJLdRNz+GXwB0C/C1wtSVh2Xzjiway1DFgkpjmWrgTQUiozQ==}
     engines: {node: '>=22'}
     peerDependencies:
       ts-node: '>= 7.0.1 < 12'
@@ -1586,6 +1586,10 @@ packages:
     resolution: {integrity: sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==}
     engines: {node: '>= 8'}
 
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
+    engines: {node: '>= 8'}
+
   crypto-random-string@4.0.0:
     resolution: {integrity: sha512-x8dy3RnvYdlUcPOjkEHqozhiwzKNSq7GcPuXFbnyMOCHxX8V3OgIg/pYuabl2sbUPfIJaeAQB7PMOK8DFIdoRA==}
     engines: {node: '>=12'}
@@ -1921,8 +1925,8 @@ packages:
     resolution: {integrity: sha512-YVt14UZCgsX1vZQ3gKjkWVdBdHQ6eu3MPU1TBgL1H5orXe2+jWD006WCPPtOuwlQm10NuzOW5WawiF1Q9veW8g==}
     engines: {node: '>=18.20'}
 
-  import-in-the-middle@3.7.0:
-    resolution: {integrity: sha512-E+eunmEgK2Bd9nHQCR0IsG52TEaVzSZqRH4RLcEmcUazGAnjoyXDYsoGnf4OnggekXiG7Zz11XFh3gH+Br04Yw==}
+  import-in-the-middle@3.7.1:
+    resolution: {integrity: sha512-Bxnb2pIpS1C2PdtpQH6rar03EPLcOWUSb1xH+3MLKcEBwe/OiKide3RzMYbTAiasYjzJriehz5rdPZ5KFJSN6w==}
     engines: {node: '>=18'}
 
   import-meta-resolve@4.2.0:
@@ -3384,7 +3388,7 @@ snapshots:
 
   '@ediri/vultr@2.27.1(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.279.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -3640,7 +3644,7 @@ snapshots:
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.220.0
-      import-in-the-middle: 3.7.0
+      import-in-the-middle: 3.7.1
       require-in-the-middle: 8.0.1
     transitivePeerDependencies:
       - supports-color
@@ -3893,15 +3897,15 @@ snapshots:
 
   '@pulumi/digitalocean@4.86.0(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.279.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
       - typescript
 
-  '@pulumi/hcloud@1.43.4(typescript@7.0.2)':
+  '@pulumi/hcloud@1.44.0(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.279.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -3909,13 +3913,13 @@ snapshots:
 
   '@pulumi/linode@6.10.0(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.279.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
       - typescript
 
-  '@pulumi/pulumi@3.278.0(typescript@7.0.2)':
+  '@pulumi/pulumi@3.279.0(typescript@7.0.2)':
     dependencies:
       '@grpc/grpc-js': 1.14.7
       '@logdna/tail-file': 2.2.0
@@ -3948,7 +3952,7 @@ snapshots:
 
   '@pulumiverse/scaleway@1.64.0(typescript@7.0.2)':
     dependencies:
-      '@pulumi/pulumi': 3.278.0(typescript@7.0.2)
+      '@pulumi/pulumi': 3.279.0(typescript@7.0.2)
     transitivePeerDependencies:
       - supports-color
       - ts-node
@@ -4064,7 +4068,7 @@ snapshots:
       read-pkg: 10.1.0
       registry-auth-token: 5.1.1
       semantic-release: 25.0.9(typescript@7.0.2)
-      semver: 7.8.5
+      semver: 7.8.6
       tempy: 3.2.0
 
   '@semantic-release/release-notes-generator@14.1.1(semantic-release@25.0.9(typescript@7.0.2))':
@@ -4447,7 +4451,7 @@ snapshots:
       conventional-commits-filter: 5.0.0
       handlebars: 4.7.10
       meow: 13.2.0
-      semver: 7.8.5
+      semver: 7.8.6
 
   conventional-commits-filter@5.0.0: {}
 
@@ -4472,6 +4476,12 @@ snapshots:
   cross-argv@2.0.0: {}
 
   cross-spawn@7.1.1:
+    dependencies:
+      path-key: 3.1.1
+      shebang-command: 2.0.0
+      which: 2.0.2
+
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -4592,7 +4602,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -4604,7 +4614,7 @@ snapshots:
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.1.1
+      cross-spawn: 7.1.2
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
@@ -4844,7 +4854,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  import-in-the-middle@3.7.0:
+  import-in-the-middle@3.7.1:
     dependencies:
       cjs-module-lexer: 2.3.0
       es-module-lexer: 3.0.5
@@ -5155,7 +5165,7 @@ snapshots:
   normalize-package-data@8.0.0:
     dependencies:
       hosted-git-info: 9.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-url@9.0.1: {}

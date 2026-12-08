@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# vibecarbon's node runtime base: a bare Alpine with exactly what a built
-# vibecarbon app needs to run (the node binary, libstdc++ and the non-root
+# carbon8's node runtime base: a bare Alpine with exactly what a built
+# carbon8 app needs to run (the node binary, libstdc++ and the non-root
 # `hono` user), and nothing it needs to build (no npm, no corepack, no yarn).
 # Built ONCE per revision by .github/workflows/publish-node-runtime-image.yml,
 # and every app image builds FROM it (carbon/Dockerfile, `ARG RUNTIME_IMAGE`,
@@ -37,5 +37,5 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 # upstream bits only (Node.js, Alpine, libstdc++) plus a user account.
 # Guarded by tests/unit/deploy/oci-image-metadata.test.ts.
 LABEL org.opencontainers.image.title="node-runtime" \
-      org.opencontainers.image.description="A bare Alpine base with just the Node.js binary, libstdc++ and an unprivileged hono user, the runtime every vibecarbon app image builds on. No npm and no build tooling: apps are built in their own builder stage and copy only their output here. Every tag names the Node.js major, then the Alpine minor, then a revision that moves whenever this image changes. Pulled by vibecarbon deploys and local builds, so servers fetch the shared base from this registry and receive only each app's own layers." \
-      org.opencontainers.image.source="https://github.com/hyperformant/vibecarbon"
+      org.opencontainers.image.description="A bare Alpine base with just the Node.js binary, libstdc++ and an unprivileged hono user, the runtime every carbon8 app image builds on. No npm and no build tooling: apps are built in their own builder stage and copy only their output here. Every tag names the Node.js major, then the Alpine minor, then a revision that moves whenever this image changes. Pulled by carbon8 deploys and local builds, so servers fetch the shared base from this registry and receive only each app's own layers." \
+      org.opencontainers.image.source="https://github.com/hyperformant/carbon8"

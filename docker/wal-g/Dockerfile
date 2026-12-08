@@ -46,5 +46,5 @@ COPY --from=smoke /usr/local/bin/wal-g /usr/local/bin/wal-g
 # edits never invalidate the build layers; no versions in the prose — the
 # tag and ARG WALG_VERSION above already carry them).
 LABEL org.opencontainers.image.title="wal-g" \
-      org.opencontainers.image.description="Statically linked wal-g PostgreSQL binary, built from the pinned upstream source tag with CGO disabled so it runs on musl and glibc images alike. This is the single build point for the wal-g binary in vibecarbon's database image, the one published image every deploy mode and local development pull, so it takes the binary from here instead of downloading upstream release assets. The tag names the wal-g version it contains." \
-      org.opencontainers.image.source="https://github.com/hyperformant/vibecarbon"
+      org.opencontainers.image.description="Statically linked wal-g PostgreSQL binary, built from the pinned upstream source tag with CGO disabled so it runs on musl and glibc images alike. This is the single build point for the wal-g binary in carbon8's database image, the one published image every deploy mode and local development pull, so it takes the binary from here instead of downloading upstream release assets. The tag names the wal-g version it contains." \
+      org.opencontainers.image.source="https://github.com/hyperformant/carbon8"

@@ -43,6 +43,10 @@ const RAW_OPENERS_ALLOWED: Record<string, { calls: string[]; why: string }> = {
     calls: ['undici.Agent'],
     why: 'the process-wide keep-alive dispatcher for provider and DNS APIs, never the app domain',
   },
+  'lib/telemetry/request.js': {
+    calls: ['http.request', 'https.request'],
+    why: 'usage events and the update check, to our own site (CARBON8_API_BASE), never the app domain',
+  },
   'lib/tcp-answers.js': {
     calls: ['net.connect'],
     why: "the resize stall watch's probe of a server's SSH port, by IP address only (tcpAnswers refuses a name), never the app domain",
@@ -396,7 +400,9 @@ describe('census: probes of the app domain resolve through public DNS', () => {
 
   it('the raw-opener allowlist names files that still open sockets', () => {
     for (const file of Object.keys(RAW_OPENERS_ALLOWED)) {
-      expect(readFileSync(join(SRC, file), 'utf8')).toMatch(/new Agent\(|(?:tls|net)\.connect\(/);
+      expect(readFileSync(join(SRC, file), 'utf8')).toMatch(
+        /new Agent\(|(?:tls|net)\.connect\(|https?\.request\(/,
+      );
     }
   });
 });

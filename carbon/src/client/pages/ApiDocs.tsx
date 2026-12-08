@@ -16,6 +16,10 @@ export default function ApiDocs() {
             url: '/api/openapi.json',
             darkMode: true,
             hideDownloadButton: true,
+            // Scalar's own toolbar, hosting invitation and AI chat: on by
+            // default on localhost, and they advertise Scalar's products.
+            showDeveloperTools: 'never',
+            agent: { disabled: true },
             customCss: `
               /* Map app theme to Scalar CSS variables */
               .dark-mode {

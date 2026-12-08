@@ -8,8 +8,8 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { readEnvFiles } from './lib/dotenv.js';
+import { isPortFree } from './lib/port-probe.js';
 
 const isWindows = process.platform === 'win32';
 const serverOnly = process.argv.includes('--server-only');
@@ -39,16 +39,6 @@ function getPortConfig() {
     // Fall through to defaults
   }
   return defaults;
-}
-
-/** Resolves to true if no listener can grab the port on 0.0.0.0. */
-function isPortFree(port) {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.once('error', () => resolve(false));
-    probe.once('listening', () => probe.close(() => resolve(true)));
-    probe.listen(port, '0.0.0.0');
-  });
 }
 
 /** Best-effort `command/pid` lookup for whatever owns a busy port. */

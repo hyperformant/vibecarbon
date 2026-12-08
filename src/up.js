@@ -42,12 +42,10 @@ export const SPEC = {
     'migrations, API, and Vite dev server. Your package manager is detected',
     'automatically, and port/subnet conflicts are resolved on the fly.',
     '',
-    // Lock files are listed in the order detectPackageManager (src/lib/
-    // project.js) actually probes them, which is NOT the npm-first order the
-    // rest of this help implies. It matters in a project carrying more than
-    // one lock file: pnpm-lock.yaml wins over package-lock.json there.
+    // Mirrors detectPackageManager (src/lib/project.js), probe order included.
     'Package manager detection order:',
-    '  1. Lock file (pnpm-lock.yaml, bun.lock, package-lock.json)',
+    '  1. Lock file (pnpm-lock.yaml, bun.lock, package-lock.json). With lock',
+    '     files of two package managers, the one git tracks decides',
     '  2. package.json `packageManager` field',
     '  3. Falls back to npm',
   ].join('\n'),
@@ -99,19 +97,39 @@ function getProjectPorts(cwd) {
 }
 
 /**
- * Check if a port is in use by attempting to bind to it
+ * Whether anything holds the port on IPv4 or IPv6. Both families: a listener
+ * bound only to [::1] (another project's Vite on `localhost`) is invisible to
+ * a 0.0.0.0 bind, and it is what the browser's `localhost` reaches.
+ * Why: docs/decisions/2026-12-08-a-dev-port-is-free-only-on-both-ip-families.md
+ * @param {number} port
+ * @returns {Promise<boolean>}
  */
-function isPortInUse(port) {
-  return new Promise((resolve) => {
-    const server = createServer();
-    server.once('error', (err) => {
-      resolve(err.code === 'EADDRINUSE');
+export function isPortInUse(port) {
+  const heldOn = (host) =>
+    new Promise((resolve) => {
+      const server = createServer();
+      // Only EADDRINUSE is a conflict: a host without IPv6 fails '::' otherwise.
+      server.once('error', (err) => resolve(err.code === 'EADDRINUSE'));
+      server.once('listening', () => server.close(() => resolve(false)));
+      // ipv6Only keeps the '::' probe off IPv4, so the two never collide.
+      server.listen({ port, host, ipv6Only: true });
     });
-    server.once('listening', () => {
-      server.close(() => resolve(false));
-    });
-    server.listen(port, '0.0.0.0');
-  });
+  return Promise.all([heldOn('0.0.0.0'), heldOn('::')]).then((held) => held.some(Boolean));
+}
+
+/**
+ * Stop when this project's dev environment is already running. A session
+ * someone is using is not an orphan to reclaim, and a second copy on shifted
+ * ports would recreate the containers under the first.
+ * @param {number[]} live - pids of the running sessions' scripts/dev.js
+ */
+export function assertNoLiveDevSession(live) {
+  if (live.length === 0) return;
+  p.log.error(`This project's dev environment is already running (PID ${live.join(', ')}).`);
+  p.log.info(
+    `stop it with Ctrl+C in its terminal, or run ${c.info(`kill ${live.join(' ')}`)}, then run ${c.info('carbon8 up')} again`,
+  );
+  process.exit(1);
 }
 
 /**
@@ -450,13 +468,14 @@ export async function run(args = []) {
     // (a previous `dev.js` tree that outlived its parent and kept squatting on
     // the ports). Killing the orphan lets us reuse the normal port band; only
     // genuinely foreign conflicts fall through to offset-bumping.
-    const { remaining } = await reclaimOrphanPorts(conflicts, cwd, {
+    const { remaining, live } = await reclaimOrphanPorts(conflicts, cwd, {
       recheck: isPortInUse,
       onReclaim: ({ name, port }, { killed }) =>
         p.log.success(
           `Reclaimed ${name} port ${c.bold(String(port))} from orphaned dev session (PID ${killed.join(', ')})`,
         ),
     });
+    assertNoLiveDevSession(live);
 
     if (remaining.length > 0) {
       p.log.warn('Port conflicts detected (not owned by this project):');
