@@ -46,6 +46,13 @@ describe('the old product name', () => {
     expect(lines(git('grep', '-il', OLD_NAME)).sort()).toEqual([...KEEPS_THE_OLD_NAME].sort());
   });
 
+  // The CLI banner spelled it with spaces between the letters, which the
+  // search above cannot see, and 0.57.0 shipped with the old banner.
+  it('is not spelled with anything between its letters either', () => {
+    const spaced = [...OLD_NAME].join('[^a-z0-9]+');
+    expect(lines(git('grep', '-ilE', spaced))).toEqual([]);
+  });
+
   it('is in no tracked path', () => {
     expect(lines(git('ls-files')).filter((p) => p.toLowerCase().includes(OLD_NAME))).toEqual([]);
   });

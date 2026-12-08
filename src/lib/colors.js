@@ -118,12 +118,12 @@ export function link(url, label = url, opts = {}) {
 export function printBanner() {
   const bgCyan = '\x1b[46m';
   const border = 2;
-  const inner = 44;
+  const inner = 43;
   const width = inner + border * 2;
   const full = `${bgCyan}${' '.repeat(width)}${colors.reset}`;
   const side = `${bgCyan}${' '.repeat(border)}${colors.reset}`;
   const empty = `${side}${' '.repeat(inner)}${side}`;
-  const text = '        v  i  b  e  c  a  r  b  o  n        ';
+  const text = '            c  a  r  b  o  n  8            ';
   console.log();
   console.log(full);
   console.log(empty);
