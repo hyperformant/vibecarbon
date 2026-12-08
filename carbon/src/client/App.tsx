@@ -21,7 +21,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const UIComponents = lazy(() => import('./pages/UIComponents'));
 const Charts = lazy(() => import('./pages/Charts'));
 const NotFound = lazy(() => import('./pages/NotFound'));
-const HomePreview = lazy(() => import('./pages/HomePreview'));
+const Carbon8Home = lazy(() => import('./pages/Carbon8Home'));
 
 // Content pages
 const ApiDocs = lazy(() => import('./pages/ApiDocs'));
@@ -158,7 +158,7 @@ export default function App() {
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/home-preview" element={<HomePreview />} />
+        <Route path="/carbon8" element={<Carbon8Home />} />
         <Route
           path="/api/docs"
           element={

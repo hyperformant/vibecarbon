@@ -1,4 +1,5 @@
 import { IconUser, IconUsers } from '@tabler/icons-react';
+import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/utils';
 
@@ -8,7 +9,8 @@ import { Section } from '../ui/section';
 /*
  * Pricing section. Adapted from Launch UI (MIT) for Vite: siteConfig removed,
  * lucide -> Tabler icons, and reframed from Launch UI's one-time purchase into
- * monthly subscription tiers (Starter / Pro / Team). Retint is automatic.
+ * monthly subscription tiers (Starter / Pro / Team). Retint is automatic. The
+ * default copy is `home.pricing.*` in the locale files.
  */
 
 interface PricingProps {
@@ -18,61 +20,61 @@ interface PricingProps {
   className?: string;
 }
 
-const DEFAULT_PRICING_PLANS: PricingColumnProps[] = [
-  {
-    name: 'Starter',
-    description: 'For side projects and early prototypes.',
-    price: 0,
-    priceNote: 'No card required, and no time limit.',
-    cta: {
-      variant: 'glow',
-      label: 'Get started',
-      href: '/signup',
-    },
-    features: ['1 project', 'Up to 1,000 users', 'Community support'],
-    variant: 'default',
-  },
-  {
-    name: 'Pro',
-    icon: <IconUser className="size-4" />,
-    description: 'For products with paying customers.',
-    price: 29,
-    priceNote: 'Everything in Starter, with higher limits.',
-    cta: {
-      variant: 'default',
-      label: 'Choose Pro',
-      href: '/signup',
-    },
-    features: [
-      'Unlimited projects',
-      'Up to 50,000 users',
-      'Advanced analytics',
-      'Priority support',
-    ],
-    variant: 'glow-brand',
-  },
-  {
-    name: 'Team',
-    icon: <IconUsers className="size-4" />,
-    description: 'For teams shipping together.',
-    price: 99,
-    priceNote: 'Everything in Pro, with SSO and audit logs.',
-    cta: {
-      variant: 'default',
-      label: 'Choose Team',
-      href: '/signup',
-    },
-    features: ['Everything in Pro', 'Roles & permissions', 'SSO & audit logs', 'Dedicated support'],
-    variant: 'glow',
-  },
-];
-
 export default function Pricing({
-  title = 'Every price is on this page.',
-  description = 'Start free. Upgrade when you outgrow it. Change or cancel your plan yourself, without talking to anyone.',
-  plans = DEFAULT_PRICING_PLANS,
+  title: titleProp,
+  description: descriptionProp,
+  plans: plansProp,
   className = '',
 }: PricingProps) {
+  const { t } = useTranslation();
+  const title = titleProp ?? t('home.pricing.title');
+  const description = descriptionProp ?? t('home.pricing.description');
+  const plans: PricingColumnProps[] | false = plansProp ?? [
+    {
+      name: t('home.pricing.starter.name'),
+      description: t('home.pricing.starter.description'),
+      price: 0,
+      priceNote: t('home.pricing.starter.priceNote'),
+      cta: { variant: 'glow', label: t('home.pricing.starter.cta'), href: '/signup' },
+      features: [
+        t('home.pricing.starter.feature1'),
+        t('home.pricing.starter.feature2'),
+        t('home.pricing.starter.feature3'),
+      ],
+      variant: 'default',
+    },
+    {
+      name: t('home.pricing.pro.name'),
+      icon: <IconUser className="size-4" />,
+      description: t('home.pricing.pro.description'),
+      price: 29,
+      priceNote: t('home.pricing.pro.priceNote'),
+      cta: { variant: 'default', label: t('home.pricing.pro.cta'), href: '/signup' },
+      features: [
+        t('home.pricing.pro.feature1'),
+        t('home.pricing.pro.feature2'),
+        t('home.pricing.pro.feature3'),
+        t('home.pricing.pro.feature4'),
+      ],
+      variant: 'glow-brand',
+    },
+    {
+      name: t('home.pricing.team.name'),
+      icon: <IconUsers className="size-4" />,
+      description: t('home.pricing.team.description'),
+      price: 99,
+      priceNote: t('home.pricing.team.priceNote'),
+      cta: { variant: 'default', label: t('home.pricing.team.cta'), href: '/signup' },
+      features: [
+        t('home.pricing.team.feature1'),
+        t('home.pricing.team.feature2'),
+        t('home.pricing.team.feature3'),
+        t('home.pricing.team.feature4'),
+      ],
+      variant: 'glow',
+    },
+  ];
+
   return (
     <Section className={cn(className)}>
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-12">

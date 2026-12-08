@@ -91,6 +91,7 @@ describe('Nav docs links', () => {
 });
 
 describe('Footer docs column', () => {
+  // t() is mocked to return its key, so a column heading reads as its key.
   it('renders the Docs column when user docs are enabled', () => {
     setVisibility(true, true);
     render(
@@ -98,7 +99,7 @@ describe('Footer docs column', () => {
         <Footer />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: 'Docs' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'footer.docs.title' })).toBeInTheDocument();
   });
 
   it('drops the whole column — heading included — when user docs are off', () => {
@@ -110,7 +111,7 @@ describe('Footer docs column', () => {
         <Footer />
       </MemoryRouter>
     );
-    expect(screen.queryByRole('heading', { name: 'Docs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'footer.docs.title' })).not.toBeInTheDocument();
     expect(renderedHrefs(container).filter((h) => h.startsWith('/docs'))).toHaveLength(0);
   });
 
@@ -121,8 +122,8 @@ describe('Footer docs column', () => {
         <Footer />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: 'Product' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Legal' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'footer.product.title' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'footer.legal.title' })).toBeInTheDocument();
   });
 });
 

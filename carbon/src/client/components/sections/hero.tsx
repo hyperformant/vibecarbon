@@ -1,5 +1,6 @@
 import { IconArrowRight as ArrowRightIcon } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useDocsVisibility } from '@/hooks/api';
 import { isDocsHrefVisible } from '@/lib/docs-links';
@@ -13,7 +14,8 @@ import { Section } from '../ui/section';
 /*
  * Marketing hero. Adapted from Launch UI (MIT) for Vite: lucide -> Tabler,
  * next/* removed, and the content genericized as a starting point for the
- * generated app. Replace the copy and the mockup with your own.
+ * generated app. The default copy is `home.hero.*` in the locale files;
+ * replace it and the mockup with your own.
  */
 
 interface HeroButtonProps extends Omit<LinkButtonProps, 'children'> {
@@ -29,32 +31,33 @@ interface HeroProps {
   className?: string;
 }
 
-const DEFAULT_HERO_BUTTONS: HeroButtonProps[] = [
-  { href: '/signup', text: 'Get started', variant: 'default' },
-  { href: '/docs', text: 'View docs', variant: 'glow' },
-];
-
-// The marketing eyebrow reuses the landing hero's ShimmerBadge (same component).
-const DEFAULT_HERO_BADGE = (
-  <ShimmerBadge className="animate-appear">React · Postgres · Stripe</ShimmerBadge>
-);
-
-// Neutral placeholder: swap for a <Screenshot .../> of your own app.
-const DEFAULT_HERO_MOCKUP = (
-  <div className="bg-muted/40 text-muted-foreground grid aspect-[16/10] w-full place-items-center text-sm">
-    Your app preview
-  </div>
-);
-
 export default function Hero({
-  title = 'Your first commit is a feature.',
-  description = 'Authentication, billing, and an admin dashboard, wired together and working on the first run. Everything after that is your product.',
-  mockup = DEFAULT_HERO_MOCKUP,
-  badge = DEFAULT_HERO_BADGE,
-  buttons = DEFAULT_HERO_BUTTONS,
+  title: titleProp,
+  description: descriptionProp,
+  mockup: mockupProp,
+  badge: badgeProp,
+  buttons: buttonsProp,
   className,
 }: HeroProps) {
+  const { t } = useTranslation();
   const docsVisibility = useDocsVisibility();
+
+  const title = titleProp ?? t('home.hero.title');
+  const description = descriptionProp ?? t('home.hero.description');
+  const buttons: HeroButtonProps[] | false = buttonsProp ?? [
+    { href: '/signup', text: t('home.hero.primaryCta'), variant: 'default' },
+    { href: '/docs', text: t('home.hero.docsCta'), variant: 'glow' },
+  ];
+  // The marketing eyebrow reuses the landing hero's ShimmerBadge (same component).
+  const badge = badgeProp ?? (
+    <ShimmerBadge className="animate-appear">{t('home.hero.badge')}</ShimmerBadge>
+  );
+  // Neutral placeholder: swap for a <Screenshot .../> of your own app.
+  const mockup = mockupProp ?? (
+    <div className="bg-muted/40 text-muted-foreground grid aspect-[16/10] w-full place-items-center text-sm">
+      {t('home.hero.mockup')}
+    </div>
+  );
 
   // The default "View docs" CTA disappears with user docs turned off; the
   // primary "Get started" button carries the section on its own.

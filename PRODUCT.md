@@ -42,7 +42,7 @@ The four commitments the project makes, in its own words:
 - There are four deploy modes: a single Docker Compose server, Compose with a standby, Kubernetes, and Kubernetes with a standby region.
 - This repository has two interfaces:
   - **The CLI**, which is the product's working surface.
-  - **The template in `carbon/`**: the landing page, auth screens, dashboard, settings, admin panel, docs, blog and changelog that ship into every generated project. It is both Carbon8's showcase and the customer's starting point, and the customer rebrands it.
+  - **The template in `carbon/`**: the landing page, auth screens, dashboard, settings, admin panel, docs, blog and changelog that ship into every generated project. Its landing page at `/` is generic, a starting point the customer rewrites; Carbon8's own marketing page ships beside it at `/carbon8` as a worked example. The rest is both Carbon8's showcase and the customer's starting point, and the customer rebrands it.
 - Carbon8's own marketing site is a separate repository (`carbon8-web`) and is not covered by this record.
 
 ## Capabilities and Constraints

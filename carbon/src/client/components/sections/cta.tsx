@@ -1,4 +1,5 @@
 import { IconArrowRight } from '@tabler/icons-react';
+import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/utils';
 
@@ -22,20 +23,17 @@ interface CTAProps {
   className?: string;
 }
 
-const DEFAULT_CTA_BUTTONS: CTAButtonProps[] = [
-  {
-    href: '/signup',
-    text: 'Get started',
-    variant: 'default',
-    iconRight: <IconArrowRight className="ml-2 size-4" />,
-  },
-];
-
-export default function CTA({
-  title = 'Ship your first feature.',
-  buttons = DEFAULT_CTA_BUTTONS,
-  className,
-}: CTAProps) {
+export default function CTA({ title: titleProp, buttons: buttonsProp, className }: CTAProps) {
+  const { t } = useTranslation();
+  const title = titleProp ?? t('home.cta.title');
+  const buttons: CTAButtonProps[] | false = buttonsProp ?? [
+    {
+      href: '/signup',
+      text: t('home.cta.button'),
+      variant: 'default',
+      iconRight: <IconArrowRight className="ml-2 size-4" />,
+    },
+  ];
   return (
     <Section className={cn('group relative overflow-hidden', className)}>
       <div className="max-w-container relative z-10 mx-auto flex flex-col items-center gap-6 text-center sm:gap-8">

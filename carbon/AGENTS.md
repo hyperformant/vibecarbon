@@ -156,6 +156,10 @@ await adminDb.insert(items).values({ ... });
 2. Add route in `src/client/App.tsx` wrapped in `<ProtectedRoute>`
 3. Classify it for search: add the path to `PRIVATE_ROUTES` in `src/shared/routes.ts` (served `200` + `noindex`), or, for a public page, a manifest entry in `scripts/generate-seo.ts`. Unclassified routes return `404` on a hard load; `tests/structural/route-indexing.test.ts` enforces this.
 
+### The Home Page
+
+`src/client/pages/Home.tsx` (`/`) is yours to rewrite. It is built from the generic sections in `src/client/components/sections/`; their default copy is `home.*` in the locale files, and each section also takes its copy as props. `src/client/pages/Carbon8Home.tsx` (`/carbon8`, served `noindex`) is Carbon8's own marketing page, kept as a worked example of a full landing page: copy from it, point `/` at it, or remove its route.
+
 ### Rebranding the logo
 
 Logo artwork lives in `src/client/assets/` and renders via `src/client/components/Logo.tsx`. To rebrand, replace these SVGs in place (keep the filenames):
@@ -242,8 +246,8 @@ a rewrite. `tests/structural/i18n-key-resolution.test.ts` enforces that every
 `t()` key resolves against `en.json`: a typo'd key path renders as the raw
 path to the user, in every language at once.
 
-**French register:** app UI uses *tu*; *vous* is reserved for `landing.*`
-marketing copy.
+**French register:** app UI uses *tu*; *vous* is reserved for `home.*` and
+`landing.*` marketing copy.
 
 **Changing the language set is `carbon8 configure globalization`**, never a
 hand-edited file. Adding a language seeds every key with its English value, so

@@ -571,7 +571,7 @@ describe('terminology census', () => {
       ...readdirSync(join(REPO_ROOT, 'carbon', 'src', 'client', 'components', 'sections'))
         .filter((f) => f.endsWith('.tsx'))
         .map((f) => join(REPO_ROOT, 'carbon', 'src', 'client', 'components', 'sections', f)),
-      join(REPO_ROOT, 'carbon', 'src', 'client', 'pages', 'HomePreview.tsx'),
+      join(REPO_ROOT, 'carbon', 'src', 'client', 'pages', 'Home.tsx'),
     ];
     const offenders: string[] = [];
     for (const file of files) {
@@ -579,6 +579,14 @@ describe('terminology census', () => {
       const hits = contextHits(text, /\bSaaS\b/gi);
       if (hits.length) offenders.push(`${file.slice(REPO_ROOT.length + 1)}: ${hits.join(' | ')}`);
     }
+    // The sections' default copy lives in the locale file (home.*, footer.*).
+    const en = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'carbon', 'src', 'client', 'locales', 'en.json'), 'utf-8'),
+    );
+    const copy = JSON.stringify({ home: en.home, footer: en.footer });
+    expect(copy.length).toBeGreaterThan(1000);
+    const copyHits = contextHits(copy, /\bSaaS\b/gi);
+    if (copyHits.length) offenders.push(`locales/en.json home, footer: ${copyHits.join(' | ')}`);
     expect(offenders).toEqual([]);
   });
 });

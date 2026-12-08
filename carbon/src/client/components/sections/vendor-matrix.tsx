@@ -9,9 +9,8 @@ import { Section } from '../ui/section';
 import perfData from './vendor-matrix-data.json';
 
 /*
- * carbon8.dev-specific section for HomePreview (the coming marketing
- * homepage); shipped on purpose, crib freely. Wire it in when HomePreview
- * becomes Home.
+ * carbon8.dev-specific section of the Carbon8 page (pages/Carbon8Home.tsx);
+ * shipped on purpose, crib freely.
  *
  * Vendor x deploy-scenario matrix with measured deploy times from
  * `vendor-matrix-data.json`, a generated copy of the root `docs/perf-data.json`

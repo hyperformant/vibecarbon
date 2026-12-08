@@ -5,6 +5,7 @@ import {
   IconShieldLock,
 } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   FeatureItem,
@@ -17,7 +18,8 @@ import { Section } from '../ui/section';
 /*
  * Feature grid. Adapted from Launch UI's "items" section (MIT) for Vite:
  * lucide -> Tabler icons, and the copy genericized as a starting point for the
- * generated app. Swap these for the capabilities that matter to your product.
+ * generated app. The default copy is `home.features.*` in the locale files;
+ * swap these for the capabilities that matter to your product.
  */
 
 interface FeatureProps {
@@ -32,36 +34,31 @@ interface FeaturesProps {
   className?: string;
 }
 
-const DEFAULT_FEATURES: FeatureProps[] = [
-  {
-    title: 'Authentication',
-    description: 'Email, OAuth, and magic links, with sessions and route guards handled for you.',
-    icon: <IconShieldLock className="size-5 stroke-1" />,
-  },
-  {
-    title: 'Billing',
-    description: 'Plans, subscriptions, and invoices, with Stripe checkout and webhooks wired.',
-    icon: <IconCreditCard className="size-5 stroke-1" />,
-  },
-  {
-    title: 'Admin dashboard',
-    description:
-      'Users, roles, and organization settings, with the screens and permissions already built.',
-    icon: <IconLayoutDashboard className="size-5 stroke-1" />,
-  },
-  {
-    title: 'Docs & i18n',
-    description:
-      'Searchable docs, five bundled languages, and browser locale detection, with English fallbacks already in place.',
-    icon: <IconLanguage className="size-5 stroke-1" />,
-  },
-];
-
-export default function Features({
-  title = "The parts you'd rather not build twice.",
-  items = DEFAULT_FEATURES,
-  className,
-}: FeaturesProps) {
+export default function Features({ title: titleProp, items: itemsProp, className }: FeaturesProps) {
+  const { t } = useTranslation();
+  const title = titleProp ?? t('home.features.title');
+  const items: FeatureProps[] | false = itemsProp ?? [
+    {
+      title: t('home.features.auth.title'),
+      description: t('home.features.auth.description'),
+      icon: <IconShieldLock className="size-5 stroke-1" />,
+    },
+    {
+      title: t('home.features.billing.title'),
+      description: t('home.features.billing.description'),
+      icon: <IconCreditCard className="size-5 stroke-1" />,
+    },
+    {
+      title: t('home.features.admin.title'),
+      description: t('home.features.admin.description'),
+      icon: <IconLayoutDashboard className="size-5 stroke-1" />,
+    },
+    {
+      title: t('home.features.docs.title'),
+      description: t('home.features.docs.description'),
+      icon: <IconLanguage className="size-5 stroke-1" />,
+    },
+  ];
   return (
     <Section className={className}>
       <div className="max-w-container mx-auto flex flex-col items-center gap-6 sm:gap-20">
