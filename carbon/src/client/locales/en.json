@@ -590,5 +590,115 @@
         "company": "Company"
       }
     }
+  },
+  "home": {
+    "hero": {
+      "badge": "React · Postgres · Stripe",
+      "title": "Your first commit is a feature.",
+      "description": "Authentication, billing, and an admin dashboard, wired together and working on the first run. Everything after that is your product.",
+      "primaryCta": "Get started",
+      "docsCta": "View docs",
+      "mockup": "Your app preview"
+    },
+    "features": {
+      "title": "The parts you'd rather not build twice.",
+      "auth": {
+        "title": "Authentication",
+        "description": "Email, OAuth, and magic links, with sessions and route guards handled for you."
+      },
+      "billing": {
+        "title": "Billing",
+        "description": "Plans, subscriptions, and invoices, with Stripe checkout and webhooks wired."
+      },
+      "admin": {
+        "title": "Admin dashboard",
+        "description": "Users, roles, and organization settings, with the screens and permissions already built."
+      },
+      "docs": {
+        "title": "Docs & i18n",
+        "description": "Searchable docs, and every string behind a translation key, so adding a language is one command."
+      }
+    },
+    "pricing": {
+      "title": "Every price is on this page.",
+      "description": "Start free. Upgrade when you outgrow it. Change or cancel your plan yourself, without talking to anyone.",
+      "starter": {
+        "name": "Starter",
+        "description": "For side projects and early prototypes.",
+        "priceNote": "No card required, and no time limit.",
+        "cta": "Get started",
+        "feature1": "1 project",
+        "feature2": "Up to 1,000 users",
+        "feature3": "Community support"
+      },
+      "pro": {
+        "name": "Pro",
+        "description": "For products with paying customers.",
+        "priceNote": "Everything in Starter, with higher limits.",
+        "cta": "Choose Pro",
+        "feature1": "Unlimited projects",
+        "feature2": "Up to 50,000 users",
+        "feature3": "Advanced analytics",
+        "feature4": "Priority support"
+      },
+      "team": {
+        "name": "Team",
+        "description": "For teams shipping together.",
+        "priceNote": "Everything in Pro, with SSO and audit logs.",
+        "cta": "Choose Team",
+        "feature1": "Everything in Pro",
+        "feature2": "Roles & permissions",
+        "feature3": "SSO & audit logs",
+        "feature4": "Dedicated support"
+      }
+    },
+    "faq": {
+      "title": "Questions, answered.",
+      "ownership": {
+        "question": "Do I own the code?",
+        "answer": "Yes. The generated application code is yours under the MIT license. The full source lives in your repository, and you can change, extend, or replace any part of it."
+      },
+      "stack": {
+        "question": "What's the tech stack?",
+        "answerFrontend": "React 19, Vite, Tailwind CSS v4, and Shadcn UI on the front end, typed end to end.",
+        "answerBackend": "Your own Postgres, Better Auth, and Drizzle run on one server. TanStack Query handles server state."
+      },
+      "billing": {
+        "question": "How does billing work?",
+        "answer": "Stripe handles checkout, subscriptions, invoices, and the customer portal. Plans are billed monthly, and customers change or cancel their own plan without going through you."
+      },
+      "deploy": {
+        "question": "Where can I deploy it?",
+        "answer": "One CLI command deploys it to a supported cloud provider, as either a Docker Compose or a Kubernetes topology, with TLS and database backups configured as part of the deploy."
+      },
+      "docs": {
+        "question": "Is there documentation?",
+        "answer": "Yes. Setup, configuration, and deployment are covered in the docs, which ship with the app and are yours to edit.",
+        "link": "Read the docs"
+      }
+    },
+    "cta": {
+      "title": "Ship your first feature.",
+      "button": "Get started"
+    }
+  },
+  "footer": {
+    "product": {
+      "title": "Product",
+      "features": "Features",
+      "pricing": "Pricing",
+      "changelog": "Changelog"
+    },
+    "docs": {
+      "title": "Docs",
+      "gettingStarted": "Getting started",
+      "guides": "Guides",
+      "apiReference": "API reference"
+    },
+    "legal": {
+      "title": "Legal",
+      "privacy": "Privacy",
+      "terms": "Terms"
+    }
   }
 }

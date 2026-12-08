@@ -24,7 +24,7 @@ export const PRIVATE_ROUTES: readonly string[] = [
   // API reference viewer (robots.txt already disallows /api/)
   '/api/docs',
   // Work-in-progress homepage preview
-  '/home-preview',
+  '/carbon8',
 ];
 
 /** True when `path` matches any pattern in `patterns`. */

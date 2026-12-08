@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   Accordion,
@@ -14,7 +15,8 @@ import { Section } from '../ui/section';
  * FAQ section. Adapted from Launch UI (MIT) for Vite: points at the template's
  * own Base UI accordion (single-open by default, no Radix `type`/`collapsible`
  * props), next/link and siteConfig removed, and the copy genericized as a
- * starting point for the generated app.
+ * starting point for the generated app. The default copy is `home.faq.*` in
+ * the locale files.
  */
 
 interface FAQItemProps {
@@ -36,68 +38,46 @@ interface FAQProps {
   className?: string;
 }
 
-const DEFAULT_FAQ_ITEMS: FAQItemProps[] = [
-  {
-    question: 'Do I own the code?',
-    answer: (
-      <p className="text-muted-foreground mb-4 max-w-[640px] text-balance">
-        Yes. The generated application code is yours under the MIT license. The full source lives in
-        your repository, and you can change, extend, or replace any part of it.
-      </p>
-    ),
-  },
-  {
-    question: "What's the tech stack?",
-    answer: (
-      <>
-        <p className="text-muted-foreground mb-4 max-w-[640px] text-balance">
-          React 19, Vite, Tailwind CSS v4, and Shadcn UI on the front end, typed end to end.
-        </p>
-        <p className="text-muted-foreground mb-4 max-w-[640px] text-balance">
-          Your own Postgres, Better Auth, and Drizzle run on one server. TanStack Query handles
-          server state.
-        </p>
-      </>
-    ),
-  },
-  {
-    question: 'How does billing work?',
-    answer: (
-      <p className="text-muted-foreground mb-4 max-w-[640px] text-balance">
-        Stripe handles checkout, subscriptions, invoices, and the customer portal. Plans are billed
-        monthly, and customers change or cancel their own plan without going through you.
-      </p>
-    ),
-  },
-  {
-    question: 'Where can I deploy it?',
-    answer: (
-      <p className="text-muted-foreground mb-4 max-w-[640px] text-balance">
-        One CLI command deploys it to a supported cloud provider, as either a Docker Compose or a
-        Kubernetes topology, with TLS and database backups configured as part of the deploy.
-      </p>
-    ),
-  },
-  {
-    question: 'Is there documentation?',
-    requiresUserDocs: true,
-    answer: (
-      <p className="text-muted-foreground mb-4 max-w-[640px] text-balance">
-        Yes. Setup, configuration, and deployment are covered in the{' '}
-        <a href="/docs" className="text-foreground underline">
-          docs
-        </a>
-        , which ship with the app and are yours to edit.
-      </p>
-    ),
-  },
-];
+const ANSWER_CLASS = 'text-muted-foreground mb-4 max-w-[640px] text-balance';
 
-export default function FAQ({
-  title = 'Questions, answered.',
-  items = DEFAULT_FAQ_ITEMS,
-  className,
-}: FAQProps) {
+export default function FAQ({ title: titleProp, items: itemsProp, className }: FAQProps) {
+  const { t } = useTranslation();
+  const title = titleProp ?? t('home.faq.title');
+  const items: FAQItemProps[] | false = itemsProp ?? [
+    {
+      question: t('home.faq.ownership.question'),
+      answer: <p className={ANSWER_CLASS}>{t('home.faq.ownership.answer')}</p>,
+    },
+    {
+      question: t('home.faq.stack.question'),
+      answer: (
+        <>
+          <p className={ANSWER_CLASS}>{t('home.faq.stack.answerFrontend')}</p>
+          <p className={ANSWER_CLASS}>{t('home.faq.stack.answerBackend')}</p>
+        </>
+      ),
+    },
+    {
+      question: t('home.faq.billing.question'),
+      answer: <p className={ANSWER_CLASS}>{t('home.faq.billing.answer')}</p>,
+    },
+    {
+      question: t('home.faq.deploy.question'),
+      answer: <p className={ANSWER_CLASS}>{t('home.faq.deploy.answer')}</p>,
+    },
+    {
+      question: t('home.faq.docs.question'),
+      requiresUserDocs: true,
+      answer: (
+        <p className={ANSWER_CLASS}>
+          {t('home.faq.docs.answer')}{' '}
+          <a href="/docs" className="text-foreground underline">
+            {t('home.faq.docs.link')}
+          </a>
+        </p>
+      ),
+    },
+  ];
   const { userDocsEnabled } = useDocsVisibility();
 
   const visibleItems =

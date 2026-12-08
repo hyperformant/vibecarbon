@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { PROJECT_DISPLAY_NAME, Wordmark } from '@/components/Logo';
@@ -44,32 +45,6 @@ interface FooterProps {
   className?: string;
 }
 
-const DEFAULT_COLUMNS: FooterColumnProps[] = [
-  {
-    title: 'Product',
-    links: [
-      { text: 'Features', href: '#features' },
-      { text: 'Pricing', href: '/pricing' },
-      { text: 'Changelog', href: '/changelog' },
-    ],
-  },
-  {
-    title: 'Docs',
-    links: [
-      { text: 'Getting started', href: '/docs' },
-      { text: 'Guides', href: '/docs' },
-      { text: 'API reference', href: '/docs' },
-    ],
-  },
-  {
-    title: 'Legal',
-    links: [
-      { text: 'Privacy', href: '/privacy' },
-      { text: 'Terms', href: '/terms' },
-    ],
-  },
-];
-
 function ColumnHeading({ children }: { children: ReactNode }) {
   return (
     <h3 className="text-xs font-semibold tracking-[0.14em] text-foreground/80 uppercase">
@@ -93,11 +68,37 @@ function ColumnLink({ text, href }: FooterLink) {
 
 export default function FooterSection({
   logo = <Wordmark />,
-  columns = DEFAULT_COLUMNS,
+  columns: columnsProp,
   iconColumn,
   className,
 }: FooterProps) {
+  const { t } = useTranslation();
   const docsVisibility = useDocsVisibility();
+  const columns: FooterColumnProps[] = columnsProp ?? [
+    {
+      title: t('footer.product.title'),
+      links: [
+        { text: t('footer.product.features'), href: '#features' },
+        { text: t('footer.product.pricing'), href: '/pricing' },
+        { text: t('footer.product.changelog'), href: '/changelog' },
+      ],
+    },
+    {
+      title: t('footer.docs.title'),
+      links: [
+        { text: t('footer.docs.gettingStarted'), href: '/docs' },
+        { text: t('footer.docs.guides'), href: '/docs' },
+        { text: t('footer.docs.apiReference'), href: '/docs' },
+      ],
+    },
+    {
+      title: t('footer.legal.title'),
+      links: [
+        { text: t('footer.legal.privacy'), href: '/privacy' },
+        { text: t('footer.legal.terms'), href: '/terms' },
+      ],
+    },
+  ];
 
   // Drop links to a documentation surface the operator turned off, then drop
   // any column left with nothing in it. The default "Docs" column is entirely
