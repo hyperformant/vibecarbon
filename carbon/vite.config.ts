@@ -122,6 +122,8 @@ export default defineConfig(({ mode }) => {
 
     server: {
       port: vitePort,
+      // dev.js prints the URLs, so Vite must fail on a busy port, not move to the next one.
+      strictPort: true,
       // Listen on all interfaces so Docker containers can reach Vite via host.docker.internal
       // This enables accessing the app at http://app.localhost through Traefik
       host: true,

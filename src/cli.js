@@ -157,6 +157,15 @@ export const KNOWN_COMMANDS = [
   'telemetry',
 ];
 
+/**
+ * Whether a run of `command` may be reported to telemetry: a command the CLI
+ * has, other than `telemetry` itself (opting out must not phone home).
+ * @param {string | undefined} command
+ */
+export function reportsTelemetry(command) {
+  return command !== 'telemetry' && KNOWN_COMMANDS.includes(command);
+}
+
 const GLOBAL_EXAMPLES = [
   { description: 'Not sure what to do next?', commands: ['carbon8 ?'] },
   { description: 'Create a new project', commands: ['carbon8 create my-app', 'cd my-app'] },
@@ -293,9 +302,11 @@ async function main() {
   const commandTimer = perfTimer(`cli.${command}.total`);
 
   // Anonymous usage event + async update-check refresh. Both are
-  // fire-and-forget, throw-proof, and disabled in CI — see
+  // fire-and-forget, throw-proof, and disabled in CI. See
   // src/lib/telemetry/ and https://carbon8.dev/docs/telemetry
-  if (command !== 'telemetry') recordCommandStart(command);
+  // Only a known command is reported: the first word of anything else is
+  // whatever the user typed, and that page promises no arguments are sent.
+  if (reportsTelemetry(command)) recordCommandStart(command);
   refreshUpdateCache();
 
   try {
@@ -451,7 +462,7 @@ async function main() {
       }
     }
   } catch (error) {
-    await reportCrash(command, error);
+    if (reportsTelemetry(command)) await reportCrash(command, error);
     throw error; // preserve today's failure behavior exactly
   } finally {
     // First, so a command that threw still leaves its changes in the bucket.
