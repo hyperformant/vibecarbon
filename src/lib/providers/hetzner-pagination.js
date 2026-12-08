@@ -18,6 +18,9 @@
  * transports — no second implementation.
  */
 
+// For its dispatcher: a connection still opening is closed when the command ends.
+import '../fetch-retry.js';
+
 export const HETZNER_API_BASE = 'https://api.hetzner.cloud/v1';
 
 /**

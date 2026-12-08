@@ -1,7 +1,8 @@
 /**
  * Async update check. The notice always renders from the on-disk cache
  * (zero added latency); the network refresh is fire-and-forget with a 3s
- * timeout and runs at most once per 24h. The GET carries no body, no
+ * timeout, runs at most once per 24h, and never keeps a finished command
+ * waiting (settlePendingTelemetry() cuts it short). The GET carries no body, no
  * identifiers, no cookies — it is a feature, not tracking (see
  * carbon8.dev/docs/telemetry), so it runs regardless of analytics
  * opt-out. CI skips it entirely.
@@ -12,6 +13,8 @@ import { join } from 'node:path';
 import { carbon8Home } from '../carbon8-home.js';
 import { c } from '../colors.js';
 import { VERSION } from '../version.js';
+import { settleAtExit } from './index.js';
+import { request } from './request.js';
 import { isNewerVersion } from './semver.js';
 
 const FILE_NAME = 'update-check.json';
@@ -55,7 +58,7 @@ export function getUpdateNotice({ currentVersion = VERSION, stateDir = carbon8Ho
 export async function refreshUpdateCache({
   env = process.env,
   stateDir = carbon8Home(),
-  fetchImpl = fetch,
+  fetchImpl = request,
 } = {}) {
   try {
     if (env.CI !== undefined && env.CI !== '' && env.CI !== '0') return;
@@ -69,19 +72,23 @@ export async function refreshUpdateCache({
       // missing/corrupt cache — proceed to fetch
     }
     const base = env.CARBON8_API_BASE || 'https://carbon8.dev';
+    const exit = new AbortController();
+    const check = (async () => {
+      const res = await fetchImpl(`${base}/api/v1/cli/version`, {
+        signal: AbortSignal.any([exit.signal, AbortSignal.timeout(3000)]),
+      });
+      if (!res.ok) return undefined;
+      const { latest } = await res.json();
+      return typeof latest === 'string' ? latest : undefined;
+    })();
+    settleAtExit(check, exit);
     let latestVersion = priorLatestVersion;
     try {
-      const res = await fetchImpl(`${base}/api/v1/cli/version`, {
-        signal: AbortSignal.timeout(3000),
-      });
-      if (res.ok) {
-        const { latest } = await res.json();
-        if (typeof latest === 'string') {
-          latestVersion = latest;
-        }
-      }
+      latestVersion = (await check) ?? priorLatestVersion;
     } catch {
-      // Network error, timeout, bad JSON — latestVersion stays as prior or undefined
+      // The command ended first. That is not an attempt: the next command asks again.
+      if (exit.signal.aborted) return;
+      // Network error, timeout, bad JSON: latestVersion stays as prior or undefined
     }
     // Always persist checkedAt on every attempt (success or failure) to throttle retries.
     if (!existsSync(stateDir)) mkdirSync(stateDir, { recursive: true, mode: 0o700 });

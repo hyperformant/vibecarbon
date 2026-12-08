@@ -19,6 +19,8 @@ import {
   regionRoleDefaults,
   standbyStandIn,
 } from '../sizing.js';
+// For its dispatcher: a connection still opening is closed when the command ends.
+import '../fetch-retry.js';
 
 // The ports a firewall rule names, written once for every provider. They
 // are strings, as four of the five APIs carry a rule's port; Scaleway's rules
