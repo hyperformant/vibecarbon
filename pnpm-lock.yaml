@@ -51,7 +51,7 @@ importers:
         specifier: ^8.8.0
         version: 8.8.1
       undici:
-        specifier: ^8.14.1
+        specifier: ^8.12.4
         version: 8.14.1
       which:
         specifier: ^7.0.0
