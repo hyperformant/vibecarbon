@@ -14,7 +14,7 @@ ARG NODE_IMAGE=node:24-alpine3.25@sha256:c20202e30389495313c0525dea9595a486ff2b0
 # so a server pulls it from the registry once and a deploy ships only the
 # layers below that are this app's own. Written by carbon8, and the one
 # place the CLI looks for the base a deploy can pre-pull on a server.
-ARG RUNTIME_IMAGE=ghcr.io/hyperformant/node-runtime:24-alpine3.25-r1
+ARG RUNTIME_IMAGE=ghcr.io/hyperformant/node-runtime:24-alpine3.25-r1@sha256:d855ab0026603058e5184d27d0b8821bf813013ed2b3afcd876390abb26a6a54
 
 FROM ${NODE_IMAGE} AS builder
 
