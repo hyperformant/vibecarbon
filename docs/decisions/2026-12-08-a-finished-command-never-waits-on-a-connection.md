@@ -1,4 +1,4 @@
-# 2026-12-08: A finished command never waits on a connection that is still opening
+# 2026-12-08: A finished command never waits on a connection that is still opening (#778)
 
 While the site did not answer, every command sat for about 10 s after its
 last line (0.57.0, `carbon8 down -orphans`: 10.65 s, 0.11 s with telemetry
