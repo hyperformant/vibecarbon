@@ -22,6 +22,7 @@ import { createLeakLedger } from '../../../src/lib/destroy/leak-ledger.js';
 import { __resetStateProbesForTests, destroyStack, upStack } from '../../../src/lib/iac/index.js';
 import { __resetStatePassphraseForTests } from '../../../src/lib/state-passphrase.js';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const hasPulumi = pulumiOnPath();
@@ -62,7 +63,7 @@ type Cloud = {
   members?: Record<string, string[]>;
 };
 const readCloud = (): Cloud => JSON.parse(readFileSync(cloudFile, 'utf8'));
-const writeCloud = (cloud: Cloud) => writeFileSync(cloudFile, JSON.stringify(cloud));
+const writeCloud = (cloud: Cloud) => replaceFile(cloudFile, JSON.stringify(cloud));
 const latest = (stack: string) =>
   JSON.parse(readFileSync(stackFile(stack), 'utf8')).checkpoint.latest;
 
@@ -134,7 +135,7 @@ describe.runIf(hasPulumi || process.env.CI)(
       mkdirSync(backend);
       mkdirSync(projectDir);
       writeFileSync(join(projectDir, '.carbon8.json'), '{}\n');
-      writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
+      replaceFile(cloudFile, JSON.stringify({ next: 1, servers: {} }));
     });
     afterAll(() => {
       cleanupTempDir(root);

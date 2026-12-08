@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import * as pulumi from '@pulumi/pulumi';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const logged: string[] = [];
@@ -102,7 +103,7 @@ describe.runIf(hasPulumi || process.env.CI)('a Vultr instance gone from the clou
     mkdirSync(backend);
     mkdirSync(projectDir);
     writeFileSync(join(projectDir, '.carbon8.json'), '{}\n');
-    writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
+    replaceFile(cloudFile, JSON.stringify({ next: 1, servers: {} }));
   });
   afterAll(() => {
     cleanupTempDir(root);

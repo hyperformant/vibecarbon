@@ -43,6 +43,7 @@ import {
   __resetStatePassphraseForTests,
   statePassphraseFingerprint,
 } from '../../../src/lib/state-passphrase.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const realPulumi = (() => {
@@ -112,7 +113,7 @@ type Cloud = {
   things: Record<string, Record<string, unknown>>;
 };
 const readCloud = (): Cloud => JSON.parse(readFileSync(cloudFile, 'utf8'));
-const writeCloud = (c: Cloud) => writeFileSync(cloudFile, JSON.stringify(c));
+const writeCloud = (c: Cloud) => replaceFile(cloudFile, JSON.stringify(c));
 
 /** The token a server's user data carries. */
 const bootToken = (userData: string | undefined) => /k3s_token: (\S+)/.exec(userData ?? '')?.[1];
