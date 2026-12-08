@@ -5,7 +5,7 @@
  * script string. A string-accepting fake let fix round 3 ship a compose scale
  * that threw before its restore.
  */
-export const SSH_RUN_ARGV_ERROR = 'sshRun requires a non-empty argv array';
+const SSH_RUN_ARGV_ERROR = 'sshRun requires a non-empty argv array';
 
 /** Throw as ssh.js's sshRun does on a non-array argv. */
 export function assertSshRunArgv(argv: unknown): asserts argv is string[] {

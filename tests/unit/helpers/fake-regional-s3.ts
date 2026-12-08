@@ -14,7 +14,7 @@
  * `calls` logs `{ command, region, bucket }` (`HeadBucket`, no `Command`).
  */
 
-export type S3Call = { command: string; region: string; bucket?: string };
+type S3Call = { command: string; region: string; bucket?: string };
 
 type StoredBucket = {
   region: string;
@@ -53,7 +53,7 @@ function s3Error(name: string, status: number, message = name) {
 }
 
 /** `https://fsn1.your-objectstorage.com` → `fsn1`. Anything else is a test bug. */
-export function hetznerRegionOf(endpoint: string): string {
+function hetznerRegionOf(endpoint: string): string {
   const match = /^https:\/\/([a-z0-9-]+)\.your-objectstorage\.com\/?$/.exec(String(endpoint));
   if (!match) throw new Error(`fake-regional-s3: not a Hetzner endpoint: ${endpoint}`);
   return match[1];
@@ -240,5 +240,3 @@ export function createRegionalS3World() {
     module: { S3Client, ...commands },
   };
 }
-
-export type RegionalS3World = ReturnType<typeof createRegionalS3World>;
