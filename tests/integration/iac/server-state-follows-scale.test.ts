@@ -18,7 +18,7 @@
  * integration job installs the CLI pinned to the SDK version, and a missing
  * CLI there fails this test instead of skipping it.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pulumi from '@pulumi/pulumi';
@@ -28,6 +28,7 @@ import { importStackState } from '../../../src/lib/iac/index.js';
 import { retargetServerResource } from '../../../src/lib/iac/server-state.js';
 import { makeWorkspaceDir } from '../../../src/lib/iac/workspace-dir.js';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
 
 const hasPulumi = pulumiOnPath();
@@ -39,7 +40,7 @@ mkdirSync(backend);
 
 type Cloud = { next: number; servers: Record<string, { size: string; ip: string }> };
 const readCloud = (): Cloud => JSON.parse(readFileSync(cloudFile, 'utf-8'));
-const writeCloud = (c: Cloud) => writeFileSync(cloudFile, JSON.stringify(c));
+const writeCloud = (c: Cloud) => replaceFile(cloudFile, JSON.stringify(c));
 
 // The fake cloud's resource plugin, found on PATH (fakecloud/provider.mjs).
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), 'fakecloud');

@@ -29,6 +29,7 @@ import {
   statePassphraseFingerprint,
 } from '../../../src/lib/state-passphrase.js';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const hasPulumi = pulumiOnPath();
@@ -44,7 +45,7 @@ const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), 'fakecloud');
 type Server = { size: string; ip: string; power?: string };
 type Cloud = { next: number; servers: Record<string, Server>; stallResizes?: string[] };
 const readCloud = (): Cloud => JSON.parse(readFileSync(cloudFile, 'utf8'));
-const writeCloud = (c: Cloud) => writeFileSync(cloudFile, JSON.stringify(c));
+const writeCloud = (c: Cloud) => replaceFile(cloudFile, JSON.stringify(c));
 
 // The fake cloud's server is a server class, named, labelled and placed as a
 // provider's is, so the stop can name it.

@@ -35,6 +35,7 @@ import {
   statePassphraseFingerprint,
 } from '../../../src/lib/state-passphrase.js';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const hasPulumi = pulumiOnPath();
@@ -129,7 +130,7 @@ describe.runIf(hasPulumi || process.env.CI)('the first read of a stack (real eng
       join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
-    writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
+    replaceFile(cloudFile, JSON.stringify({ next: 1, servers: {} }));
   });
   afterAll(() => {
     cleanupTempDir(root);

@@ -49,7 +49,7 @@
  * fails with Vultr's own 404 body, as the bridged provider does
  * (lib/iac/vultr-gone-resources.js).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import * as provider from '@pulumi/pulumi/provider/index.js';
 import * as rpc from '@pulumi/pulumi/runtime/rpc.js';
 
@@ -60,7 +60,12 @@ const load = () => {
   cloud.things ??= {};
   return cloud;
 };
-const save = (cloud) => writeFileSync(file, JSON.stringify(cloud));
+// Replaced whole (tests/_shared/replace-file.ts): a test reads this file mid-up.
+const save = (cloud) => {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(cloud));
+  renameSync(tmp, file);
+};
 
 const SERVER = 'fakecloud:index:Server';
 const RESERVED_IP = 'fakecloud:index:ReservedIp';

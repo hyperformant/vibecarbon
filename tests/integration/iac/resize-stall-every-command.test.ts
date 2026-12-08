@@ -33,6 +33,7 @@ import {
   statePassphraseFingerprint,
 } from '../../../src/lib/state-passphrase.js';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 const hasPulumi = pulumiOnPath();
@@ -55,7 +56,7 @@ type Cloud = {
   releaseCreates?: string[];
 };
 const readCloud = (): Cloud => JSON.parse(readFileSync(cloudFile, 'utf8'));
-const writeCloud = (c: Cloud) => writeFileSync(cloudFile, JSON.stringify(c));
+const writeCloud = (c: Cloud) => replaceFile(cloudFile, JSON.stringify(c));
 const editCloud = (edit: (c: Cloud) => void) => {
   const cloud = readCloud();
   edit(cloud);

@@ -40,6 +40,7 @@ import {
   statePassphraseFingerprint,
 } from '../../../src/lib/state-passphrase.js';
 import { pulumiOnPath } from '../../_shared/pulumi-cli.js';
+import { replaceFile } from '../../_shared/replace-file.js';
 import { cleanupTempDir, createTempDir } from '../../_shared/temp-dir.js';
 
 // The fake cloud's server is a server class, as each provider's is.
@@ -195,7 +196,7 @@ describe.runIf(hasPulumi || process.env.CI)('the seal after an up (real engine)'
       join(projectDir, '.carbon8.json'),
       `${JSON.stringify({ stateEncryption: { fingerprint: statePassphraseFingerprint(PASSPHRASE) } })}\n`,
     );
-    writeFileSync(cloudFile, JSON.stringify({ next: 1, servers: {} }));
+    replaceFile(cloudFile, JSON.stringify({ next: 1, servers: {} }));
   });
   afterAll(() => {
     cleanupTempDir(root);
