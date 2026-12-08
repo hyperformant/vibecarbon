@@ -16,7 +16,7 @@
 # alpine or the binary hits a musl/libstdc++ mismatch at runtime. The tag in
 # NODE_RUNTIME_IMAGE names both (<node major>-alpine<alpine minor>-r<N>), and
 # the pins test holds all three to one minor.
-ARG NODE_IMAGE=node:24-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+ARG NODE_IMAGE=node:24-alpine3.25@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
 # BuildKit REJECTS `COPY --from=${NODE_IMAGE}` ("variable expansion is not
 # supported for --from"); a stage built FROM the global ARG is the workaround.
