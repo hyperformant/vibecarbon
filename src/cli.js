@@ -22,6 +22,7 @@ import { enterJsonMode, wantsJson, writeJson } from './lib/cli/json-mode.js';
 import { c, link } from './lib/colors.js';
 import { dbImageOverrideProblem, setDbImageWarningSink } from './lib/images.js';
 import { applyNetworkDefaults } from './lib/net-defaults.js';
+import { closeOpeningConnections } from './lib/opening-connections.js';
 import { perfEnabled, perfTimer } from './lib/perf.js';
 import { bootstrapOperatorEnv } from './lib/project.js';
 import { compareVersions, floorFor, parseVersion } from './lib/runtime-floors.js';
@@ -471,6 +472,8 @@ async function main() {
     // the once-guard makes this a no-op for them.
     printUpdateNotice({ leadingBlank: true });
     await settlePendingTelemetry();
+    // A request that timed out while connecting must not hold the exit either.
+    closeOpeningConnections();
     commandTimer.end();
     // After the total, so it never counts toward it: read back the first-boot
     // timing of any node this command provisioned (CARBON8_PERF only, one

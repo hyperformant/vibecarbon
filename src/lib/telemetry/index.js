@@ -10,6 +10,7 @@ import { projectConfigExists } from '../config.js';
 import { tierOrNull } from '../deploy/tier-registry.js';
 import { loadManifest } from '../project.js';
 import { VERSION } from '../version.js';
+import { request } from './request.js';
 import { sanitizeError } from './sanitize.js';
 import { getTelemetryState, isAnalyticsDisabled, markNoticeShown } from './state.js';
 
@@ -18,8 +19,8 @@ function apiBase(env) {
 }
 
 // In-flight telemetry POSTs, so the process can settle them (or abort them)
-// before exit instead of leaving undici holding the event loop open for up
-// to the 3s per-request timeout — see settlePendingTelemetry().
+// before exit and never wait on one: see settlePendingTelemetry(). The abort
+// only frees the process because request() closes the connection with it.
 const pendingPosts = new Set();
 
 /**
@@ -68,16 +69,27 @@ function post(path, payload, { env, fetchImpl }) {
     body: JSON.stringify(payload),
     signal,
   });
-  const entry = { promise, controller };
-  pendingPosts.add(entry);
-  const untrack = () => pendingPosts.delete(entry);
-  promise.then(untrack, untrack);
+  settleAtExit(promise, controller);
   return promise;
 }
 
 /**
- * Let any in-flight telemetry POSTs (event or crash) finish, or abort them
- * once `graceMs` elapses — whichever comes first. Called from cli.js right
+ * Hand a background request to settlePendingTelemetry(): the exit path waits
+ * for it briefly, then aborts `controller`.
+ *
+ * @param {Promise<unknown>} promise
+ * @param {AbortController} controller
+ */
+export function settleAtExit(promise, controller) {
+  const entry = { promise, controller };
+  pendingPosts.add(entry);
+  const untrack = () => pendingPosts.delete(entry);
+  promise.then(untrack, untrack);
+}
+
+/**
+ * Let any in-flight telemetry POSTs (event or crash) and the update check
+ * finish, or abort them once `graceMs` elapses, whichever comes first. Called from cli.js right
  * before exit so an unreachable telemetry host can never add up to 3s of
  * hang to an otherwise-instant command. Never throws/rejects.
  *
@@ -116,7 +128,7 @@ export async function settlePendingTelemetry({ graceMs = 250 } = {}) {
  */
 export function recordCommandStart(
   command,
-  { env = process.env, cwd = process.cwd(), stateDir = undefined, fetchImpl = fetch } = {},
+  { env = process.env, cwd = process.cwd(), stateDir = undefined, fetchImpl = request } = {},
 ) {
   try {
     if (isAnalyticsDisabled(env, stateDir)) return;
@@ -139,7 +151,7 @@ export function recordCommandStart(
 export async function reportCrash(
   command,
   error,
-  { env = process.env, cwd = process.cwd(), stateDir = undefined, fetchImpl = fetch } = {},
+  { env = process.env, cwd = process.cwd(), stateDir = undefined, fetchImpl = request } = {},
 ) {
   try {
     if (isAnalyticsDisabled(env, stateDir)) return;

@@ -33,6 +33,8 @@ import {
   pushThroughHooks,
 } from './project-git.js';
 import { GITHUB_REF_FILES, recordInstalledFile, writeGitHubRefs } from './template-edits.js';
+// For its dispatcher: a connection still opening is closed when the command ends.
+import './fetch-retry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

@@ -8,8 +8,9 @@
  * the source of most "fetch failed" errors.
  */
 
-import { Agent, setGlobalDispatcher } from 'undici';
+import { Agent, buildConnector, setGlobalDispatcher } from 'undici';
 import { progressLog } from './cli/progress.js';
+import { trackOpening } from './opening-connections.js';
 
 // Install once per process. Subsequent imports are no-ops (ES modules run
 // top-level code exactly once). Tune connections for our fan-out: deploys
@@ -21,6 +22,8 @@ setGlobalDispatcher(
     keepAliveMaxTimeout: 60_000,
     connections: 16, // per-origin cap
     pipelining: 1, // conservative — not all APIs tolerate pipelining
+    // undici's own connector, with each socket remembered until it has opened.
+    connect: trackOpening(buildConnector({})),
   }),
 );
 

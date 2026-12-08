@@ -14,6 +14,8 @@
 
 import { pollUntil } from '../retry.js';
 import { refusalReason } from './base.js';
+// For its dispatcher: a connection still opening is closed when the command ends.
+import '../fetch-retry.js';
 
 /**
  * DELETE a server; refuse unless the answer is ok or a 404 (already gone);
