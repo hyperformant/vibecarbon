@@ -21,6 +21,8 @@
 
 import { isK8sTier, tierOrNull } from './deploy/tier-registry.js';
 import { activateImageSet, bundledImageSet, PRE_CHANNEL_KUBERNETES } from './images.js';
+// For its dispatcher: a connection still opening is closed when the command ends.
+import './fetch-retry.js';
 
 /** Fixed at the top of the file so a CLI never fetches a location it was handed. */
 export const CHANNEL_URL =

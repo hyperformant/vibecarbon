@@ -67,6 +67,8 @@ import { checkRemoteContainers } from './lib/status/remote-containers.js';
 import { checkTls, formatTlsLines } from './lib/status/tls-row.js';
 import { deriveComposeProjectName } from './lib/subnet.js';
 import { VERSION } from './lib/version.js';
+// For its dispatcher: a connection still opening is closed when the command ends.
+import './lib/fetch-retry.js';
 
 /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string, examples?: Array<{ command: string, description?: string }> }} */
 const SPEC = {

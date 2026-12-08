@@ -26,6 +26,8 @@ import {
   readOperatorVar,
 } from './operator-env.js';
 import { describeCredentialSource, setEnvVar } from './project.js';
+// For its dispatcher: a connection still opening is closed when the command ends.
+import './fetch-retry.js';
 
 /**
  * Probe a provider API with a credential and read the answer.

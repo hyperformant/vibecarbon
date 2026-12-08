@@ -15,7 +15,8 @@
  */
 
 import tls from 'node:tls';
-import { Agent, Response, fetch as undiciFetch } from 'undici';
+import { Agent, buildConnector, Response, fetch as undiciFetch } from 'undici';
+import { trackOpening } from '../opening-connections.js';
 import { readOperatorVar } from '../operator-env.js';
 import { makePublicDnsLookup, resolvePublicA } from './public-dns-lookup.js';
 import { stagingProbeCa } from './staging-ca.js';
@@ -115,7 +116,9 @@ async function readCapped(body, url) {
 export async function fetchPublicDomain(url, init = {}, { port, ...opts } = {}) {
   const target = new URL(url);
   if (port) target.port = String(port);
-  const dispatcher = new Agent({ connect: publicProbeConnect(target.hostname, opts) });
+  // destroy() below leaves a connection that is still opening: cli.js closes it.
+  const connect = buildConnector(publicProbeConnect(target.hostname, opts));
+  const dispatcher = new Agent({ connect: trackOpening(connect) });
   try {
     const res = await undiciFetch(target, { ...init, dispatcher });
     const body = NULL_BODY_STATUS.has(res.status) ? null : await readCapped(res.body, url);

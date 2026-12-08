@@ -22,6 +22,7 @@ import { enterJsonMode, wantsJson, writeJson } from './lib/cli/json-mode.js';
 import { c, link } from './lib/colors.js';
 import { dbImageOverrideProblem, setDbImageWarningSink } from './lib/images.js';
 import { applyNetworkDefaults } from './lib/net-defaults.js';
+import { closeOpeningConnections } from './lib/opening-connections.js';
 import { perfEnabled, perfTimer } from './lib/perf.js';
 import { bootstrapOperatorEnv } from './lib/project.js';
 import { compareVersions, floorFor, parseVersion } from './lib/runtime-floors.js';
@@ -155,6 +156,15 @@ export const KNOWN_COMMANDS = [
   'access',
   'telemetry',
 ];
+
+/**
+ * Whether a run of `command` may be reported to telemetry: a command the CLI
+ * has, other than `telemetry` itself (opting out must not phone home).
+ * @param {string | undefined} command
+ */
+export function reportsTelemetry(command) {
+  return command !== 'telemetry' && KNOWN_COMMANDS.includes(command);
+}
 
 const GLOBAL_EXAMPLES = [
   { description: 'Not sure what to do next?', commands: ['carbon8 ?'] },
@@ -292,9 +302,11 @@ async function main() {
   const commandTimer = perfTimer(`cli.${command}.total`);
 
   // Anonymous usage event + async update-check refresh. Both are
-  // fire-and-forget, throw-proof, and disabled in CI — see
+  // fire-and-forget, throw-proof, and disabled in CI. See
   // src/lib/telemetry/ and https://carbon8.dev/docs/telemetry
-  if (command !== 'telemetry') recordCommandStart(command);
+  // Only a known command is reported: the first word of anything else is
+  // whatever the user typed, and that page promises no arguments are sent.
+  if (reportsTelemetry(command)) recordCommandStart(command);
   refreshUpdateCache();
 
   try {
@@ -450,7 +462,7 @@ async function main() {
       }
     }
   } catch (error) {
-    await reportCrash(command, error);
+    if (reportsTelemetry(command)) await reportCrash(command, error);
     throw error; // preserve today's failure behavior exactly
   } finally {
     // First, so a command that threw still leaves its changes in the bucket.
@@ -471,6 +483,8 @@ async function main() {
     // the once-guard makes this a no-op for them.
     printUpdateNotice({ leadingBlank: true });
     await settlePendingTelemetry();
+    // A request that timed out while connecting must not hold the exit either.
+    closeOpeningConnections();
     commandTimer.end();
     // After the total, so it never counts toward it: read back the first-boot
     // timing of any node this command provisioned (CARBON8_PERF only, one

@@ -28,8 +28,14 @@ vi.mock('node:fs', () => ({
   readlinkSync: (p: string) => state.readlinkSync(p),
 }));
 
-const { findPortListeners, getProcessGroup, isOwnedByProject, reclaimPort, reclaimOrphanPorts } =
-  await import('../../../src/lib/orphan.js');
+const {
+  findLiveDevSession,
+  findPortListeners,
+  getProcessGroup,
+  isOwnedByProject,
+  reclaimPort,
+  reclaimOrphanPorts,
+} = await import('../../../src/lib/orphan.js');
 
 type Proc = {
   pid: number;
@@ -37,6 +43,8 @@ type Proc = {
   pgid: number;
   port: number;
   dieOn?: 'SIGTERM' | 'SIGKILL' | 'never';
+  ppid?: number; // default 1: reparented to init, as an orphan is
+  command?: string; // default: a Vite server
 };
 
 /** Wires execFileSync/readlinkSync/process.kill around an in-memory table. */
@@ -55,7 +63,8 @@ function installProcs(procs: Proc[]) {
     if (cmd === 'ps') {
       const pid = Number(args[args.indexOf('-p') + 1]);
       const proc = procs.find((p) => p.pid === pid);
-      if (!proc) throw new Error('no such process');
+      if (!proc || !alive.has(pid)) throw new Error('no such process');
+      if (args.includes('args=')) return `${proc.ppid ?? 1} ${proc.command ?? 'node vite'}\n`;
       return `${proc.pgid}\n`;
     }
     throw new Error(`unexpected execFileSync: ${cmd} ${args.join(' ')}`);
@@ -176,8 +185,60 @@ describe('isOwnedByProject', () => {
   });
 });
 
+describe('findLiveDevSession', () => {
+  const project = '/home/dev/myproject';
+  // The tree `carbon8 up` leaves running: dev.js -> npx -> the Vite server.
+  const session = (devCommand: string): Proc[] => [
+    { pid: 100, cwd: project, pgid: 100, port: 0, ppid: 50, command: devCommand },
+    { pid: 200, cwd: project, pgid: 200, port: 0, ppid: 100, command: 'npm exec vite' },
+    { pid: 201, cwd: project, pgid: 200, port: 5173, ppid: 200, command: 'node vite' },
+  ];
+
+  it.each([
+    'node scripts/dev.js',
+    '/usr/bin/node /home/dev/myproject/scripts/dev.js --server-only',
+  ])('finds the dev.js a port holder descends from: %s', (devCommand) => {
+    installProcs(session(devCommand));
+    expect(findLiveDevSession(201)).toBe(100);
+  });
+
+  it('is null for a holder reparented to init, which is what an orphan is', () => {
+    installProcs([{ pid: 201, cwd: project, pgid: 200, port: 5173 }]);
+    expect(findLiveDevSession(201)).toBeNull();
+  });
+
+  it.each(['node myscripts/dev.js', 'node scripts/dev.json', 'node scripts/dev.js.bak'])(
+    'does not take %s for the dev runner',
+    (devCommand) => {
+      installProcs(session(devCommand));
+      expect(findLiveDevSession(201)).toBeNull();
+    },
+  );
+
+  it('is null when ps cannot answer', () => {
+    state.execFileSync = () => {
+      throw new Error('ps: not found');
+    };
+    expect(findLiveDevSession(201)).toBeNull();
+  });
+});
+
 describe('reclaimPort', () => {
   const project = '/home/dev/myproject';
+
+  it('leaves a running dev session alone and names its dev.js under `live`', async () => {
+    const { alive, killSpy } = installProcs([
+      { pid: 100, cwd: project, pgid: 100, port: 0, ppid: 50, command: 'node scripts/dev.js' },
+      { pid: 201, cwd: project, pgid: 200, port: 5173, ppid: 100 },
+    ]);
+
+    const result = await reclaimPort(5173, project, FAST);
+
+    expect(result).toEqual({ killed: [], foreign: [], live: [100], freed: false });
+    expect(alive.has(201)).toBe(true);
+    expect(killSpy).not.toHaveBeenCalledWith(-200, expect.anything());
+    expect(killSpy).not.toHaveBeenCalledWith(201, expect.anything());
+  });
 
   it("kills the process group of this project's orphan and reports it freed", async () => {
     const { alive, killSpy } = installProcs([
@@ -228,7 +289,7 @@ describe('reclaimPort', () => {
 
     const result = await reclaimPort(5373, project, FAST);
 
-    expect(result).toEqual({ killed: [], foreign: [], freed: false });
+    expect(result).toEqual({ killed: [], foreign: [], live: [], freed: false });
     // No signal of any kind was sent.
     expect(killSpy).not.toHaveBeenCalled();
   });
@@ -330,5 +391,19 @@ describe('reclaimOrphanPorts', () => {
 
     expect(result.reclaimed).toEqual([{ name: 'Vite', port: 5373, killed: [1234] }]);
     expect(result.remaining).toEqual([{ name: 'API', port: 3200 }]);
+  });
+
+  it('reports each running session once, however many of its ports conflict', async () => {
+    const reclaim = vi.fn(async () => ({ killed: [], foreign: [], live: [100], freed: false }));
+    const result = await reclaimOrphanPorts(
+      [
+        { name: 'Vite', port: 5173 },
+        { name: 'API', port: 3000 },
+      ],
+      '/home/dev/myproject',
+      { reclaim, recheck: async () => true },
+    );
+    expect(result.live).toEqual([100]);
+    expect(result.reclaimed).toEqual([]);
   });
 });
