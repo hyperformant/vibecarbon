@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeSecretFile } from './command.js';
+import { runCommand, writeSecretFile } from './command.js';
 import { readProjectConfigFile } from './config.js';
 import { operatorSecretKeys } from './config-registry.js';
 import { formatDotenvLine, parseDotenv, readEnvFiles } from './dotenv.js';
@@ -14,17 +14,60 @@ import { formatDotenvLine, parseDotenv, readEnvFiles } from './dotenv.js';
 // PACKAGE MANAGER DETECTION
 // ============================================================================
 
+/** Lock files in probe order, each with the package manager that writes it. */
+const LOCKFILES = [
+  ['pnpm-lock.yaml', 'pnpm'],
+  ['bun.lock', 'bun'],
+  ['bun.lockb', 'bun'],
+  ['package-lock.json', 'npm'],
+];
+
 /**
- * Detect the package manager used by a project.
- * Checks lock files first, then package.json packageManager field, falls back to npm.
+ * Which of `files` git tracks in `cwd`. Empty outside a git tree, without
+ * git, or on any failure: the caller then falls back to probe order.
+ * @param {string} cwd
+ * @param {string[]} files
+ * @returns {Set<string>}
+ */
+function trackedByGit(cwd, files) {
+  if (!existsSync(join(cwd, '.git'))) return new Set();
+  try {
+    const out = runCommand(['git', 'ls-files', '--', ...files], {
+      cwd,
+      silent: true,
+      // An inherited GIT_DIR would answer for the host repo. See gitSafeEnv.
+      cleanEnv: true,
+    });
+    return new Set(String(out).split('\n').filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Detect the package manager used by a project: its lock file, then the
+ * package.json `packageManager` field, then npm.
+ *
+ * A project holding lock files of two managers uses the one git tracks. The
+ * other is what a stray `pnpm <script>` or `npm install` left behind, and
+ * following it would run every dev script with the wrong tool. With no such
+ * answer (no git, both tracked, neither tracked) probe order decides.
+ * Why: docs/decisions/2026-12-08-the-lock-file-git-tracks-names-the-package-manager.md
  *
  * @param {string} [cwd] - Working directory (defaults to process.cwd())
  * @returns {'npm'|'pnpm'|'bun'}
  */
 export function detectPackageManager(cwd = process.cwd()) {
-  if (existsSync(join(cwd, 'pnpm-lock.yaml'))) return 'pnpm';
-  if (existsSync(join(cwd, 'bun.lock')) || existsSync(join(cwd, 'bun.lockb'))) return 'bun';
-  if (existsSync(join(cwd, 'package-lock.json'))) return 'npm';
+  const present = LOCKFILES.filter(([file]) => existsSync(join(cwd, file)));
+  if (new Set(present.map(([, pm]) => pm)).size > 1) {
+    const tracked = trackedByGit(
+      cwd,
+      present.map(([file]) => file),
+    );
+    const owners = new Set(present.filter(([file]) => tracked.has(file)).map(([, pm]) => pm));
+    if (owners.size === 1) return /** @type {'npm'|'pnpm'|'bun'} */ ([...owners][0]);
+  }
+  if (present.length > 0) return /** @type {'npm'|'pnpm'|'bun'} */ (present[0][1]);
 
   const pkgPath = join(cwd, 'package.json');
   if (existsSync(pkgPath)) {

@@ -89,6 +89,47 @@ export function getProcessGroup(pid) {
 }
 
 /**
+ * Parent pid and command line of a process, or null on failure.
+ * @param {number} pid
+ * @returns {{ ppid: number, command: string } | null}
+ */
+function getParentAndCommand(pid) {
+  if (!isUnix()) return null;
+  try {
+    const out = execFileSync('ps', ['-o', 'ppid=', '-o', 'args=', '-p', String(pid)], RUN_OPTS);
+    const match = out.trim().match(/^(\d+)\s+(.*)$/s);
+    return match ? { ppid: Number(match[1]), command: match[2] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The template's dev runner as it appears on a command line. */
+const DEV_SCRIPT_RE = /(^|[\s/])scripts\/dev\.js(\s|$)/;
+
+/**
+ * The running dev session a port holder belongs to: the pid of the
+ * `scripts/dev.js` it descends from, or null when there is none.
+ *
+ * dev.js starts Vite and the API in their own process groups, so they outlive
+ * it when its terminal closes. A holder with no dev.js above it is that
+ * orphan. A holder whose dev.js still runs is a session someone is using, in
+ * another terminal or started by an agent, and it is never killed.
+ * @param {number} pid
+ * @returns {number | null}
+ */
+export function findLiveDevSession(pid) {
+  let current = pid;
+  for (let depth = 0; depth < 10 && current > 1; depth++) {
+    const info = getParentAndCommand(current);
+    if (!info) return null;
+    if (DEV_SCRIPT_RE.test(info.command)) return current;
+    current = info.ppid;
+  }
+  return null;
+}
+
+/**
  * True iff the process's working directory resolves to `projectCwd` or a
  * subdirectory of it.
  * @param {number} pid
@@ -132,24 +173,32 @@ function signal(target, sig) {
  * Finds the listeners on `port`, keeps only those whose working directory
  * belongs to `projectCwd`, and kills each owned holder's process group
  * (SIGTERM, then SIGKILL after a grace period). Foreign holders are reported
- * but never touched.
+ * but never touched, and neither is a holder that belongs to a running dev
+ * session: `live` names those sessions (see findLiveDevSession).
  *
  * @param {number} port
  * @param {string} projectCwd
  * @param {{ graceMs?: number, intervalMs?: number }} [opts]
- * @returns {Promise<{ killed: number[], foreign: number[], freed: boolean }>}
+ * @returns {Promise<{ killed: number[], foreign: number[], live: number[], freed: boolean }>}
  */
 export async function reclaimPort(port, projectCwd, { graceMs = 2000, intervalMs = 100 } = {}) {
   const listeners = findPortListeners(port);
-  if (listeners.length === 0) return { killed: [], foreign: [], freed: false };
+  if (listeners.length === 0) return { killed: [], foreign: [], live: [], freed: false };
 
   const owned = [];
   const foreign = [];
+  const sessions = new Set();
   for (const pid of listeners) {
-    if (isOwnedByProject(pid, projectCwd)) owned.push(pid);
-    else foreign.push(pid);
+    if (!isOwnedByProject(pid, projectCwd)) {
+      foreign.push(pid);
+      continue;
+    }
+    const session = findLiveDevSession(pid);
+    if (session) sessions.add(session);
+    else owned.push(pid);
   }
-  if (owned.length === 0) return { killed: [], foreign, freed: false };
+  const live = [...sessions];
+  if (owned.length === 0) return { killed: [], foreign, live, freed: false };
 
   // Prefer group-targeted kills so the whole dev.js → vite/tsx tree dies in
   // one shot; fall back to the bare pid if we can't resolve a pgid.
@@ -181,7 +230,7 @@ export async function reclaimPort(port, projectCwd, { graceMs = 2000, intervalMs
 
   const killed = owned.filter((pid) => !isAlive(pid));
   const freed = !findPortListeners(port).length;
-  return { killed, foreign, freed };
+  return { killed, foreign, live, freed };
 }
 
 /**
@@ -194,28 +243,33 @@ export async function reclaimPort(port, projectCwd, { graceMs = 2000, intervalMs
  * the caller can fall back to offset-bumping for just those.
  *
  * Each port is re-checked after reclaim because killing one orphan's process
- * group can free a sibling port in the same dev tree.
+ * group can free a sibling port in the same dev tree. `live` lists the running
+ * dev sessions of this project found holding a port: the caller must stop
+ * there, because a second copy on shifted ports would recreate the containers
+ * the first one is using.
  *
  * @param {PortConflict[]} conflicts
  * @param {string} projectCwd
  * @param {{
- *   reclaim?: (port: number, cwd: string) => Promise<{ killed: number[], foreign: number[], freed: boolean }>,
+ *   reclaim?: (port: number, cwd: string) => Promise<{ killed: number[], foreign: number[], live?: number[], freed: boolean }>,
  *   recheck: (port: number) => Promise<boolean>,
  *   onReclaim?: (conflict: PortConflict, result: { killed: number[] }) => void,
  * }} deps
- * @returns {Promise<{ reclaimed: Array<PortConflict & { killed: number[] }>, remaining: PortConflict[] }>}
+ * @returns {Promise<{ reclaimed: Array<PortConflict & { killed: number[] }>, remaining: PortConflict[], live: number[] }>}
  */
 export async function reclaimOrphanPorts(conflicts, projectCwd, deps) {
   const { reclaim = reclaimPort, recheck, onReclaim } = deps;
   const reclaimed = [];
   const remaining = [];
+  const live = new Set();
   for (const conflict of conflicts) {
     const result = await reclaim(conflict.port, projectCwd);
+    for (const pid of result.live ?? []) live.add(pid);
     if (result.killed.length > 0) {
       reclaimed.push({ ...conflict, killed: result.killed });
       onReclaim?.(conflict, result);
     }
     if (await recheck(conflict.port)) remaining.push(conflict);
   }
-  return { reclaimed, remaining };
+  return { reclaimed, remaining, live: [...live] };
 }

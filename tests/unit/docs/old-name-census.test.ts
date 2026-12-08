@@ -14,16 +14,6 @@ const OLD_NAME = ['vibe', 'carbon'].join('');
 const KEEPS_THE_OLD_NAME = [
   // The record of the rename.
   'docs/decisions/2026-12-06-the-product-is-carbon8.md',
-  // Image build inputs: a change moves a pinned fingerprint and needs the
-  // image rebuilt and published. package.json's repository.url moves with
-  // their source label (tests/unit/deploy/oci-image-metadata.test.ts).
-  'docker/carbon-autoscaler/Dockerfile',
-  'docker/node-runtime/Dockerfile',
-  'docker/postgres-walg/Dockerfile',
-  'docker/postgres-walg/db-entrypoint.sh',
-  'docker/postgres-walg/postgresql.conf',
-  'docker/wal-g/Dockerfile',
-  'package.json',
   // Releases up to v0.56.0 fetch the version channel under the old repo name.
   'scripts/version-channel.mjs',
   'tests/unit/lib/version-channel-lines.test.ts',
@@ -54,6 +44,13 @@ const lines = (text: string) => text.split('\n').filter(Boolean);
 describe('the old product name', () => {
   it('is in no tracked file but the listed ones', () => {
     expect(lines(git('grep', '-il', OLD_NAME)).sort()).toEqual([...KEEPS_THE_OLD_NAME].sort());
+  });
+
+  // The CLI banner spelled it with spaces between the letters, which the
+  // search above cannot see, and 0.57.0 shipped with the old banner.
+  it('is not spelled with anything between its letters either', () => {
+    const spaced = [...OLD_NAME].join('[^a-z0-9]+');
+    expect(lines(git('grep', '-ilE', spaced))).toEqual([]);
   });
 
   it('is in no tracked path', () => {

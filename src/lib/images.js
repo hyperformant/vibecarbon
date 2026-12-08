@@ -13,16 +13,16 @@
 // already has. Reset to -r1 when PostgreSQL or wal-g moves. The major stays 17:
 // data and wal-g backups do not cross majors, so 18 is a data migration.
 export const DB_IMAGE = 'ghcr.io/hyperformant/postgres';
-export const DB_IMAGE_TAG = '17.12-walg3.0.9-r1';
+export const DB_IMAGE_TAG = '17.12-walg3.0.9-r2';
 
 // sha256 fingerprint of docker/postgres-walg's inputs (every file there but
 // README.md; see tests/unit/deploy/db-image-fingerprint.test.ts for the exact
 // hashing). Changing any input fails that test until you bump the -r revision
 // in DB_IMAGE_TAG above AND paste the new hash here: a deliberate two-line edit.
 export const DB_IMAGE_INPUTS_SHA256 =
-  '42a35831bed489ff75dd3f3049882c307de731f7d8e70247dc67e9bfabd43219';
+  '7e256e8fb774322947b992de0c6ffe0e7caa8e2802df26a37095f8d8aea2e408';
 
-/** @returns {string} e.g. "ghcr.io/hyperformant/postgres:17.12-walg3.0.9-r1" */
+/** @returns {string} e.g. "ghcr.io/hyperformant/postgres:17.12-walg3.0.9-r2" */
 export function dbImageRef() {
   return `${DB_IMAGE}:${DB_IMAGE_TAG}`;
 }
@@ -140,7 +140,7 @@ export function localComposeEnv(base = process.env) {
 // carbon/Dockerfile; release.yml checks both. `pnpm node:sync` rewrites the
 // major when .nvmrc moves; `pnpm node-runtime:build-local` builds a test tag.
 // biome-ignore format: publish-node-runtime-image.yml and scripts/sync-node-version.js read this declaration as one line
-export const NODE_RUNTIME_IMAGE = 'ghcr.io/hyperformant/node-runtime:24-alpine3.24-r4@sha256:6c978b9ad81f07c6600dd65245b27a96c063486fed798f68c48bc526d954b933';
+export const NODE_RUNTIME_IMAGE = 'ghcr.io/hyperformant/node-runtime:24-alpine3.24-r5@sha256:b72d4c420ca5d499b8eb185882e23de1cc56ab6334fa2151696af876c4d513a9';
 
 // sha256 fingerprint of docker/node-runtime's inputs (every file there but
 // README.md; tests/unit/deploy/node-runtime-image-fingerprint.test.ts has the
@@ -148,7 +148,7 @@ export const NODE_RUNTIME_IMAGE = 'ghcr.io/hyperformant/node-runtime:24-alpine3.
 // fails that test until the hash AND the -r revision move together (and the
 // carbon/Dockerfile copy with them).
 export const NODE_RUNTIME_INPUTS_SHA256 =
-  'e1cbf36d9940e043bb9cb3313c039e22326ed0448faca81148ea1a0c29c64375';
+  'cade451d0cdaa920e7d932e72c740d80fe14e567dc0cb9c2f9991e1471203638';
 
 // Single source of truth for the pre-published carbon-autoscaler image
 // (src/autoscaler/). Built once per version by
@@ -169,9 +169,10 @@ export const CARBON_AUTOSCALER_IMAGE = 'ghcr.io/hyperformant/carbon-autoscaler';
 //   0.1.7: Scaleway attaches the Private Network before power-on; a create
 //          whose firewall lookup fails is refused on every provider.
 //   0.1.8: health over HTTP on 127.0.0.1:8087; the Deployment's probes need it.
-export const CARBON_AUTOSCALER_TAG = '0.1.8';
+//   0.1.9: the product's new name in the OCI LABELs (the config digest moves).
+export const CARBON_AUTOSCALER_TAG = '0.1.9';
 
-/** @returns {string} e.g. "ghcr.io/hyperformant/carbon-autoscaler:0.1.8" */
+/** @returns {string} e.g. "ghcr.io/hyperformant/carbon-autoscaler:0.1.9" */
 export function carbonAutoscalerImageRef() {
   return `${CARBON_AUTOSCALER_IMAGE}:${CARBON_AUTOSCALER_TAG}`;
 }
