@@ -570,17 +570,6 @@ async function bootstrap(cliArgs) {
             },
           });
         },
-        displayName: ({ results }) => {
-          if (displayName) return Promise.resolve(displayName);
-          return p.text({
-            message: 'Display name (shown in browser titles, PWA install, and emails):',
-            initialValue: titleizeSlug(results.name ?? projectName ?? ''),
-            validate: (value) => {
-              const err = validateDisplayName(value);
-              if (err) return err;
-            },
-          });
-        },
         adminEmail: () => {
           if (adminEmail) return Promise.resolve(adminEmail);
           return p.text({
@@ -636,7 +625,6 @@ async function bootstrap(cliArgs) {
     );
 
     projectName = project.name;
-    displayName = project.displayName;
     adminEmail = project.adminEmail;
     adminPassword = project.adminPassword;
     packageManager = project.packageManager;
@@ -676,8 +664,8 @@ async function bootstrap(cliArgs) {
     }
   }
 
-  // Non-interactive runs (and interactive runs that pre-supplied everything)
-  // may not have picked a display name; derive one from the slug.
+  // No display name prompt, to keep create short: the name comes from the slug
+  // unless -display-name is passed.
   if (!displayName) displayName = titleizeSlug(projectName);
 
   // projectDir is the full path where files are created.
