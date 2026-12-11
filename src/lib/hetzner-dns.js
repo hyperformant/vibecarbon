@@ -59,8 +59,12 @@ async function awaitAction(apiToken, action) {
     }
     if (current.status === 'success') return;
     if (Date.now() >= deadline) {
-      throw new Error(
-        `Hetzner DNS action ${action.id} did not finish within ${ACTION_DEADLINE_MS / 1000}s`,
+      // timedOut: the action may still land, so scale's readDnsMove must not read the record as never moved.
+      throw Object.assign(
+        new Error(
+          `Hetzner DNS action ${action.id} did not finish within ${ACTION_DEADLINE_MS / 1000}s`,
+        ),
+        { timedOut: true },
       );
     }
     await new Promise((resolve) => setTimeout(resolve, ACTION_POLL_MS));

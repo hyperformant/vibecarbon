@@ -79,6 +79,8 @@ export async function fetchWithRetry(url, init = {}) {
       // stream where applicable.
       lastErr = new Error(`HTTP ${response.status} on ${url}`);
       lastErr.status = response.status;
+      // A gateway or request timeout: the request may still have been applied.
+      lastErr.timedOut = response.status === 408 || response.status === 504;
     } catch (err) {
       if (!isTransientNetworkError(err)) throw err;
       lastErr = err;
