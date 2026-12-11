@@ -150,7 +150,7 @@ Net lines are estimates. "Proof" is what has to pass beyond lint and unit.
 | Bare authenticated request and "delete, 404 is gone" | 70 | Widen the pagination sweep's regex in the same change. Do not fold into `apiRequest`: the direct calls omit a header on purpose |
 | Tag label helpers, four copies | 60 | Re-export from each provider so importers do not change |
 | Guided-setup `getApiToken` and `getS3Credentials` bodies | 95 | Reverses where #512 chose to stop; move the prompt-guard mutation probes |
-| DNS record read and delete helpers | 85 | Leave `deleteApexAndWildcard` (Scaleway is sequential on purpose) |
+| DNS record read and delete helpers | 85 | Every backend takes `deleteDomainRecord` from `dnsBackend` (2026-12-10) |
 | `waitForServer` loop | 55 | Linode keeps its override |
 | IaC program preamble and output mapping, eight programs | 60 | Leave firewall rule text: it would replace live firewalls |
 | Delete-by-name result shape, lazy-import statics, `getServerSummary`, key normalise, catalog tail, app-key revoke, ASCII map, `listServers` | 250 | Small, one pull request each or grouped by file |
@@ -223,7 +223,7 @@ Every new shared test helper gets a row in the helper registry test.
   deliberate.
 - Hooks and secret-scan rules mirrored into `carbon/`: held in step by tests.
 - Hetzner's compute sweep, until it has tests.
-- Per-backend `HA_TTL`, `deleteApexAndWildcard`, DNS page walks.
+- Per-backend `HA_TTL`, DNS page walks.
 - Vendored `components/ui`, Launch UI sections, data tables, the OpenAPI
   literal, compose overlays, per-add-on twins under `services/`.
 - Workflow setup steps and secret env blocks.

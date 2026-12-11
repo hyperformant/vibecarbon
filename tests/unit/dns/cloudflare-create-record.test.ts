@@ -87,20 +87,18 @@ describe('Cloudflare createDNSRecord', () => {
 });
 
 describe('Cloudflare setup never reports success past a refused write', () => {
-  it('setupSimple with a 403 fails and never prints "DNS records created"', async () => {
+  it('setupSimple with a 403 fails and never prints "DNS record created"', async () => {
     fetchMock.mockResolvedValueOnce(listEmpty()).mockResolvedValueOnce(forbidden());
     const result = await setupSimple('t', 'zone', 'app.example.com', '203.0.113.9');
     expect(result.success).toBe(false);
-    expect(stops.join('\n')).not.toMatch(/DNS records created/);
+    expect(stops.join('\n')).not.toMatch(/DNS record created/);
   });
 
-  it('a free-plan health-check refusal warns and keeps the records: setupHA still succeeds', async () => {
+  it('an unpaid-plan health-check refusal warns and keeps the record: setupHA still succeeds', async () => {
     const warn = vi.spyOn(p.log, 'warn').mockImplementation(() => {});
     fetchMock
       .mockResolvedValueOnce(listEmpty())
       .mockResolvedValueOnce(json(200, { success: true, result: { id: '1' } }))
-      .mockResolvedValueOnce(listEmpty())
-      .mockResolvedValueOnce(json(200, { success: true, result: { id: '2' } }))
       .mockResolvedValueOnce(forbidden())
       .mockResolvedValueOnce(json(200, { success: true, result: { id: 'hc2' } }));
     const result = await setupHA('t', 'zone', 'app.example.com', [
@@ -110,8 +108,8 @@ describe('Cloudflare setup never reports success past a refused write', () => {
     expect(result.success).toBe(true);
     // The second check is attempted independently of the first one's refusal,
     // under the name the caller gave it (the name destroy deletes).
-    expect(fetchMock).toHaveBeenCalledTimes(6);
-    expect(JSON.parse(fetchMock.mock.calls[5][1].body)).toMatchObject({
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toMatchObject({
       name: 'b-health',
       address: '203.0.113.2',
     });
@@ -127,8 +125,6 @@ describe('Cloudflare setup never reports success past a refused write', () => {
     fetchMock
       .mockResolvedValueOnce(listEmpty())
       .mockResolvedValueOnce(json(200, { success: true, result: { id: '1' } }))
-      .mockResolvedValueOnce(listEmpty())
-      .mockResolvedValueOnce(json(200, { success: true, result: { id: '2' } }))
       .mockResolvedValueOnce(forbidden());
     const result = await setupSimple('t', 'zone', 'app.example.com', '203.0.113.9');
     expect(result.success).toBe(true);
@@ -136,12 +132,8 @@ describe('Cloudflare setup never reports success past a refused write', () => {
     warn.mockRestore();
   });
 
-  it('a refused wildcard record write still fails setupHA', async () => {
-    fetchMock
-      .mockResolvedValueOnce(listEmpty())
-      .mockResolvedValueOnce(json(200, { success: true, result: { id: '1' } }))
-      .mockResolvedValueOnce(listEmpty())
-      .mockResolvedValueOnce(forbidden());
+  it('a refused record write fails setupHA', async () => {
+    fetchMock.mockResolvedValueOnce(listEmpty()).mockResolvedValueOnce(forbidden());
     const result = await setupHA('t', 'zone', 'app.example.com', [
       { healthCheck: 'a-health', ip: '203.0.113.1' },
     ]);

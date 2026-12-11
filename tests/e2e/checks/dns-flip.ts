@@ -1,6 +1,6 @@
 /**
- * `dns_failover_flip`: did the failover's apex and wildcard A-record rewrite
- * (`upsertApexAndWildcard`, src/failover.js) publish? The rest of
+ * `dns_failover_flip`: did the failover's A-record rewrite
+ * (`upsertDomainRecord`, src/failover.js) publish? The rest of
  * verify-failover runs pinned to the promoted node (dns-pin.ts) and only proves
  * it serves; this check keeps that pin honest.
  *

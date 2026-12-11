@@ -2741,7 +2741,7 @@ export async function cleanupDnsRecords({
 
   s.start(`Deleting DNS records: ${envConfig.domain}`);
   try {
-    const { deletedAny, preservedTargets, failed } = await dns.deleteApexAndWildcard(
+    const { deletedAny, preservedTargets, failed } = await dns.deleteDomainRecord(
       token,
       zoneId,
       envConfig.domain,

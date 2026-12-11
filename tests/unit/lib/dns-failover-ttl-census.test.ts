@@ -9,7 +9,7 @@ import { REPO_ROOT } from '../../_shared/source-files.js';
  * TTL"). One constant, RECORD_TTL in dns-backend-helpers.js, is the TTL every
  * backend writes at, at or below 60 s; no backend declares its own, so none
  * ships failover records at a provider default (often 3600 s). The failover
- * flip (upsertApexAndWildcard) writes both records at RECORD_TTL. Cloudflare
+ * flip (upsertDomainRecord) writes the domain's record at RECORD_TTL. Cloudflare
  * is the exception: `ttl: 1` (auto), since its flips propagate at the edge.
  */
 
@@ -48,34 +48,30 @@ describe('failover-record TTL census', () => {
     }
   });
 
-  it('the failover flip writes both records at RECORD_TTL, never a literal', () => {
-    // upsertApexAndWildcard is the failover flip itself: a literal there would
+  it('the failover flip writes its record at RECORD_TTL, never a literal', () => {
+    // upsertDomainRecord is the failover flip itself: a literal there would
     // leave the census above pinning a constant the flip no longer reads.
-    const pair = bodyOf(helpers, 'export function apexAndWildcard(');
-    expect(pair).not.toMatch(/\bttl:\s*\d/);
-    expect(pair.match(/\bttl:\s*RECORD_TTL\b/g), 'both records at RECORD_TTL').toHaveLength(2);
-    // dnsBackend's flip writes that pair.
+    const record = bodyOf(helpers, 'export function domainRecord(');
+    expect(record).not.toMatch(/\bttl:\s*\d/);
+    expect(record.match(/\bttl:\s*RECORD_TTL\b/g), 'the record at RECORD_TTL').toHaveLength(1);
+    // dnsBackend's flip writes that record.
     const factory = bodyOf(helpers, 'export function dnsBackend(');
-    expect(bodyOf(factory, 'async upsertApexAndWildcard(')).toMatch(
-      /apexAndWildcard\(domain, ip\)/,
-    );
+    expect(bodyOf(factory, 'async upsertDomainRecord(')).toMatch(/domainRecord\(domain, ip\)/);
     const own: string[] = [];
     for (const file of dnsModules()) {
       const src = readFileSync(join(DNS_DIR, file), 'utf-8');
       if (file === 'cloudflare-dns.js') continue;
-      const body = bodyOf(src, 'export async function upsertApexAndWildcard(');
+      const body = bodyOf(src, 'export async function upsertDomainRecord(');
       if (!body) {
-        expect(src, `${file} takes upsertApexAndWildcard from dnsBackend`).toMatch(
-          /export const \{[^}]*\bupsertApexAndWildcard\b[^}]*\} = dnsBackend\(/,
+        expect(src, `${file} takes upsertDomainRecord from dnsBackend`).toMatch(
+          /export const \{[^}]*\bupsertDomainRecord\b[^}]*\} = dnsBackend\(/,
         );
         continue;
       }
       own.push(file);
-      expect(body, `${file}: upsertApexAndWildcard passes a literal ttl`).not.toMatch(
-        /\bttl:\s*\d/,
-      );
-      expect(body, `${file}: both records through apexAndWildcard`).toMatch(
-        /apexAndWildcard\(domain, ip\)/,
+      expect(body, `${file}: upsertDomainRecord passes a literal ttl`).not.toMatch(/\bttl:\s*\d/);
+      expect(body, `${file}: the record through domainRecord`).toMatch(
+        /domainRecord\(domain, ip\)/,
       );
     }
     // Hetzner's rrset upsert is the one override; a new one surfaces here.

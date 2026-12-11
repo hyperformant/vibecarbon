@@ -5,7 +5,7 @@
  * refused one (a 403 from a token without write scope, a 5xx that outlived
  * its retries) was neither deleted, skipped nor failed, and destroy printed
  * "DNS records not found" over a record still pointing at an address it was
- * releasing. Now each backend's `deleteApexAndWildcard` returns `failed`: one
+ * releasing. Now each backend's `deleteDomainRecord` returns `failed`: one
  * entry per record the API refused, by fully qualified name, target and
  * status, which destroy reports as a leak. A 404 means the record is already
  * gone, which is no failure.
@@ -32,7 +32,7 @@ afterEach(() => {
 
 const OURS = '203.0.113.9';
 const DOMAIN = 'example.com';
-type Which = 'apex' | 'wildcard';
+type Which = 'apex';
 
 type Row = {
   zoneId: string;
@@ -47,83 +47,60 @@ const rows: Record<string, Row> = {
     zoneId: 'zone',
     list: (url) => {
       const name = decodeURIComponent(url.match(/[?&]name=([^&]+)/)?.[1] ?? '');
-      const id = name.startsWith('*.') ? 'w' : 'a';
-      return { success: true, result: [{ id, name, type: 'A', content: OURS }] };
+      return { success: true, result: [{ id: 'a', name, type: 'A', content: OURS }] };
     },
-    removes: (url) =>
-      (({ a: 'apex', w: 'wildcard' }) as const)[url.split('/dns_records/')[1]] ?? null,
+    removes: (url) => (url.split('/dns_records/')[1] === 'a' ? 'apex' : null),
   },
   hetzner: {
     zoneId: 'z1',
     list: (url) =>
       url.includes('/rrsets')
         ? {
-            rrsets: [
-              { name: '@', type: 'A', records: [{ value: OURS }] },
-              { name: '*', type: 'A', records: [{ value: OURS }] },
-            ],
+            rrsets: [{ name: '@', type: 'A', records: [{ value: OURS }] }],
             meta: { pagination: {} },
           }
         : { zone: { id: 'z1', name: DOMAIN } },
-    removes: (url) =>
-      (({ '@': 'apex', '*': 'wildcard' }) as const)[
-        url.match(/\/rrsets\/([^/]+)\/A$/)?.[1] ?? ''
-      ] ?? null,
+    removes: (url) => (url.match(/\/rrsets\/([^/]+)\/A$/)?.[1] === '@' ? 'apex' : null),
   },
   digitalocean: {
     zoneId: DOMAIN,
     list: () => ({
-      domain_records: [
-        { id: 1, type: 'A', name: '@', data: OURS },
-        { id: 2, type: 'A', name: '*', data: OURS },
-      ],
+      domain_records: [{ id: 1, type: 'A', name: '@', data: OURS }],
       links: {},
     }),
-    removes: (url) =>
-      (({ 1: 'apex', 2: 'wildcard' }) as const)[Number(url.split('/records/')[1])] ?? null,
+    removes: (url) => (Number(url.split('/records/')[1]) === 1 ? 'apex' : null),
   },
   linode: {
     zoneId: '42',
     list: (url) =>
       url.includes('/records')
         ? {
-            data: [
-              { id: 1, type: 'A', name: '', target: OURS },
-              { id: 2, type: 'A', name: '*', target: OURS },
-            ],
+            data: [{ id: 1, type: 'A', name: '', target: OURS }],
             pages: 1,
           }
         : { domain: DOMAIN },
-    removes: (url) =>
-      (({ 1: 'apex', 2: 'wildcard' }) as const)[Number(url.split('/records/')[1])] ?? null,
+    removes: (url) => (Number(url.split('/records/')[1]) === 1 ? 'apex' : null),
   },
   scaleway: {
     zoneId: DOMAIN,
     list: () => ({
-      records: [
-        { id: '1', type: 'A', name: '', data: OURS },
-        { id: '2', type: 'A', name: '*', data: OURS },
-      ],
+      records: [{ id: '1', type: 'A', name: '', data: OURS }],
     }),
     // One PATCH per name, carrying a delete change per doomed record.
     removes: (_url, body) => {
       const ids = (JSON.parse(body).changes as Array<{ delete?: { id: string } }>).map(
         (c) => c.delete?.id,
       );
-      return ids.includes('2') ? 'wildcard' : ids.includes('1') ? 'apex' : null;
+      return ids.includes('1') ? 'apex' : null;
     },
   },
   vultr: {
     zoneId: DOMAIN,
     list: () => ({
-      records: [
-        { id: '1', type: 'A', name: '', data: OURS },
-        { id: '2', type: 'A', name: '*', data: OURS },
-      ],
+      records: [{ id: '1', type: 'A', name: '', data: OURS }],
       meta: { links: { next: '' } },
     }),
-    removes: (url) =>
-      (({ 1: 'apex', 2: 'wildcard' }) as const)[Number(url.split('/records/')[1])] ?? null,
+    removes: (url) => (Number(url.split('/records/')[1]) === 1 ? 'apex' : null),
   },
 };
 
@@ -154,7 +131,7 @@ const census = (registered: string[], covered: string[]) => ({
   stale: covered.filter((id) => !registered.includes(id)),
 });
 
-describe('deleteApexAndWildcard failed census', () => {
+describe('deleteDomainRecord failed census', () => {
   it('covers every DNS_PROVIDERS backend, and nothing else', () => {
     expect(census(Object.keys(DNS_PROVIDERS), Object.keys(rows))).toEqual({
       missing: [],
@@ -174,7 +151,7 @@ for (const [id, provider] of Object.entries(DNS_PROVIDERS)) {
   if (!row) continue;
   const load = async () =>
     (await import(`../../../src/lib/${provider.modulePath.replace(/^\.\//, '')}`)) as {
-      deleteApexAndWildcard: (
+      deleteDomainRecord: (
         t: string,
         z: string,
         d: string,
@@ -186,35 +163,28 @@ for (const [id, provider] of Object.entries(DNS_PROVIDERS)) {
       }>;
     };
 
-  describe(`${id}: deleteApexAndWildcard`, () => {
+  describe(`${id}: deleteDomainRecord`, () => {
     it('a refused delete is counted as failed, by name, target and status', async () => {
-      const removed = serve(row, { wildcard: 403 });
-      const out = await (await load()).deleteApexAndWildcard('t', row.zoneId, DOMAIN, [OURS]);
-      expect(removed).toEqual(['apex']);
-      expect(out.deletedAny).toBe(true);
+      const removed = serve(row, { apex: 403 });
+      const out = await (await load()).deleteDomainRecord('t', row.zoneId, DOMAIN, [OURS]);
+      expect(removed).toEqual([]);
+      expect(out.deletedAny).toBe(false);
       expect(out.preservedTargets).toEqual([]);
       expect(out.failed).toEqual([
-        { name: `*.${DOMAIN}`, target: OURS, reason: expect.stringContaining('403') },
+        { name: DOMAIN, target: OURS, reason: expect.stringContaining('403') },
       ]);
     });
 
-    it('both refused: nothing deleted, both named', async () => {
-      serve(row, { apex: 403, wildcard: 403 });
-      const out = await (await load()).deleteApexAndWildcard('t', row.zoneId, DOMAIN, [OURS]);
-      expect(out.deletedAny).toBe(false);
-      expect(out.failed.map((f) => f.name).sort()).toEqual([`*.${DOMAIN}`, DOMAIN]);
-    });
-
     it('a 404 is a record already gone, not a failure', async () => {
-      serve(row, { apex: 404, wildcard: 404 });
-      const out = await (await load()).deleteApexAndWildcard('t', row.zoneId, DOMAIN, [OURS]);
+      serve(row, { apex: 404 });
+      const out = await (await load()).deleteDomainRecord('t', row.zoneId, DOMAIN, [OURS]);
       expect(out).toEqual({ deletedAny: false, preservedTargets: [], failed: [] });
     });
 
     it('a clean delete fails nothing', async () => {
       const removed = serve(row, {});
-      const out = await (await load()).deleteApexAndWildcard('t', row.zoneId, DOMAIN, [OURS]);
-      expect(removed.sort()).toEqual(['apex', 'wildcard']);
+      const out = await (await load()).deleteDomainRecord('t', row.zoneId, DOMAIN, [OURS]);
+      expect(removed).toEqual(['apex']);
       expect(out).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
     });
   });

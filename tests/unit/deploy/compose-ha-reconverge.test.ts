@@ -466,7 +466,7 @@ describe('assertComposeHaReconvergeReady (refusals before any ssh write)', () =>
   it('manual DNS that has not moved names the exact records to set', async () => {
     await expect(ready({ dns: [RETIRED_IP] })).rejects.toThrow(
       new RegExp(
-        `point the A records for prod\\.example\\.com \\(apex and \\*\\.prod\\.example\\.com\\) at ${PROMOTED_IP.replaceAll('.', '\\.')}`,
+        `point the A record for prod\\.example\\.com at ${PROMOTED_IP.replaceAll('.', '\\.')}`,
       ),
     );
   });

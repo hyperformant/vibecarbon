@@ -103,7 +103,7 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => {
     ...real,
     getDnsProvider: async () => ({
       getZones: async () => [],
-      deleteApexAndWildcard: async (_t: string, _z: string, domain: string) => {
+      deleteDomainRecord: async (_t: string, _z: string, domain: string) => {
         const failed = world.refusedDns.map((name) => ({
           name,
           target: '203.0.113.1',

@@ -15,13 +15,12 @@
  */
 
 import {
-  apexAndWildcard,
   bearerHeaders,
   bearerJsonHeaders,
   dnsBackend,
+  domainRecord,
   RECORD_TTL,
   wholeZone,
-  writeARecords,
 } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
 import { HetznerProvider } from './providers/hetzner.js';
@@ -36,7 +35,7 @@ const API_BASE = HetznerProvider.API_BASE;
 // Hetzner applies rrset writes asynchronously: the write returns an Action
 // that is still "running" while the old value is served. A write is done, and
 // what it returns is what the rrset holds (the failover flip judges the rrset
-// by it, upsertApexAndWildcard), only once the Action reads `success`.
+// by it, upsertDomainRecord), only once the Action reads `success`.
 const ACTION_POLL_MS = 500;
 const ACTION_DEADLINE_MS = 60_000;
 
@@ -83,7 +82,6 @@ async function awaitAction(apiToken, action) {
  *
  * Hetzner DNS records use names relative to the zone:
  *   example.com       (zone: example.com)  → "@"
- *   *.example.com     (zone: example.com)  → "*"
  *   sub.example.com   (zone: example.com)  → "sub"
  *   a.b.example.com   (zone: example.com)  → "a.b"
  *
@@ -97,7 +95,6 @@ function fqdnToRelative(fqdn, zoneName) {
   const zone = zoneName.replace(/\.$/, '');
 
   if (clean === zone) return '@';
-  if (clean === `*.${zone}`) return '*';
   if (clean.endsWith(`.${zone}`)) {
     return clean.slice(0, -(zone.length + 1));
   }
@@ -416,12 +413,12 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   };
 }
 
-// setupSimple, setupHA and deleteApexAndWildcard, from this backend's record
-// writer and delete (dnsBackend). upsertApexAndWildcard below is this
+// setupSimple, setupHA and deleteDomainRecord, from this backend's record
+// writer and delete (dnsBackend). upsertDomainRecord below is this
 // backend's own: a write here returns an rrset, which holds every value at the
 // name, not one record. setupHA uses no health checks or load balancers:
 // failover is by hand, with `carbon8 failover`.
-export const { setupSimple, setupHA, deleteApexAndWildcard } = dnsBackend({
+export const { setupSimple, setupHA, deleteDomainRecord } = dnsBackend({
   label: 'Hetzner',
   records: (token, zoneId) => ({
     write: (config) => createDNSRecord(token, zoneId, config),
@@ -430,9 +427,9 @@ export const { setupSimple, setupHA, deleteApexAndWildcard } = dnsBackend({
 });
 
 /**
- * Create or update the apex and wildcard A records, both at `ip` (RECORD_TTL).
+ * Create or update the domain's A record at `ip` (RECORD_TTL).
  * Shared by scale.js's post-scale DNS update and failover's
- * `HA_DNS_STRATEGIES.hetzner.updateDns`. Returns what each write says the
+ * `HA_DNS_STRATEGIES.hetzner.updateDns`. Returns what the write says the
  * rrset now holds (rrsetARecords): a create answers with the rrset; a
  * set_records Action whose `success` createDNSRecord waited for means exactly
  * the records sent. The failover flip judges its writes by this, not the list.
@@ -440,18 +437,19 @@ export const { setupSimple, setupHA, deleteApexAndWildcard } = dnsBackend({
  * @param {object} auth
  * @param {string} auth.token - Hetzner Cloud API token
  * @param {string} auth.zoneId - DNS zone ID
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
+ * @param {string} domain - the environment's hostname
  * @param {string} ip - Target IP address
- * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
+ * @returns {Promise<Record<string, ARecord[]>>} by name: the domain
  */
-export async function upsertApexAndWildcard(auth, domain, ip) {
+export async function upsertDomainRecord(auth, domain, ip) {
   const { token, zoneId } = auth;
   const zoneName = await zoneNameForId(token, zoneId);
-  return writeARecords(apexAndWildcard(domain, ip), async (config) =>
-    rrsetARecords(
+  const config = domainRecord(domain, ip);
+  return {
+    [domain]: rrsetARecords(
       await createDNSRecord(token, zoneId, config),
-      fqdnToRelative(config.name, zoneName),
+      fqdnToRelative(domain, zoneName),
       config.type,
     ),
-  );
+  };
 }

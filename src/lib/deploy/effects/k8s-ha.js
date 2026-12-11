@@ -917,8 +917,8 @@ function ingressRecord(node) {
 }
 
 /**
- * Write the pair's HA records (writeHaRecords, both HA tiers' writer): apex +
- * wildcard at the role primary's ingress IP, each cluster's health check named
+ * Write the pair's HA records (writeHaRecords, both HA tiers' writer): the
+ * domain's record at the role primary's ingress IP, each cluster's health check named
  * by its stack. The targets go on disk first (ha.primary/standby.ingressIp,
  * the role slots destroy's ownedIps reads and failover swaps), so a deploy
  * that fails after this write leaves records destroy removes. A refused

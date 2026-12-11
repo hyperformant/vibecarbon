@@ -112,18 +112,17 @@ const REGISTRY = [
     ],
   })),
   {
-    helper: 'deleteApexAndWildcard',
-    // Cloudflare's is the one dnsBackend builds, like every backend's but
-    // Scaleway's sequential one.
+    helper: 'deleteDomainRecord',
+    // Cloudflare's is the one dnsBackend builds, like every backend's.
     definition: 'src/lib/cloudflare-dns.js',
     consumers: [
       'src/destroy.js', // destroyComposeTier (both compose tiers) + destroyK8sTier
     ],
-    deepTests: ['tests/unit/lib/delete-apex-and-wildcard.test.ts'],
+    deepTests: ['tests/unit/lib/delete-domain-record.test.ts'],
   },
   {
     // The one shape of a DNS backend: setupSimple, setupHA,
-    // upsertApexAndWildcard and deleteApexAndWildcard from the backend's own
+    // upsertDomainRecord and deleteDomainRecord from the backend's own
     // record writer and delete. Until 2026-12 each backend carried its own
     // copies, DigitalOcean's and Vultr's line for line.
     helper: 'dnsBackend',
@@ -132,13 +131,13 @@ const REGISTRY = [
       'src/lib/digitalocean-dns.js',
       'src/lib/vultr-dns.js',
       'src/lib/linode-dns.js',
-      'src/lib/scaleway-dns.js', // all but its sequential delete
+      'src/lib/scaleway-dns.js',
       'src/lib/hetzner-dns.js', // all but its rrset upsert
       'src/lib/cloudflare-dns.js', // the delete; its setups make health checks
     ],
     deepTests: [
       'tests/unit/lib/dns-backend.test.ts',
-      'tests/unit/lib/delete-apex-and-wildcard.test.ts',
+      'tests/unit/lib/delete-domain-record.test.ts',
       'tests/unit/lib/dns-failover-ttl-census.test.ts',
     ],
   },

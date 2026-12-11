@@ -22,7 +22,8 @@ bug that existed in one copy and not in its siblings.
   one throws) and each DNS backend's `HA_TTL` and `deleteApexAndWildcard` stay
   separate on purpose. (Replaced 2026-12-02, #689: one `RECORD_TTL`, and
   `dnsBackend` builds every backend's `deleteApexAndWildcard` but Scaleway's
-  sequential one.)
+  sequential one. Replaced again 2026-12-10: one record, so
+  `dnsBackend` builds every backend's `deleteDomainRecord`, Scaleway's too.)
 - A k3s database node boots from the worker script with the `db` role
   (`loadCloudInit(script, { role: 'db' })`). It does not include the host
   reporter: the deploy installs that over SSH.

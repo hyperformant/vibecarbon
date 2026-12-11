@@ -20,3 +20,7 @@ its record exists; tests use names no earlier run used.
 
 **Guard:** `tests/unit/deploy/compose-http01-only-census.test.ts`,
 `tests/unit/deploy/k8s-http01-only-census.test.ts`.
+
+Replaced in part on 2026-12-10: an environment now has one DNS record, its
+hostname, and nothing below it, so there is no subdomain left to list
+(`docs/decisions/2026-12-10-an-environment-has-one-dns-record.md`).

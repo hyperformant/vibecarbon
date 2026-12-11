@@ -312,8 +312,8 @@ export async function assertComposeHaReconvergeReady({
     if (!dnsAnswer.includes(promoted.ip)) {
       refuse(
         `${domain} resolves to ${dnsAnswer.join(', ') || 'nothing'}, not the promoted primary ` +
-          `${promoted.ip}, so the failover's DNS flip has not landed. point the A records for ` +
-          `${domain} (apex and *.${domain}) at ${promoted.ip}, then rerun carbon8 deploy ` +
+          `${promoted.ip}, so the failover's DNS flip has not landed. point the A record for ` +
+          `${domain} at ${promoted.ip}, then rerun carbon8 deploy ` +
           `${environment}`,
       );
     }

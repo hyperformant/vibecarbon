@@ -352,67 +352,51 @@ describe('scaleway-dns deleteDNSRecord (ownership-aware)', () => {
   });
 });
 
-describe('scaleway-dns deleteApexAndWildcard', () => {
-  it('deletes both halves SEQUENTIALLY (one zone serial at a time)', async () => {
+describe('scaleway-dns deleteDomainRecord', () => {
+  it('deletes the domain record in one PATCH', async () => {
     fetchMock
       .mockResolvedValueOnce(records([{ id: 'root', name: '', type: 'A', data: '1.2.3.4' }]))
-      .mockResolvedValueOnce(patched([]))
-      .mockResolvedValueOnce(records([{ id: 'star', name: '*', type: 'A', data: '1.2.3.4' }]))
       .mockResolvedValueOnce(patched([]));
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('secret', ZONE, 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('secret', ZONE, 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
-    // Read, write, read, write — the second read only starts once the first
-    // PATCH has landed, so two updates never race on the zone's serial.
-    expect(fetchMock.mock.calls.map((c) => c[1]?.method ?? 'GET')).toEqual([
-      'GET',
-      'PATCH',
-      'GET',
-      'PATCH',
-    ]);
+    expect(fetchMock.mock.calls.map((c) => c[1]?.method ?? 'GET')).toEqual(['GET', 'PATCH']);
     expect(bodyOf(1)).toEqual({ changes: [{ delete: { id: 'root' } }] });
-    expect(bodyOf(3)).toEqual({ changes: [{ delete: { id: 'star' } }] });
   });
 
-  it('preserves foreign targets from BOTH halves in preservedTargets', async () => {
-    fetchMock
-      .mockResolvedValueOnce(records([{ id: 'root', name: '', type: 'A', data: '5.5.5.5' }]))
-      .mockResolvedValueOnce(records([{ id: 'star', name: '*', type: 'A', data: '6.6.6.6' }]));
+  it('preserves a foreign target in preservedTargets', async () => {
+    fetchMock.mockResolvedValueOnce(
+      records([{ id: 'root', name: '', type: 'A', data: '5.5.5.5' }]),
+    );
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('secret', ZONE, 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('secret', ZONE, 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({
       deletedAny: false,
-      preservedTargets: ['5.5.5.5', '6.6.6.6'],
+      preservedTargets: ['5.5.5.5'],
       failed: [],
     });
   });
 });
 
-describe('scaleway-dns upsertApexAndWildcard', () => {
-  it('repoints both records at the new IP at ttl 60', async () => {
+describe('scaleway-dns upsertDomainRecord', () => {
+  it('repoints the domain record at the new IP at ttl 60', async () => {
     fetchMock
       .mockResolvedValueOnce(records([{ id: 'root', name: '', type: 'A', data: '9.9.9.9' }]))
-      .mockResolvedValueOnce(patched([]))
-      .mockResolvedValueOnce(records([{ id: 'star', name: '*', type: 'A', data: '9.9.9.9' }]))
       .mockResolvedValueOnce(patched([]));
 
-    const { upsertApexAndWildcard } = await import(MOD);
-    await upsertApexAndWildcard({ token: 'secret', zoneId: ZONE }, 'example.com', '1.2.3.4');
+    const { upsertDomainRecord } = await import(MOD);
+    await upsertDomainRecord({ token: 'secret', zoneId: ZONE }, 'example.com', '1.2.3.4');
 
     expect(bodyOf(1)).toEqual({
       changes: [
         { set: { id: 'root', records: [{ name: '', type: 'A', ttl: 60, data: '1.2.3.4' }] } },
       ],
     });
-    expect(bodyOf(3)).toEqual({
-      changes: [
-        { set: { id: 'star', records: [{ name: '*', type: 'A', ttl: 60, data: '1.2.3.4' }] } },
-      ],
-    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     for (const call of fetchMock.mock.calls) {
       expect(call[1].headers['X-Auth-Token']).toBe('secret');
     }
@@ -573,13 +557,11 @@ describe('scaleway-dns waitForExternalDomainActive', () => {
 });
 
 describe('scaleway-dns setupSimple', () => {
-  it('creates the apex + wildcard pair and returns the simple-mode shape', async () => {
+  it('creates the domain record alone and returns the simple-mode shape', async () => {
     fetchMock
       .mockResolvedValueOnce(records([]))
-      .mockResolvedValueOnce(patched([{ id: 'r1', name: '', type: 'A', data: '1.2.3.4', ttl: 60 }]))
-      .mockResolvedValueOnce(records([]))
       .mockResolvedValueOnce(
-        patched([{ id: 'r2', name: '*', type: 'A', data: '1.2.3.4', ttl: 60 }]),
+        patched([{ id: 'r1', name: '', type: 'A', data: '1.2.3.4', ttl: 60 }]),
       );
 
     const { setupSimple } = await import(MOD);
@@ -595,9 +577,7 @@ describe('scaleway-dns setupSimple', () => {
     expect(
       (bodyOf(1).changes as [{ add: { records: [{ name: string }] } }])[0].add.records[0].name,
     ).toBe('');
-    expect(
-      (bodyOf(3).changes as [{ add: { records: [{ name: string }] } }])[0].add.records[0].name,
-    ).toBe('*');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('returns {success:false, error} instead of throwing when the API rejects', async () => {
@@ -616,12 +596,8 @@ describe('scaleway-dns setupSimple', () => {
 });
 
 describe('scaleway-dns setupHA', () => {
-  it('points apex + wildcard at the PRIMARY (first) server and reports both IPs', async () => {
-    fetchMock
-      .mockResolvedValueOnce(records([]))
-      .mockResolvedValueOnce(patched([]))
-      .mockResolvedValueOnce(records([]))
-      .mockResolvedValueOnce(patched([]));
+  it('points the domain record at the PRIMARY (first) server and reports both IPs', async () => {
+    fetchMock.mockResolvedValueOnce(records([])).mockResolvedValueOnce(patched([]));
 
     const { setupHA } = await import(MOD);
     const result = await setupHA('secret', ZONE, 'example.com', [
@@ -635,12 +611,11 @@ describe('scaleway-dns setupHA', () => {
       primaryIp: '1.2.3.4',
       standbyIp: '5.6.7.8',
     });
-    for (const call of [1, 3]) {
-      const change = (
-        bodyOf(call).changes as [{ add: { records: [{ data: string; ttl: number }] } }]
-      )[0];
-      expect(change.add.records[0].data).toBe('1.2.3.4');
-      expect(change.add.records[0].ttl).toBe(60);
-    }
+    const change = (
+      bodyOf(1).changes as [{ add: { records: [{ data: string; ttl: number }] } }]
+    )[0];
+    expect(change.add.records[0].data).toBe('1.2.3.4');
+    expect(change.add.records[0].ttl).toBe(60);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

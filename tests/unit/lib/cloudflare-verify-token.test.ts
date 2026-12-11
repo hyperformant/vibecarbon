@@ -1,7 +1,7 @@
 /**
  * Coverage for `verifyToken(apiToken)` in src/lib/cloudflare-dns.js — GET
  * client/v4/user/tokens/verify via fetchWithRetry (the same client the rest
- * of this module's zone/DNS/health-check calls use — see dns-apex-wildcard
+ * of this module's zone/DNS/health-check calls use: see dns-domain-record
  * test's fetch-stub pattern, mirrored here).
  *
  * Semantics MUST mirror hetzner-guided-setup.js's validateHetznerToken

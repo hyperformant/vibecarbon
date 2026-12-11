@@ -1987,8 +1987,8 @@ export async function waitForWorkersReady(
  * the DNS flip differs between providers:
  *   - getAuth: the API token (env var, else a prompt; cancel exits 0) and
  *     zone id. Absent for manual DNS.
- *   - updateDns: flip apex and wildcard A records through the backend's
- *     upsertApexAndWildcard, returning what each write says the record holds.
+ *   - updateDns: flip the domain's A record through the backend's
+ *     upsertDomainRecord, returning what the write says the record holds.
  *     Absent for manual DNS, where the epilogue prints instructions.
  *   - readDns: the A records at a name (readARecords), for flipAndVerifyDns.
  * The prompt is deliberately minimal, not the guided setup: this is an
@@ -2025,7 +2025,7 @@ export function dnsStrategyFor(dnsProvider) {
     },
     async updateDns(auth, domain, ip) {
       const dns = await getDnsProvider(dnsProvider);
-      return dns.upsertApexAndWildcard(auth, domain, ip);
+      return dns.upsertDomainRecord(auth, domain, ip);
     },
     async readDns(auth, name) {
       const dns = await getDnsProvider(dnsProvider);

@@ -37,7 +37,6 @@ const API_BASE = 'https://api.vultr.com/v2';
  * Convert an FQDN to a zone-relative name for the Vultr DNS API.
  *
  *   example.com      (zone: example.com) → ""   (apex is the empty string)
- *   *.example.com    (zone: example.com) → "*"
  *   sub.example.com  (zone: example.com) → "sub"
  *   a.b.example.com  (zone: example.com) → "a.b"
  *
@@ -215,13 +214,13 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   );
 }
 
-// setupSimple, setupHA, upsertApexAndWildcard and deleteApexAndWildcard, from
+// setupSimple, setupHA, upsertDomainRecord and deleteDomainRecord, from
 // this backend's record writer and delete (dnsBackend). The POST answers with
 // the record under `record` (`id`, `data`). The PATCH answers 204 with no body:
 // that 2xx is Vultr's word that the record it addressed by id now holds the
 // address sent, and createDNSRecord returns it so. The failover flip judges
 // the records it wrote by these.
-export const { setupSimple, setupHA, upsertApexAndWildcard, deleteApexAndWildcard } = dnsBackend({
+export const { setupSimple, setupHA, upsertDomainRecord, deleteDomainRecord } = dnsBackend({
   label: 'Vultr',
   records: (token, zoneId) => ({
     write: (config) => createDNSRecord(token, zoneId, config),

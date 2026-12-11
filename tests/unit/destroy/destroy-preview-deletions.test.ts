@@ -228,7 +228,7 @@ const SAID_AT = {
   'private-network': { section: /^Networks$/, line: /private network/ },
   address: { section: /^Networks$/, line: /floating or reserved IP/ },
   'load-balancer': { section: /^Networks$/, line: /load balancer/ },
-  dns: { section: / Resources$/, line: /DNS records/ },
+  dns: { section: / Resources$/, line: /DNS record: / },
   'health-check': { section: / Resources$/, line: /Health checks/ },
   'app-bucket': { section: /^S3 Storage$/ },
   'app-key': { section: /^Storage Key$/ },

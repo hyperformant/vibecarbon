@@ -18,7 +18,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { hasAutomatedDns } from '../../../src/lib/dns-provider.js';
 
 export interface ResolutionPin {
-  /** Apex domain whose records are pinned. Subdomains match too (the flip is apex + wildcard). */
+  /** The environment's hostname, the one record the flip writes. Nothing below it is pinned. */
   domain: string;
   /** Address every pinned request connects to. TLS SNI / Host stay on `domain`. */
   ip: string;
@@ -45,13 +45,11 @@ export function currentResolutionPin(): ResolutionPin | null {
   return pinStore.getStore() ?? null;
 }
 
-/** Case/trailing-dot-insensitive: is `hostname` the pinned domain or a subdomain of it? */
+/** Case/trailing-dot-insensitive: is `hostname` the pinned domain? */
 export function pinMatchesHost(pin: ResolutionPin, hostname: string): boolean {
   const normalize = (s: string) => s.trim().toLowerCase().replace(/\.$/, '');
   const host = normalize(hostname);
-  const domain = normalize(pin.domain);
-  if (!host || !domain) return false;
-  return host === domain || host.endsWith(`.${domain}`);
+  return host !== '' && host === normalize(pin.domain);
 }
 
 /**
@@ -69,20 +67,20 @@ export function pinnedIpFor(hostname: string): string | null {
  * Chromium's `--host-resolver-rules` equivalent of the pin, or null when
  * unpinned. The browser check (checks/frontend-smoke.ts) cannot go through
  * `dnsSafeFetch` — it drives a real browser — so it gets the same pin through
- * the browser's own resolver override. Both the apex and the wildcard are
- * mapped, mirroring what the failover flip writes.
+ * the browser's own resolver override. The domain alone is mapped, the one
+ * record the failover flip writes.
  */
 export function chromeHostResolverRules(hostname: string): string | null {
   const pin = currentResolutionPin();
   if (!pin || !pinMatchesHost(pin, hostname)) return null;
-  return `MAP ${pin.domain} ${pin.ip},MAP *.${pin.domain} ${pin.ip}`;
+  return `MAP ${pin.domain} ${pin.ip}`;
 }
 
 /**
- * Whether a failover rewrites the environment's apex + wildcard A records. It
+ * Whether a failover rewrites the environment's A record. It
  * does in BOTH HA modes whenever the DNS is automated, the same test the CLI
  * makes (src/failover.js detectScenario's 'ha_dns', compose's
- * failoverComposeHA): compose-ha points them at the promoted node, k8s-ha at
+ * failoverComposeHA): compose-ha points it at the promoted node, k8s-ha at
  * the promoted cluster's ingress IP. Manual DNS flips nothing.
  *
  * After a flip every resolver that answered before it keeps the old address

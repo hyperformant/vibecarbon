@@ -141,7 +141,7 @@ ${networkLines.join('\n')}
 
   const dnsBlock = hasAutomatedDns(envConfig.dns?.provider)
     ? `${c.bold(`${DNS_PROVIDERS[envConfig.dns.provider].name} Resources:`)}
-    ${c.error('•')} DNS records: ${envConfig.domain} (apex + wildcard)
+    ${c.error('•')} DNS record: ${envConfig.domain}
     ${DNS_PROVIDERS[envConfig.dns.provider].healthChecks ? `${c.error('•')} Health checks` : ''}
 `
     : '';

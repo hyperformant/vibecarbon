@@ -76,3 +76,10 @@ another record named, and the 2026-11-19 replay through the Linode backend);
 (each backend's answer, its ids against its list, and what a failed wildcard
 write carries); the lagging-list case in `failover-state-matrix.test.ts` and
 the partial-write case in `compose-scale-fence.test.ts`.
+
+Replaced in part on 2026-12-10: the flip writes one record, the hostname, with
+no wildcard (`docs/decisions/2026-12-10-an-environment-has-one-dns-record.md`). `upsertApexAndWildcard` is now `upsertDomainRecord` and
+`deleteApexAndWildcard` is `deleteDomainRecord`. With one write there is no
+earlier write to carry, so `writeARecords`, `error.written` and the
+partial-write case in `compose-scale-fence.test.ts` are gone; `readDnsMove`
+reads the one record's list.

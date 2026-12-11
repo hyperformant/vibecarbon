@@ -119,7 +119,7 @@ describe('deploy DNS writes never run a second spinner concurrently', () => {
     fromFactory(source, fn) ? bodyOf(helpers, shared) : bodyOf(source, fn);
 
   it('dnsBackend hands each setup to its shared flow', () => {
-    expect(factory).toMatch(/async setupSimple\([^)]*\) \{\s*return setupApexAndWildcard\(/);
+    expect(factory).toMatch(/async setupSimple\([^)]*\) \{\s*return setupDomainRecord\(/);
     expect(factory).toMatch(/async setupHA\([^)]*\) \{\s*return setupHaRecords\(/);
   });
 
@@ -140,7 +140,7 @@ describe('deploy DNS writes never run a second spinner concurrently', () => {
     const { DNS_PROVIDERS } = await import('../../../src/lib/dns-provider.js');
     for (const [id, row] of Object.entries(DNS_PROVIDERS)) {
       const provider = readRepoFile('src/lib', row.modulePath.replace(/^\.\//, ''));
-      const body = runningBody(provider, 'setupSimple', 'setupApexAndWildcard');
+      const body = runningBody(provider, 'setupSimple', 'setupDomainRecord');
       expect(body, id).toMatch(/const s = (?:options\.)?onProgress \? null : spinner\(\)/);
       expect(body, id).not.toMatch(/\bs\.(start|stop|message)\(/);
     }

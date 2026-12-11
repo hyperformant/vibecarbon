@@ -41,7 +41,6 @@ const MAX_PAGES = 20;
  * Convert an FQDN to a zone-relative name for the DigitalOcean DNS API.
  *
  *   example.com      (zone: example.com) → "@"
- *   *.example.com    (zone: example.com) → "*"
  *   sub.example.com  (zone: example.com) → "sub"
  *   a.b.example.com  (zone: example.com) → "a.b"
  *
@@ -91,7 +90,7 @@ async function walkPages(apiToken, path, key, errorPrefix, { pastGuard } = {}) {
  * Every record in a zone. DO's list endpoint does accept `name`/`type` query
  * filters, but we deliberately don't use them: the filter takes a *fully
  * qualified* name while the records come back zone-relative, and relying on
- * the server to agree with us about how a wildcard (`*.example.com`) is
+ * the server to agree with us about how a name is
  * spelled would turn a filter miss into a duplicate-record create. Listing
  * the zone and filtering client-side is a handful of records either way, and
  * makes this backend behave identically to the Linode/Vultr twins.
@@ -224,11 +223,11 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   );
 }
 
-// setupSimple, setupHA, upsertApexAndWildcard and deleteApexAndWildcard, from
+// setupSimple, setupHA, upsertDomainRecord and deleteDomainRecord, from
 // this backend's record writer and delete (dnsBackend). The PUT and the POST
 // both answer with the record under `domain_record` (`id`, `data`): what the
 // failover flip judges the records it wrote by.
-export const { setupSimple, setupHA, upsertApexAndWildcard, deleteApexAndWildcard } = dnsBackend({
+export const { setupSimple, setupHA, upsertDomainRecord, deleteDomainRecord } = dnsBackend({
   label: 'DigitalOcean',
   records: (token, zoneId) => ({
     write: (config) => createDNSRecord(token, zoneId, config),

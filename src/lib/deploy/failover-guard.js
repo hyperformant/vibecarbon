@@ -700,10 +700,10 @@ export class FailoverDnsError extends Error {
  */
 export function dnsDidNotMessage({ domain, ip, reason, noBaseFor }) {
   return (
-    `FAILOVER COMPLETED, DNS DID NOT: point A records for ${domain} (apex and *.${domain}) at ${ip}` +
+    `FAILOVER COMPLETED, DNS DID NOT: point the A record for ${domain} at ${ip}` +
     (reason ? `. ${reason}` : '') +
-    `. until they move, ${domain} is down: the old primary is fenced or gone, so nothing serves it` +
-    '. the roles are saved; run carbon8 deploy to point the records at the promoted node and rebuild the old primary' +
+    `. until it moves, ${domain} is down: the old primary is fenced or gone, so nothing serves it` +
+    '. the roles are saved; run carbon8 deploy to point the record at the promoted node and rebuild the old primary' +
     (noBaseFor
       ? `. no base backup was pushed on the new timeline either: once DNS points at ${ip}, run carbon8 backup ${noBaseFor}`
       : '')
@@ -711,7 +711,7 @@ export function dnsDidNotMessage({ domain, ip, reason, noBaseFor }) {
 }
 
 /**
- * Flip apex + wildcard to `ip` and prove it, never throwing. The flip is
+ * Flip the domain's record to `ip` and prove it, never throwing. The flip is
  * judged by the provider's answer to the write (`update`, per name), never by
  * the record list, which can lag the write. The list is read once, only for a
  * stale A record pointing elsewhere; never re-read it until it agrees. Not
@@ -720,7 +720,7 @@ export function dnsDidNotMessage({ domain, ip, reason, noBaseFor }) {
  *
  * @param {object} args
  * @param {() => Promise<Record<string, import('../dns-backend-helpers.js').ARecord[]>|undefined>} args.update -
- *   writes the apex + wildcard records; returns, by name, what each write's response says the record holds
+ *   writes the domain's record; returns, by name, what the write's response says the record holds
  * @param {(name: string) => Promise<import('../dns-backend-helpers.js').ARecord[]>} args.read -
  *   every A record at the name, with its id, as the provider's list shows it
  * @param {string} args.domain
@@ -734,40 +734,38 @@ export async function flipAndVerifyDns({ update, read, domain, ip }) {
   } catch (error) {
     return { ok: false, reason: `the DNS update failed: ${error.message}` };
   }
-  for (const name of [domain, `*.${domain}`]) {
-    const ours = written?.[name];
-    if (
-      !Array.isArray(ours) ||
-      ours.length === 0 ||
-      ours.some((r) => r?.id == null || typeof r.value !== 'string')
-    ) {
-      return {
-        ok: false,
-        reason: `the DNS provider's answer to the ${name} write did not say what the record holds`,
-      };
-    }
-    if (ours.some((r) => r.value !== ip)) {
-      return {
-        ok: false,
-        reason: `the DNS provider says ${name} now holds ${ours.map((r) => r.value).join(', ')}, not only ${ip}`,
-      };
-    }
-    let listed;
-    try {
-      listed = await read(name);
-    } catch (error) {
-      return { ok: false, reason: `could not list the A records at ${name}: ${error.message}` };
-    }
-    if (!Array.isArray(listed)) {
-      return { ok: false, reason: `could not list the A records at ${name}` };
-    }
-    const stale = otherARecords(listed, ours).filter((r) => r.value !== ip);
-    if (stale.length > 0) {
-      return {
-        ok: false,
-        reason: `${name} still has another A record, ${stale.map((r) => `${r.value} (record ${r.id})`).join(', ')}, which keeps sending part of the traffic there`,
-      };
-    }
+  const ours = written?.[domain];
+  if (
+    !Array.isArray(ours) ||
+    ours.length === 0 ||
+    ours.some((r) => r?.id == null || typeof r.value !== 'string')
+  ) {
+    return {
+      ok: false,
+      reason: `the DNS provider's answer to the ${domain} write did not say what the record holds`,
+    };
+  }
+  if (ours.some((r) => r.value !== ip)) {
+    return {
+      ok: false,
+      reason: `the DNS provider says ${domain} now holds ${ours.map((r) => r.value).join(', ')}, not only ${ip}`,
+    };
+  }
+  let listed;
+  try {
+    listed = await read(domain);
+  } catch (error) {
+    return { ok: false, reason: `could not list the A records at ${domain}: ${error.message}` };
+  }
+  if (!Array.isArray(listed)) {
+    return { ok: false, reason: `could not list the A records at ${domain}` };
+  }
+  const stale = otherARecords(listed, ours).filter((r) => r.value !== ip);
+  if (stale.length > 0) {
+    return {
+      ok: false,
+      reason: `${domain} still has another A record, ${stale.map((r) => `${r.value} (record ${r.id})`).join(', ')}, which keeps sending part of the traffic there`,
+    };
   }
   return { ok: true };
 }

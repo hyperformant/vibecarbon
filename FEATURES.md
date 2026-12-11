@@ -401,7 +401,7 @@
   - Interactive region selection (Paris `fr-par-1`/`fr-par-2`, Amsterdam `nl-ams-1`/`nl-ams-2`)
   - Guided API secret key setup (`SCALEWAY_SECRET_KEY`)
   - Scaleway Object Storage for backups
-- Hetzner DNS by default (same API token as servers), Cloudflare DNS opt-in (auto-creates A records), or manual DNS with printed instructions
+- Hetzner DNS by default (same API token as servers), Cloudflare DNS opt-in (auto-creates the A record), or manual DNS with printed instructions
 - Automatic TLS via cert-manager + Let's Encrypt
 - High availability (HA) multi-region deployment
   - Compose-based HA: primary + standby VPS with PostgreSQL streaming replication

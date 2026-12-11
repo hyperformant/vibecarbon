@@ -162,7 +162,7 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => {
     ...actual,
     resolveDnsToken: () => 'dns-token',
     getDnsProvider: async () => ({
-      upsertApexAndWildcard: async (_auth: unknown, domain: string, ip: string) => {
+      upsertDomainRecord: async (_auth: unknown, domain: string, ip: string) => {
         dnsHeld = ip;
         return writtenFlip(domain, ip);
       },

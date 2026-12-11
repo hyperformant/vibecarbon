@@ -197,11 +197,10 @@ describe('hetzner-dns deleteDNSRecord (ownership-aware)', () => {
   });
 });
 
-describe('hetzner-dns deleteApexAndWildcard (uniform-contract twin)', () => {
-  // The pair helper existing on EVERY backend is the fix for the wildcard
-  // orphan class (M3 Task 9i) — these mirror the cloudflare cases in
-  // delete-apex-and-wildcard.test.ts at the hetzner rrset granularity.
-  it('deletes both the apex and wildcard rrsets when owned', async () => {
+describe('hetzner-dns deleteDomainRecord (uniform-contract twin)', () => {
+  // These mirror the cloudflare cases in delete-domain-record.test.ts at the
+  // hetzner rrset granularity.
+  it('deletes the domain rrset alone when owned', async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/zones/zone-pair-a/rrsets') && init?.method === 'DELETE') {
         return Promise.resolve(ok({}));
@@ -209,10 +208,7 @@ describe('hetzner-dns deleteApexAndWildcard (uniform-contract twin)', () => {
       if (url.includes('/zones/zone-pair-a/rrsets')) {
         return Promise.resolve(
           ok({
-            rrsets: [
-              { name: '@', type: 'A', records: [{ value: '1.2.3.4' }] },
-              { name: '*', type: 'A', records: [{ value: '1.2.3.4' }] },
-            ],
+            rrsets: [{ name: '@', type: 'A', records: [{ value: '1.2.3.4' }] }],
             meta: { pagination: {} },
           }),
         );
@@ -221,15 +217,12 @@ describe('hetzner-dns deleteApexAndWildcard (uniform-contract twin)', () => {
       return Promise.resolve(ok({ zone: { id: 'zone-pair-a', name: 'example.com' } }));
     });
 
-    const { deleteApexAndWildcard } = await import('../../../src/lib/hetzner-dns.js');
-    const result = await deleteApexAndWildcard('token', 'zone-pair-a', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import('../../../src/lib/hetzner-dns.js');
+    const result = await deleteDomainRecord('token', 'zone-pair-a', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
     const deleteCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
-    expect(deleteCalls.map(([url]) => String(url).split('/rrsets/')[1]).sort()).toEqual([
-      '*/A',
-      '@/A',
-    ]);
+    expect(deleteCalls.map(([url]) => String(url).split('/rrsets/')[1])).toEqual(['@/A']);
   });
 
   it('preserves unowned targets and reports them', async () => {
@@ -237,10 +230,7 @@ describe('hetzner-dns deleteApexAndWildcard (uniform-contract twin)', () => {
       if (url.includes('/zones/zone-pair-b/rrsets')) {
         return Promise.resolve(
           ok({
-            rrsets: [
-              { name: '@', type: 'A', records: [{ value: '5.6.7.8' }] },
-              { name: '*', type: 'A', records: [{ value: '5.6.7.8' }] },
-            ],
+            rrsets: [{ name: '@', type: 'A', records: [{ value: '5.6.7.8' }] }],
             meta: { pagination: {} },
           }),
         );
@@ -248,11 +238,11 @@ describe('hetzner-dns deleteApexAndWildcard (uniform-contract twin)', () => {
       return Promise.resolve(ok({ zone: { id: 'zone-pair-b', name: 'example.com' } }));
     });
 
-    const { deleteApexAndWildcard } = await import('../../../src/lib/hetzner-dns.js');
-    const result = await deleteApexAndWildcard('token', 'zone-pair-b', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import('../../../src/lib/hetzner-dns.js');
+    const result = await deleteDomainRecord('token', 'zone-pair-b', 'example.com', ['1.2.3.4']);
 
     expect(result.deletedAny).toBe(false);
-    expect(result.preservedTargets.sort()).toEqual(['5.6.7.8', '5.6.7.8']);
+    expect(result.preservedTargets).toEqual(['5.6.7.8']);
     const deleteCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
     expect(deleteCalls).toHaveLength(0);
   });

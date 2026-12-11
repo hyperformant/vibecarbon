@@ -2,7 +2,7 @@
  * compose-ha scale: exactly ONE arm may write apex/wildcard DNS.
  *
  * RCA 2026-08-16 (run 31970876667, compose-ha scale FAIL): both parallel
- * blue-green arms called upsertApexAndWildcard with THEIR OWN new IP.
+ * blue-green arms called upsertDomainRecord with THEIR OWN new IP.
  * Hetzner's "upsert" is list → delete → create (no PUT), so the two writers
  * interleaved into `Failed to create DNS record: RRSet(s) already
  * exist(s)`. The race predates the failure: the old sequential code's

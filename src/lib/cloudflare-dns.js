@@ -5,12 +5,7 @@
 
 import * as p from '@clack/prompts';
 import { spinner } from './cli/progress.js';
-import {
-  bearerJsonHeaders,
-  dnsBackend,
-  writeARecords,
-  writtenARecords,
-} from './dns-backend-helpers.js';
+import { bearerJsonHeaders, dnsBackend, writtenARecords } from './dns-backend-helpers.js';
 import { fetchWithRetry } from './fetch-retry.js';
 
 // ============================================================================
@@ -278,10 +273,10 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   return { deleted, skipped: skippedTargets.length, total, skippedTargets, failed };
 }
 
-// deleteApexAndWildcard, from this backend's delete (dnsBackend). The setups
-// and upsertApexAndWildcard below are this backend's own: they write DNS-only
+// deleteDomainRecord, from this backend's delete (dnsBackend). The setups
+// and upsertDomainRecord below are this backend's own: they write DNS-only
 // records at TTL 1, "auto", and the setups create health checks.
-export const { deleteApexAndWildcard } = dnsBackend({
+export const { deleteDomainRecord } = dnsBackend({
   label: 'Cloudflare',
   records: (token, zoneId) => ({
     remove: (name, ownedIps) => deleteDNSRecord(token, zoneId, name, ownedIps),
@@ -289,28 +284,27 @@ export const { deleteApexAndWildcard } = dnsBackend({
 });
 
 /**
- * Create or update the apex and wildcard A records at one IP, for scale's DNS
- * update and the failover flip. proxied:false, as at deploy (setupSimple has
- * the reason). Returns what each write's response says the record holds
- * (`result`: `id`, `content`), which the failover flip judges its writes by.
+ * Create or update the domain's A record at one IP, for scale's DNS update
+ * and the failover flip. proxied:false, as at deploy (setupSimple has the
+ * reason). Returns what the write's response says the record holds
+ * (`result`: `id`, `content`), which the failover flip judges its write by.
  *
  * @param {object} auth
  * @param {string} auth.token - Cloudflare API token
  * @param {string} auth.zoneId
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
+ * @param {string} domain - the environment's hostname
  * @param {string} ip - Target IP address
- * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
+ * @returns {Promise<Record<string, ARecord[]>>} by name: the domain
  */
-export async function upsertApexAndWildcard(auth, domain, ip) {
+export async function upsertDomainRecord(auth, domain, ip) {
   const { token, zoneId } = auth;
-  return writeARecords(
-    [
-      { type: 'A', name: domain, value: ip, proxied: false },
-      { type: 'A', name: `*.${domain}`, value: ip, proxied: false },
-    ],
-    async (config) =>
-      writtenARecords((await createDNSRecord(token, zoneId, config)).result, 'content'),
-  );
+  const record = await createDNSRecord(token, zoneId, {
+    type: 'A',
+    name: domain,
+    value: ip,
+    proxied: false,
+  });
+  return { [domain]: writtenARecords(record.result, 'content') };
 }
 
 // ============================================================================
@@ -438,9 +432,8 @@ export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
     // manual failover (rewriting this A record on demand), so the
     // proxy is no longer needed and is actively harmful: with orange
     // cloud, CF intercepts the apex and serves a 404 from its edge
-    // until it can verify the origin's cert and a route exists. The
-    // wildcard below was already gray-cloud — apex matches it now so
-    // both are direct-to-origin via Traefik + Let's Encrypt.
+    // until it can verify the origin's cert and a route exists, so the
+    // record is direct-to-origin via Traefik + Let's Encrypt.
     // RCA: k8s-ha 2026-04-30 deploy probe got 404 for 1200s — DNS
     // resolved fine, but CF proxy returned 404 instead of forwarding.
     s?.start(`Creating DNS record for ${domain}`);
@@ -452,15 +445,6 @@ export async function setupHA(apiToken, zoneId, domain, servers, options = {}) {
       proxied: false,
     });
     s?.stop('Primary DNS record created');
-
-    // Create wildcard A record for subdomains (registry, api, etc.)
-    // DNS-only (not proxied) — Traefik handles TLS via Let's Encrypt
-    await createDNSRecord(apiToken, zoneId, {
-      type: 'A',
-      name: `*.${domain}`,
-      value: servers[0].ip,
-      proxied: false,
-    });
 
     // Create health checks for monitoring both regions, each under the name
     // the caller gives it (haHealthCheckName), the name destroy deletes.
@@ -520,27 +504,16 @@ export async function setupSimple(apiToken, zoneId, domain, serverIp, options = 
   const s = onProgress ? null : spinner();
 
   try {
-    // Create A record for main domain
-    s?.start(`Creating DNS records for ${domain}`);
-    onProgress?.(`Creating DNS records for ${domain}`);
+    s?.start(`Creating DNS record for ${domain}`);
+    onProgress?.(`Creating DNS record for ${domain}`);
     const result = await createDNSRecord(apiToken, zoneId, {
       type: 'A',
       name: domain,
       value: serverIp,
       proxied,
     });
-
-    // Create wildcard A record for all subdomains (api, registry, etc.)
-    // DNS-only (not proxied) — Cloudflare free/pro plans don't proxy wildcards,
-    // and Traefik handles TLS via Let's Encrypt anyway.
-    await createDNSRecord(apiToken, zoneId, {
-      type: 'A',
-      name: `*.${domain}`,
-      value: serverIp,
-      proxied: false,
-    });
-    s?.stop('DNS records created (root + wildcard)');
-    onProgress?.('DNS records created (root + wildcard)');
+    s?.stop('DNS record created');
+    onProgress?.('DNS record created');
 
     // Create health check (informational, doesn't affect routing without LB)
     s?.start('Creating health check');

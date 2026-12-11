@@ -1220,8 +1220,8 @@ export async function runLifecycle(
 
   /**
    * The pin for the checks that follow a scale (run 32013980356, compose-ha, and
-   * l1 on 2026-11-06, compose): a blue-green compose scale rewrites the apex and
-   * wildcard A records to the replacement server and destroys the old one, so a
+   * l1 on 2026-11-06, compose): a blue-green compose scale rewrites the domain's
+   * A record to the replacement server and destroys the old one, so a
    * public resolver can hand out the dead address for the rest of the 60 s TTL.
    * The checks dial the replacement directly, Host and SNI stay the domain.
    * `dns_scale_flip` proves the record itself moved. Compose modes only: a k8s
@@ -1245,8 +1245,8 @@ export async function runLifecycle(
   async function runVerificationChecks(stepName: StepName): Promise<StepResult> {
     const command = `verify:${config.domain}`;
 
-    // Post-failover resolution pin (both HA modes). A failover rewrites the apex
-    // and wildcard records (compose-ha to the promoted node, k8s-ha to the
+    // Post-failover resolution pin (both HA modes). A failover rewrites the
+    // domain's record (compose-ha to the promoted node, k8s-ha to the
     // promoted ingress IP), and resolvers keep the old address until its TTL runs
     // out (300 s on Linode). Inside the pin every HTTP check dials the promoted
     // address with the domain as Host and SNI, so serving is still fully
@@ -1268,7 +1268,7 @@ export async function runLifecycle(
       });
       if (verifyPin) {
         console.log(
-          `${tag} [${stepName}] pinning HTTP checks for ${config.domain} (and *.${config.domain}) ` +
+          `${tag} [${stepName}] pinning HTTP checks for ${config.domain} ` +
             `to the promoted address ${verifyPin.ip} — Host/SNI stay ${config.domain}`,
         );
       } else {
@@ -1294,7 +1294,7 @@ export async function runLifecycle(
           reason: `verify-restore: published address for ${config.envPrefix}`,
         };
         console.log(
-          `${tag} [verify-restore] pinning HTTP checks for ${config.domain} (and *.${config.domain}) ` +
+          `${tag} [verify-restore] pinning HTTP checks for ${config.domain} ` +
             `to the published address ${published} — Host/SNI stay ${config.domain}`,
         );
       } else {

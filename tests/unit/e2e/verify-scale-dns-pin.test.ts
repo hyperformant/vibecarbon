@@ -2,7 +2,7 @@
  * verify-scale DNS resolution pin + authoritative flip assertion.
  *
  * RCA 2026-08-17 (run 32013980356, compose-ha verify-scale FAIL): the
- * blue-green scale rewrites the apex + wildcard A records to the replacement
+ * blue-green scale rewrites the domain's A record to the replacement
  * primary (single-writer since the apex-DNS gate) and DESTROYS both old
  * servers. verify-scale then rendered the frontend seconds after a TTL-60
  * flip — the operator resolver chain, caught mid-TTL, handed it the retired

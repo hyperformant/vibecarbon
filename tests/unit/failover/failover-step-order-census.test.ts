@@ -64,7 +64,7 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => {
     ...actual,
     resolveDnsToken: () => 'dns-token',
     getDnsProvider: async () => ({
-      upsertApexAndWildcard: async (_auth: unknown, domain: string, ip: string) => {
+      upsertDomainRecord: async (_auth: unknown, domain: string, ip: string) => {
         order.push('dns');
         composeFlippedTo = ip;
         // A write the provider refused to make: its answer names no record.

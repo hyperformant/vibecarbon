@@ -191,9 +191,7 @@ describe('abortFailover: order and refusals', () => {
     const failed = fakeBackend({ repointDns: async () => ({ ok: false, reason: 'token unset' }) });
     const { result, warnings } = run(journalEnv(), failed.backend);
     await result;
-    expect(warnings.join('\n')).toMatch(
-      /token unset.*A records \(apex and wildcard\) to 10\.0\.0\.1/,
-    );
+    expect(warnings.join('\n')).toMatch(/token unset.*A record to 10\.0\.0\.1/);
   });
 });
 
