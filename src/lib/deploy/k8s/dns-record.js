@@ -1,5 +1,5 @@
 /**
- * Single-cluster k8s's domain records (apex + wildcard, setupSimple) at the
+ * Single-cluster k8s's domain record (setupSimple) at the
  * cluster's ingress IP (clusterIngressIp), gated on {domain, provider, ip} by
  * the `k8s-dns-update` state step. Never built for k8s-ha: writeHaRecords is
  * its one writer, and a setupSimple write would replace its TTL and checks.

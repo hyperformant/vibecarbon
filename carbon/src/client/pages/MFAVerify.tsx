@@ -5,7 +5,7 @@ import { syncAdminCookie, useAuth } from '../components/auth/AuthProvider';
 import { TwoFactorCodeForm } from '../components/auth/TwoFactorCodeForm';
 import { Button } from '../components/ui/button';
 import { CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { getSafeRedirect, leavesThisHost, performRedirect } from '../lib/safe-redirect';
+import { getSafeRedirect, leavesTheApp, performRedirect } from '../lib/safe-redirect';
 
 /**
  * Second step of a password sign-in for an account with two-factor on: the
@@ -21,10 +21,10 @@ export default function MFAVerify() {
   const handleVerify = async (code: string, kind: 'totp' | 'backup') => {
     const user = await mfa.verify(code, kind);
     // A fresh super-admin session needs its ForwardAuth cookie before any
-    // admin subdomain (the ForwardAuth bounce reaches here through /login).
+    // admin panel (the ForwardAuth bounce reaches here through /login).
     const minted = await syncAdminCookie(user?.role === 'super_admin');
     const target = getSafeRedirect(searchParams.get('redirect'));
-    performRedirect(leavesThisHost(target) && !minted ? '/dashboard' : target, navigate);
+    performRedirect(leavesTheApp(target) && !minted ? '/dashboard' : target, navigate);
   };
 
   const handleCancel = async () => {

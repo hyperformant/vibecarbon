@@ -18,14 +18,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { TwoFactorCodeForm } from './TwoFactorCodeForm';
 
 /**
- * Mint (or refresh) the HttpOnly ForwardAuth cookie (`vc-admin-token`) for a
- * super admin: the only credential /api/_internal/verify-role accepts from a
- * browser. Everyone else carries no domain-wide cookie, so this is a no-op
- * for them. Resolves true when the cookie was set.
+ * Mint (or refresh) the HttpOnly ForwardAuth cookie (`__Host-vc-admin-token`
+ * on https) for a super admin: the only credential
+ * /api/_internal/verify-role accepts from a browser. Everyone else carries no
+ * such cookie, so this is a no-op for them. Resolves true when the cookie was
+ * set.
  *
  * While MFA is globally on, the server mints it only for a session that
- * passed two-factor. `stepUp: true` (the /login bounce to an admin
- * subdomain) asks for a code when needed; the background refresh on every
+ * passed two-factor. `stepUp: true` (the /login bounce back to an admin
+ * panel) asks for a code when needed; the background refresh on every
  * load does not, so an aal1 admin is never prompted just for opening the
  * app. Failures are otherwise non-fatal: a ForwardAuth 401 routes back
  * through /login, which re-mints before bouncing.

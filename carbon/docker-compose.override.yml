@@ -1,9 +1,6 @@
 # Development overrides - automatically loaded by docker compose
-# Note: Admin services (traefik) have no auth in local dev - auth added via prod overlay
-#
-# IMPORTANT: For ForwardAuth to work with admin services (n8n, metabase, etc.),
-# access the app at http://app.localhost instead of http://localhost:5173.
-# This ensures auth cookies are shared across all *.localhost subdomains.
+# Note: the admin panels (/admin/traefik, /admin/grafana, ...) have no auth in
+# local dev; servers put super-admin-auth on them.
 #
 # Secrets (DB passwords, JWTs) are read from env vars at runtime — no dev-specific
 # SQL files needed for roles or service init. The super admin is created by the

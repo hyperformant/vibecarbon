@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * DNS cleanup for deploys that died BEFORE the end-of-deploy persist —
  * observed live 2026-08-08 (d1 vs the DigitalOcean droplet-creation outage):
- * the warm-up had already written apex+wildcard A records at the 0.0.0.0
+ * the warm-up had already written the domain's A record at the 0.0.0.0
  * placeholder, the deploy failed at provisioning, and destroy printed NO DNS
  * lines at all — `envConfig.dns` never got persisted, so the converged
  * cleanup had nothing to key on, and even with config the ownership filter
@@ -75,11 +75,11 @@ describe('cleanupDnsRecords — 0.0.0.0 warm-up sentinel', () => {
       if (method === 'DELETE') return Promise.resolve(resp({ success: true }));
       if (String(url).includes('/dns_records?')) {
         const name = String(url).match(/[?&]name=([^&]+)/)?.[1] || '';
-        const isWildcard = name.startsWith('*.');
-        // Apex: our placeholder. Wildcard: someone else's record — preserved.
-        const result = isWildcard
-          ? [{ id: 'wc-foreign', name, type: 'A', content: '9.9.9.9' }]
-          : [{ id: 'root-placeholder', name, type: 'A', content: '0.0.0.0' }];
+        // Our placeholder, and someone else's record at the same name: preserved.
+        const result = [
+          { id: 'root-placeholder', name, type: 'A', content: '0.0.0.0' },
+          { id: 'foreign', name, type: 'A', content: '9.9.9.9' },
+        ];
         return Promise.resolve(resp({ result }));
       }
       if (String(url).includes('/healthchecks')) return Promise.resolve(resp({ result: [] }));
@@ -106,7 +106,7 @@ describe('cleanupDnsRecords — 0.0.0.0 warm-up sentinel', () => {
 });
 
 describe('cleanupDnsRecords — flat-binding fallback (deploy died pre-persist)', () => {
-  it('discovers the zone from the flat dnsProvider and reaps the placeholder pair', async () => {
+  it('discovers the zone from the flat dnsProvider and reaps the placeholder record', async () => {
     fetchWithRetryMock.mockImplementation((url: string, options?: { method?: string }) => {
       const method = options?.method ?? 'GET';
       const u = String(url);
@@ -119,10 +119,7 @@ describe('cleanupDnsRecords — flat-binding fallback (deploy died pre-persist)'
       if (u.includes('/v2/domains/do.appcarbon.dev/records')) {
         return Promise.resolve(
           resp({
-            domain_records: [
-              { id: 11, name: 'd1', type: 'A', data: '0.0.0.0' },
-              { id: 12, name: '*.d1', type: 'A', data: '0.0.0.0' },
-            ],
+            domain_records: [{ id: 11, name: 'd1', type: 'A', data: '0.0.0.0' }],
             links: {},
           }),
         );
@@ -147,7 +144,7 @@ describe('cleanupDnsRecords — flat-binding fallback (deploy died pre-persist)'
     // The account holds BOTH the parent and the delegated child zone — the
     // records must be looked up in the child (most-specific match), never
     // in whichever zone the API listed first.
-    expect(deletedRecordIds().sort()).toEqual(['11', '12']);
+    expect(deletedRecordIds()).toEqual(['11']);
     expect(results.dns).toEqual(['d1.do.appcarbon.dev']);
   });
 
@@ -217,8 +214,9 @@ describe('cleanupDnsRecords: a refused record delete', () => {
       }
       if (u.includes('/dns_records?')) {
         const name = decodeURIComponent(u.match(/[?&]name=([^&]+)/)?.[1] || '');
-        const id = name.startsWith('*.') ? 'wc' : 'root';
-        return Promise.resolve(resp({ result: [{ id, name, type: 'A', content: '1.2.3.4' }] }));
+        return Promise.resolve(
+          resp({ result: [{ id: 'root', name, type: 'A', content: '1.2.3.4' }] }),
+        );
       }
       if (u.includes('/healthchecks')) return Promise.resolve(resp({ result: [] }));
       throw new Error(`Unexpected fetchWithRetry call: ${method} ${u}`);
@@ -253,13 +251,13 @@ describe('cleanupDnsRecords: a refused record delete', () => {
     return { stops, leaks, foreign, results };
   }
 
-  it('the refused wildcard is a leak by its name, and the apex still counts as deleted', async () => {
-    refuse(['wc']);
+  it('the refused record is a leak by its name, never "not found"', async () => {
+    refuse(['root']);
     const { stops, leaks, foreign, results } = await cleanup();
-    expect(results.dns).toEqual(['e1.example.com']);
+    expect(results.dns).toEqual([]);
     expect(foreign).toEqual([]);
     expect(leaks).toHaveLength(1);
-    expect(leaks[0].resource).toContain('*.e1.example.com');
+    expect(leaks[0].resource).toContain('e1.example.com');
     expect(leaks[0].resource).toContain('1.2.3.4');
     expect(leaks[0].reason).toMatch(/403/);
     // The step that works, and no re-run: a DNS line never keeps the
@@ -267,23 +265,12 @@ describe('cleanupDnsRecords: a refused record delete', () => {
     // "No longer uses", not "released": the address may be a reserved IP this
     // destroy could not release.
     expect(leaks[0].hint).toBe(
-      'Delete *.e1.example.com in your Cloudflare DNS settings. It points at an address this ' +
+      'Delete e1.example.com in your Cloudflare DNS settings. It points at an address this ' +
         'environment no longer uses, and a stale record shadows the next deploy.',
     );
     expect(leaks[0].hint).not.toMatch(/off the record|will not retry|destroy again/);
-    expect(stops[0]).toMatch(/\*\.e1\.example\.com/);
+    expect(stops[0]).toMatch(/e1\.example\.com/);
     expect(stops[0]).not.toMatch(/not found/);
-  });
-
-  it('both refused: never "not found", both named', async () => {
-    refuse(['root', 'wc']);
-    const { stops, leaks, results } = await cleanup();
-    expect(results.dns).toEqual([]);
-    expect(leaks.map((l) => l.resource.split(' ')[0]).sort()).toEqual([
-      '*.e1.example.com',
-      'e1.example.com',
-    ]);
-    expect(stops[0]).not.toMatch(/not found/);
-    expect(stops[0]).not.toMatch(/—/);
+    expect(stops[0]).not.toMatch(/\u2014/);
   });
 });

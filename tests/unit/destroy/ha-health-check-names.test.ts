@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const dns = {
   setupHA: vi.fn(async () => ({ success: true })),
-  deleteApexAndWildcard: vi.fn(async () => ({
+  deleteDomainRecord: vi.fn(async () => ({
     deletedAny: true,
     preservedTargets: [],
     failed: [],

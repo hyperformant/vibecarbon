@@ -24,15 +24,13 @@ const h = vi.hoisted(() => {
   const state = {
     archived: '000000010000000000000003',
     failAt: '' as string,
-    // What the DNS provider reads back for apex and wildcard after a failed
+    // The addresses the DNS provider reads back at the domain after a failed
     // update (null: the update succeeds).
-    dnsReadBack: null as null | string[][],
+    dnsReadBack: null as null | string[],
     // The DNS update's error (null: it succeeds), and a read-back that fails.
     dnsError: null as null | string,
-    // The apex write landed before the update failed: its response's address.
-    dnsApexWrittenBeforeError: null as null | string,
     dnsUnreadable: false,
-    dnsReadBackLater: null as null | string[][],
+    dnsReadBackLater: null as null | string[],
     saved: [] as unknown[],
     // What updateProjectConfig's mutator starts from (null: an empty config).
     seed: null as null | Record<string, unknown>,
@@ -255,29 +253,19 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => {
     hasAutomatedDns: () => true,
     resolveDnsToken: () => 'dns-token',
     getDnsProvider: async () => ({
-      upsertApexAndWildcard: async (_t: unknown, d: string, ip: string) => {
+      upsertDomainRecord: async (_t: unknown, d: string, ip: string) => {
         h.events.push(`dns:${ip}`);
-        if (h.state.dnsError) {
-          // writeARecords carries what the writes before the failure returned.
-          const apex = h.state.dnsApexWrittenBeforeError;
-          throw Object.assign(new Error(h.state.dnsError), {
-            written: apex ? { [d]: [{ id: 'apex', value: apex }] } : {},
-          });
-        }
-        return {
-          [d]: [{ id: 'apex', value: ip }],
-          [`*.${d}`]: [{ id: 'wildcard', value: ip }],
-        };
+        if (h.state.dnsError) throw new Error(h.state.dnsError);
+        return { [d]: [{ id: 'apex', value: ip }] };
       },
-      readARecords: async (_t: string, _z: string, name: string) => {
+      readARecords: async () => {
         if (h.state.dnsUnreadable) throw new Error('dns read 503');
         // After a re-point, a late provider write may show (dnsReadBackLater).
         const table =
           h.state.dnsReadBackLater && h.events.includes('dns:1.1.1.1')
             ? h.state.dnsReadBackLater
             : h.state.dnsReadBack;
-        const id = name.startsWith('*.') ? 'wildcard' : 'apex';
-        return (table?.[name.startsWith('*.') ? 1 : 0] ?? []).map((value) => ({ id, value }));
+        return (table ?? []).map((value, i) => ({ id: `r${i}`, value }));
       },
     }),
   };
@@ -370,7 +358,6 @@ function reset(failAt = '') {
   h.state.failAt = failAt;
   h.state.dnsReadBack = null;
   h.state.dnsError = null;
-  h.state.dnsApexWrittenBeforeError = null;
   h.state.dnsUnreadable = false;
   h.state.dnsReadBackLater = null;
   h.state.saved.length = 0;
@@ -575,7 +562,7 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
   it('a DNS update that fails with every record still on the old server is before the flip: full rollback', async () => {
     reset();
     h.state.dnsError = 'dns api 500';
-    h.state.dnsReadBack = [['1.1.1.1'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['1.1.1.1'];
     const { provider, ctx } = makeCtx();
     await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(/dns api 500/);
     expect(h.events).toContain('unfence');
@@ -592,7 +579,7 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
     ['the records cannot be read back', { dnsError: 'dns api 500', dnsUnreadable: true }],
     [
       'the update timed out (the provider may still apply it)',
-      { dnsError: 'action timed out', dnsReadBack: [['1.1.1.1'], ['1.1.1.1']] },
+      { dnsError: 'action timed out', dnsReadBack: ['1.1.1.1'] },
     ],
   ])(
     'a DNS update whose outcome is unknown (%s) rolls nothing back and deletes nothing: the journal holds it for the resume',
@@ -601,7 +588,7 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
       Object.assign(h.state, state);
       const { provider, ctx } = makeCtx();
       await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
-        /where the records point now is unknown: .*The old server 1\.1\.1\.1 stays write-fenced and the new server 9\.9\.9\.9 is kept; rerun `carbon8 scale prod` to finish it/,
+        /where the record points now is unknown: .*The old server 1\.1\.1\.1 stays write-fenced and the new server 9\.9\.9\.9 is kept; rerun `carbon8 scale prod` to finish it/,
       );
       expect(h.events).not.toContain('unfence');
       expect(h.events).not.toContain('journal:clear');
@@ -614,7 +601,7 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
   it('a DNS update that errors but reads back fully moved carries on (no empty pending list)', async () => {
     reset();
     h.state.dnsError = 'dns api 500';
-    h.state.dnsReadBack = [['9.9.9.9'], ['9.9.9.9']];
+    h.state.dnsReadBack = ['9.9.9.9'];
     const { provider, ctx } = makeCtx();
     await SCALE_EFFECTS.scaleServers(ctx);
     expect(h.events).toContain('push:9.9.9.9:5');
@@ -622,13 +609,13 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
     expect(h.events).not.toContain('unfence');
   });
 
-  it('a DNS update that fails part way goes forward: records the new server and names the records still to move', async () => {
+  it('a DNS update that fails part way goes forward: records the new server and names the record still to move', async () => {
     reset();
     h.state.dnsError = 'dns api 500';
-    h.state.dnsReadBack = [['9.9.9.9'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['9.9.9.9', '1.1.1.1'];
     const { provider, ctx } = makeCtx();
     await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
-      /the DNS update failed part way \(dns api 500\); still to point at 9\.9\.9\.9: \*\.example\.com \(now 1\.1\.1\.1\)\. The old server 1\.1\.1\.1 \(id old-id\) is kept, write-fenced\. Still to run: the DNS flip, the old server's demote, the service recreate, the first base backup on the new timeline, the backup cron, the old server's destroy; rerun `carbon8 scale prod` to finish it/,
+      /the DNS update failed part way \(dns api 500\); still to point at 9\.9\.9\.9: example\.com \(now 9\.9\.9\.9, 1\.1\.1\.1\)\. The old server 1\.1\.1\.1 \(id old-id\) is kept, write-fenced\. Still to run: the DNS flip, the old server's demote, the service recreate, the first base backup on the new timeline, the backup cron, the old server's destroy; rerun `carbon8 scale prod` to finish it/,
     );
     expect(h.events).not.toContain('unfence');
     expect(provider.deleteServer).not.toHaveBeenCalled();
@@ -637,22 +624,6 @@ describe('scaleServers: the fenced cutover (single-server compose)', () => {
       environments: Record<string, { servers: Array<{ ip: string }> }>;
     };
     expect(saved.environments.prod.servers.map((sv) => sv.ip)).toEqual(['9.9.9.9']);
-  });
-
-  it('a DNS update whose apex write landed before it failed is past the flip, though the list still shows the old server (2026-11-19)', async () => {
-    reset();
-    h.state.dnsError = 'dns api 500';
-    // The apex PUT answered with the new server; the wildcard write failed;
-    // the record list has not caught up with the apex yet.
-    h.state.dnsApexWrittenBeforeError = '9.9.9.9';
-    h.state.dnsReadBack = [['1.1.1.1'], ['1.1.1.1']];
-    const { provider, ctx } = makeCtx();
-    await expect(SCALE_EFFECTS.scaleServers(ctx)).rejects.toThrow(
-      /the DNS update failed part way \(dns api 500\); still to point at 9\.9\.9\.9: \*\.example\.com \(now 1\.1\.1\.1\)\./,
-    );
-    // Never rolled back: the apex already sends traffic to the new server.
-    expect(h.events).not.toContain('unfence');
-    expect(provider.deleteServer).not.toHaveBeenCalled();
   });
 
   it('a failed restore rolls back the fence', async () => {
@@ -842,7 +813,7 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
 
   it('DNS still all on the old server: deletes the new server FIRST, then rolls back, re-points DNS at the old one and reads it again', async () => {
     reset();
-    h.state.dnsReadBack = [['1.1.1.1'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['1.1.1.1'];
     const { provider, ctx } = resumeCtx();
     await expect(resumeComposeCutover(ctx)).resolves.toBe('rolled-back');
     const del = h.events.indexOf('delete:new-id');
@@ -860,18 +831,18 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
 
   it('a record a late write moved after the rollback is named as a problem', async () => {
     reset();
-    h.state.dnsReadBack = [['1.1.1.1'], ['1.1.1.1']];
-    h.state.dnsReadBackLater = [['1.1.1.1'], ['9.9.9.9']];
+    h.state.dnsReadBack = ['1.1.1.1'];
+    h.state.dnsReadBackLater = ['9.9.9.9'];
     const { ctx } = resumeCtx();
     await expect(resumeComposeCutover(ctx)).resolves.toBe('rolled-back');
     expect(ctx.resumeProblems).toEqual([
-      'DNS is not all on the old server 1.1.1.1 after the rollback: *.example.com (now 9.9.9.9); point them at it',
+      'DNS is not on the old server 1.1.1.1 alone after the rollback: example.com (now 9.9.9.9); point it there',
     ]);
   });
 
   it('a new server it cannot delete stops the rollback: the old server stays fenced', async () => {
     reset();
-    h.state.dnsReadBack = [['1.1.1.1'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['1.1.1.1'];
     const { provider, ctx } = resumeCtx();
     provider.deleteServer.mockRejectedValueOnce(new Error('api 500'));
     await expect(resumeComposeCutover(ctx)).rejects.toThrow(
@@ -883,7 +854,7 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
 
   it('DNS part way: adopts the new server, points DNS at it again and runs the remaining post-flip steps', async () => {
     reset();
-    h.state.dnsReadBack = [['9.9.9.9'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['9.9.9.9', '1.1.1.1'];
     const { provider, ctx } = resumeCtx();
     await expect(resumeComposeCutover(ctx)).resolves.toBe('finished');
     const order = [
@@ -911,7 +882,7 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
   it('the recreate relaunches the add-on job (promoted, detached) and saves its attempt id', async () => {
     reset();
     h.state.seed = { environments: { prod: {} } };
-    h.state.dnsReadBack = [['9.9.9.9'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['9.9.9.9', '1.1.1.1'];
     const { ctx } = resumeCtx();
     await expect(resumeComposeCutover(ctx)).resolves.toBe('finished');
     const ssh = h.events.filter((e) => e.startsWith('ssh:9.9.9.9:'));
@@ -947,7 +918,7 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
   it('the relaunch id is fresh: not the scale ctx id the stopped job wrote', async () => {
     reset();
     h.state.seed = { environments: { prod: {} } };
-    h.state.dnsReadBack = [['9.9.9.9'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['9.9.9.9', '1.1.1.1'];
     const { ctx } = resumeCtx();
     ctx.attemptId = 'aaaaaaaaaaaa';
     await expect(resumeComposeCutover(ctx)).resolves.toBe('finished');
@@ -962,7 +933,7 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
   it('a failed relaunch does not fail the scale, warns, and saves no id', async () => {
     reset();
     h.state.seed = { environments: { prod: {} } };
-    h.state.dnsReadBack = [['9.9.9.9'], ['1.1.1.1']];
+    h.state.dnsReadBack = ['9.9.9.9', '1.1.1.1'];
     h.state.sshFail = 'addons-start.sh promoted';
     const p = await import('@clack/prompts');
     const warn = vi.spyOn(p.log, 'warn');
@@ -1039,7 +1010,7 @@ describe('resumeComposeCutover (a scale stopped mid-cutover)', () => {
     h.state.dnsUnreadable = true;
     const { provider, ctx } = resumeCtx();
     await expect(resumeComposeCutover(ctx)).rejects.toThrow(
-      /records point is unknown .*rerun `carbon8 scale prod` to finish it/,
+      /record points is unknown .*rerun `carbon8 scale prod` to finish it/,
     );
     expect(h.events).not.toContain('unfence');
     expect(provider.deleteServer).not.toHaveBeenCalled();

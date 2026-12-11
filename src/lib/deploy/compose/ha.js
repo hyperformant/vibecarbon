@@ -1162,10 +1162,10 @@ export async function startOldPrimaryWriters(ip, sshKeyPath, containers) {
 }
 
 /**
- * The managed-DNS flip: every backend's upsertApexAndWildcard repoints apex +
- * wildcard at the promoted node (per-provider wire details live with the
- * backends), and flipAndVerifyDns judges each record by the write's own
- * response, listing the names only for records it did not write. No compute
+ * The managed-DNS flip: every backend's upsertDomainRecord repoints the
+ * domain's record at the promoted node (per-provider wire details live with
+ * the backends), and flipAndVerifyDns judges it by the write's own response,
+ * listing the name only for records it did not write. No compute
  * token is in scope (failover is DNS-only), so resolveDnsToken resolves
  * env-first. A missing token is a failed flip, never a silent skip.
  *
@@ -1193,7 +1193,7 @@ export async function flipComposeDns(envConfig, ip) {
 
 /**
  * The managed-DNS flip with resolved credentials (deploy has them in hand):
- * apex + wildcard upserted at `ip`, proven by flipAndVerifyDns.
+ * the domain's record upserted at `ip`, proven by flipAndVerifyDns.
  *
  * @param {{ dnsProvider: string, token: string, zoneId: string, domain: string, ip: string }} args
  * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
@@ -1202,7 +1202,7 @@ export async function flipComposeDnsWith({ dnsProvider, token, zoneId, domain, i
   const auth = { token, zoneId };
   const dns = await getDnsProvider(dnsProvider);
   return flipAndVerifyDns({
-    update: () => dns.upsertApexAndWildcard(auth, domain, ip),
+    update: () => dns.upsertDomainRecord(auth, domain, ip),
     read: (name) => dns.readARecords(token, zoneId, name),
     domain,
     ip,

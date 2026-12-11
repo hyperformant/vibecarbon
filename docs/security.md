@@ -152,7 +152,7 @@ It signs the app's session cookies and auth tokens (email verification, password
    ```bash
    sh vc-compose exec db psql -U postgres -c '\password postgres'
    ```
-   It prompts for the new value twice. Avoid `ALTER ROLE ... PASSWORD '...'`: the literal travels in plain text, a superuser sees it in `pg_stat_activity` while it runs, and if the statement fails (a typo, or a quote in the password breaking the literal), the server log records the whole statement, literal included (`log_min_error_statement = error`), and with the observability add-on that log reaches Loki. If you must script it, run `SET log_min_error_statement = panic;` and `SET log_min_duration_statement = -1;` first in the same session (a slow statement is logged with its literal too), and read the value with psql's `\getenv pw MY_ENV_VAR` and `:'pw'` rather than `psql -v pw=...`, which puts it in the process list. The add-on init scripts do all three.
+   It prompts for the new value twice. Avoid `ALTER ROLE ... PASSWORD '...'`: the literal travels in plain text, a superuser sees it in `pg_stat_activity` while it runs, and if the statement fails (a typo, or a quote in the password breaking the literal), the server log records the whole statement, literal included (`log_min_error_statement = error`). If you must script it, run `SET log_min_error_statement = panic;` and `SET log_min_duration_statement = -1;` first in the same session (a slow statement is logged with its literal too), and read the value with psql's `\getenv pw MY_ENV_VAR` and `:'pw'` rather than `psql -v pw=...`, which puts it in the process list. The add-on init scripts do all three.
 3. Update `DB_PASSWORD` / `POSTGRES_PASSWORD` in `.env.local` and `.env`, then `sh vc-compose up -d` on the server so the migrate step runs with the new value (Kubernetes: `carbon8 deploy <env>` re-renders `carbon8-infra-secrets` and rolls the app pods, whose migrate step reads it; the db pod reads it at start, so it takes the new value on its next restart).
 4. Verify the app reconnects (`/api/health/ready`).
 
@@ -176,10 +176,9 @@ The same steps rotate `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_T
 
 #### `REDIS_PASSWORD`
 
-1. Generate (same command as `DB_PASSWORD`).
-2. `CONFIG SET requirepass '…' && CONFIG REWRITE` inside the Redis container.
-3. Update `REDIS_PASSWORD` / `REDIS_URL` in `.env.local`.
-4. `sh vc-compose restart app` on the server (or `kubectl rollout restart deployment/app -n carbon8`).
+1. Generate (same command as `DB_PASSWORD`) and set `REDIS_PASSWORD` in `.env` and `.env.local`.
+2. k8s: `carbon8 deploy <env>` (the app picks up the new `REDIS_URL`), then `kubectl -n carbon8 rollout restart deployment/redis`. It holds only rate limit counters, so nothing is lost.
+3. compose with the add-on: `carbon8 deploy <env>`, which restarts Redis and the app with the new password.
 
 ### Access control
 

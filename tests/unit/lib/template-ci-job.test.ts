@@ -107,17 +107,12 @@ describe('test.yml template job', () => {
 
   // An add-on's k8s workloads pass the project's security test only through
   // its own declaration (carbon/tests/structural/security-invariants.test.ts).
-  // The observability add-on failed that test in every project that took it,
-  // with nothing here red, because no project here ever had an add-on.
-  it('runs the pre-push hook, after the build, with each k8s add-on `add` offers installed', () => {
-    const at = indexOf('src/cli.js" add');
-    expect(at).toBeGreaterThan(indexOf('npm run build'));
-    expect(steps[at]?.['working-directory']).toBe(IN_PROJECT);
-    // It runs on every push, and its failure fails the job.
-    expect(steps[at]?.if).toBeUndefined();
-    expect(steps[at]?.['continue-on-error']).toBeUndefined();
-    const run = steps[at]?.run ?? '';
-
+  // The observability add-on once failed that test in every project that took
+  // it, with nothing here red. No add-on `add` offers ships k8s files today
+  // (Redis on k8s is part of k8s/base), so the job has no step that installs
+  // one; offering such an add-on needs that step back, running the project's
+  // pre-push hook with it installed.
+  it('no add-on `add` offers ships k8s files, so no step installs one', () => {
     const offered = readdirSync(join(REPO_ROOT, 'services'), { withFileTypes: true })
       .filter((e) => e.isDirectory() && !PARKED_FEATURES.includes(e.name))
       .map((e) => e.name)
@@ -127,20 +122,8 @@ describe('test.yml template job', () => {
         };
         return Object.keys(files).some((from) => from.startsWith('k8s'));
       });
-    expect(offered).toContain('observability');
-    const looped = /^\s*for addon in ([\w -]+); do$/m.exec(run)?.[1].trim().split(/\s+/);
-    expect(looped?.sort()).toEqual(offered.sort());
-
-    // Each one in, the hook as git runs it, and out again, in that order.
-    const order = [
-      '"$GITHUB_WORKSPACE/src/cli.js" add "$addon" -y',
-      './.git/hooks/pre-push origin none < /dev/null',
-      '"$GITHUB_WORKSPACE/src/cli.js" remove "$addon" -y',
-    ].map((cmd) => {
-      expect(run, cmd).toContain(cmd);
-      return run.indexOf(cmd);
-    });
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(offered).toEqual([]);
+    expect(indexOf('src/cli.js" add')).toBe(-1);
   });
 
   it('runs no step in carbon/ but the shipped-lockfile audit', () => {

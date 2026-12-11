@@ -267,7 +267,7 @@ describe('k8s-ha DNS: written once both ingress IPs are known', () => {
     const env = config().environments.e4;
     expect(env.ha.primary).not.toHaveProperty('floatingIp');
     expect(env.ha.standby).not.toHaveProperty('floatingIp');
-    // destroy owns both records, and its reserved-IP backstop is never
+    // destroy owns the record at either master, and its reserved-IP backstop is never
     // handed a master's own address.
     const plan = planDestroyTargets(env, { projectName: 'q' }, 'e4');
     expect(plan.ownedIps).toEqual(expect.arrayContaining(['198.51.100.1', '198.51.100.2']));

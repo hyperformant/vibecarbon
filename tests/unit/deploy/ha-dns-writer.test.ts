@@ -1,7 +1,7 @@
 /**
  * Both HA tiers write their records through one writer, writeHaRecords
  * (dns-result.js), from the deploy's nodes: the provider's setupHA with the
- * apex and wildcard at the role primary and one health check per node named
+ * domain's record at the role primary and one health check per node named
  * by its stack. The address a record points at stays each tier's: a compose
  * server's own IP, a k8s side's ingress IP.
  *

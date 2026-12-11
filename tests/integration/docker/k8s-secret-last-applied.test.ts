@@ -45,6 +45,8 @@ const LAST_APPLIED = 'kubectl.kubernetes.io/last-applied-configuration';
 const NEW = 'vctest-new-value-5e8b2a6d4c1f';
 const DOMAIN = 'app.example.test';
 
+const REDIS = 'vctest-redis-password-3c9d';
+
 // Every key a deploy asks of a project's .env (findMissingRequiredEnv): the
 // deploy refuses a map without them before it gets here (loadShippedEnv).
 const ENV_LOCAL: Record<string, string> = {
@@ -53,6 +55,7 @@ const ENV_LOCAL: Record<string, string> = {
   ADMIN_PASSWORD: NEW,
   APP_DB_PASSWORD: NEW,
   DB_PASSWORD: NEW,
+  REDIS_PASSWORD: REDIS,
   REPL_PASSWORD: NEW,
 };
 
@@ -60,7 +63,6 @@ const APP = ['carbon8', 'carbon8-app-secrets'] as const;
 const INFRA = ['carbon8', 'carbon8-infra-secrets'] as const;
 const AUTOSCALER = ['kube-system', 'carbon-autoscaler-config'] as const;
 
-const REDIS = 'vctest-redis-password-3c9d';
 /** A restore point as resolveDeployRestorePoint hands it to the deploy. */
 const RESTORE = {
   backup: 'base_000000010000000000000003',
@@ -324,12 +326,11 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
       const withIt = await versions();
 
       // What `carbon8 remove redis` leaves in .env: the flag false, the
-      // password still there. And a provider that reads no extra env. The
-      // app loses REDIS_URL; the infra Secret keeps REDIS_PASSWORD, which the
-      // redis Deployment this deploy does not delete still requires.
+      // password still there. And a provider that reads no extra env. Redis
+      // is part of k8s/base, so the app keeps REDIS_URL; only the flag moves.
       const removed = { ...withRedis, REDIS_ENABLED: 'false' };
       await deploy({ envLocal: removed });
-      expect(keysOf(APP)).not.toContain('REDIS_URL');
+      expect(read(...APP).data.REDIS_URL).toBe(`redis://:${REDIS}@redis:6379`);
       expect(read(...APP).data.REDIS_ENABLED).toBe('false');
       expect(read(...INFRA).data.REDIS_PASSWORD).toBe(REDIS);
       expect(keysOf(AUTOSCALER)).toEqual(['config.json', 'token']);
@@ -369,7 +370,8 @@ describe.skipIf(SKIPPED)(`the deploy's Secrets on a real apiserver (k3s ${VERSIO
       const set = read(...INFRA);
       expect(set.data).toMatchObject(marker);
       expect(set.data.DB_PASSWORD).toBe(NEW);
-      expect(set.managers).toEqual(['kubectl-patch:Update', 'carbon8-cli:Apply']);
+      // Both writers own fields; the apiserver lists them by last write, which is no part of this.
+      expect([...set.managers].sort()).toEqual(['carbon8-cli:Apply', 'kubectl-patch:Update']);
 
       // Its clear writes every key empty; a deploy after that changes nothing.
       const empty = restoreMarkerStringData(null);

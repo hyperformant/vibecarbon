@@ -249,7 +249,7 @@
   - Paginated, searchable, sortable org list
   - Name, slug, plan tier (color-coded badge), member count, created date
 - Infrastructure Dashboard
-  - Visual service topology map (Edge, Application, Data, Observability, Tooling layers)
+  - Visual service topology map (Edge, Application, Data, Monitoring, Tooling layers)
   - Per-service health status and latency
   - Summary badges (healthy/unhealthy/total counts)
   - Auto-refresh every 30 seconds
@@ -259,7 +259,6 @@
   - Color-coded log severity (error/warning/debug)
   - Auto-scroll toggle and manual refresh
   - Auto-refresh every 10 seconds
-  - Link to Grafana Logs dashboard when observability is enabled
 - Notification Management
   - Create, edit, delete, and toggle notifications
   - Full CRUD with inline active toggle
@@ -292,7 +291,7 @@
 - HSTS in production (1 year, includeSubDomains)
 - CORS strict origin allowlist with credentials support
 - Rate limiting (three tiers: 100/500/1000 req/min by route prefix)
-  - Hybrid store: Redis (distributed) with automatic in-memory fallback
+  - Shared across app copies through Redis on k8s (built in); in memory on compose, where one copy runs, and whenever Redis is down
   - Rate limit headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
   - IP extraction: `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`
 - Request body size limit (10 MB, returns 413)
@@ -305,7 +304,7 @@
   - `SECURITY DEFINER` + `SET search_path = ''` on all helper functions
 - Privilege separation: `withUserDb` (RLS as `app_user`) for user queries, `adminDb` only in census-listed files
 - Billing webhook signature verification before processing (Stripe HMAC, Paddle HMAC-SHA256, Polar HMAC-SHA256 with timing-safe comparison)
-- Traefik ForwardAuth for infrastructure services (Traefik dashboard, Grafana)
+- Traefik ForwardAuth for infrastructure services (the Traefik dashboard and any admin add-on)
   - Role-based access: `super-admin-auth` middleware requires `super_admin` role to access all admin services
   - Validated redirect URLs (protocol allowlist prevents open redirects)
 - One public origin: Traefik routes every public path to the app, and the database has no public port
@@ -402,7 +401,7 @@
   - Interactive region selection (Paris `fr-par-1`/`fr-par-2`, Amsterdam `nl-ams-1`/`nl-ams-2`)
   - Guided API secret key setup (`SCALEWAY_SECRET_KEY`)
   - Scaleway Object Storage for backups
-- Hetzner DNS by default (same API token as servers), Cloudflare DNS opt-in (auto-creates A records), or manual DNS with printed instructions
+- Hetzner DNS by default (same API token as servers), Cloudflare DNS opt-in (auto-creates the A record), or manual DNS with printed instructions
 - Automatic TLS via cert-manager + Let's Encrypt
 - High availability (HA) multi-region deployment
   - Compose-based HA: primary + standby VPS with PostgreSQL streaming replication
@@ -428,17 +427,6 @@
 - Pulumi programs for all five providers' infrastructure, and Cloudflare DNS
 - Flux GitOps on the Kubernetes modes, opt-in via `carbon8 configure cicd <env>` after a cluster is up: the cluster pulls your repo with its own read-only deploy key, so a push under `k8s/` deploys and nothing at GitHub ever connects to the cluster. The CLI installs Flux and applies the cluster file from your machine; `carbon8 deploy` keeps owning what Flux leaves out (secrets, the database, the certificate, the backup schedule). The build workflow the same command installs works in every mode
 - Pod autoscaling via Kubernetes HPA (2-10 replicas); worker nodes and server sizes scale via `carbon8 scale`
-
-## Observability (add-on)
-
-- Prometheus for metrics collection
-- Grafana for dashboards (pre-provisioned: logs overview, system overview, PostgreSQL)
-- Loki for log aggregation
-- Grafana Alloy for log shipping
-- postgres-exporter for database metrics
-- Accessible at prometheus.localhost, grafana.localhost, loki.localhost
-- Kubernetes manifests included
-- Infrastructure dashboard in admin panel shows service health and latency
 
 ## Developer Experience
 
@@ -473,12 +461,9 @@
 
 ## Optional Add-ons
 
-- **Redis**: in-memory cache and sessions
-  - Docker Compose + Kubernetes manifests
-  - Auto-generated password
+- **Redis** on compose and local dev (built in on k8s, where it backs the shared rate limits)
+  - Docker Compose overlay; the password is generated when the project is created
   - `ioredis` pre-installed in template
-  - Used by rate limiter for distributed deployments
-- **Observability**: Prometheus + Grafana + Loki + Alloy + postgres-exporter
 - **CI/CD**: GitHub Actions workflow generation with ghcr.io image registry
 - Add-ons fetched from GitHub at runtime or bundled locally (offline/air-gapped mode)
 - Fuzzy matching with Levenshtein distance for typo correction on unknown feature names

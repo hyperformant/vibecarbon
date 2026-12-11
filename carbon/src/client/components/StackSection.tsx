@@ -18,14 +18,12 @@ import vultrLogo from '../assets/logos/provider-vultr.svg';
 import dockerLogo from '../assets/logos/tech-docker.svg';
 import fluxLogo from '../assets/logos/tech-flux.svg';
 import framerLogo from '../assets/logos/tech-framer.svg';
-import grafanaLogo from '../assets/logos/tech-grafana.svg';
 import honoLogo from '../assets/logos/tech-hono.svg';
 import i18nextLogo from '../assets/logos/tech-i18next.svg';
 import kubernetesLogo from '../assets/logos/tech-kubernetes.svg';
 import letsencryptLogo from '../assets/logos/tech-letsencrypt.svg';
 import mdxLogo from '../assets/logos/tech-mdx.svg';
 import postgresqlLogo from '../assets/logos/tech-postgresql.svg';
-import prometheusLogo from '../assets/logos/tech-prometheus.svg';
 import pulumiLogo from '../assets/logos/tech-pulumi.svg';
 import reactLogo from '../assets/logos/tech-react.svg';
 import reactQueryLogo from '../assets/logos/tech-reactquery.svg';
@@ -126,7 +124,6 @@ const LAYERS: Array<{ key: LayerKey; tech: Chip[] }> = [
       { name: 'Pulumi', imgs: [pulumiLogo] },
       { name: 'Flux GitOps', imgs: [fluxLogo] },
       { name: 'WAL-G backups', icon: IconDeviceSdCard },
-      { name: 'Grafana & Prometheus', imgs: [grafanaLogo, prometheusLogo], badge: 'add-on' },
     ],
   },
   {

@@ -47,8 +47,11 @@ services:
     labels:
       # Traefik routing with ForwardAuth protection
       - "traefik.enable=true"
-      - "traefik.http.routers.metabase.rule=Host(`metabase.localhost`)"
+      - "traefik.http.routers.metabase.rule=PathPrefix(`/admin/metabase`)"
+      - "traefik.http.routers.metabase.priority=20"
       - "traefik.http.routers.metabase.entrypoints=web"
+      - "traefik.http.middlewares.strip-admin-metabase-prefix.stripprefix.prefixes=/admin/metabase"
+      - "traefik.http.routers.metabase.middlewares=strip-admin-metabase-prefix"
       # Note: No ForwardAuth - Metabase has its own authentication
       - "traefik.http.services.metabase.loadbalancer.server.port=3000"
 

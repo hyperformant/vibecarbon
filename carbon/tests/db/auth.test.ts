@@ -16,6 +16,7 @@ import { csrfProtection } from '@server/middleware/csrf';
 import { sessionMiddleware } from '@server/middleware/session';
 import { authRoutes } from '@server/routes/v1/auth';
 import type { HonoVariables } from '@server/types';
+import { authCookiePrefix, sessionCookieName } from '../../src/shared/session-cookie';
 import { connectTestDb, dbTestsEnabled } from './_helpers';
 
 /**
@@ -83,7 +84,7 @@ function cookieHeader(res: Response, only?: string): string {
     .join('; ');
 }
 
-const TOKEN_COOKIE = 'better-auth.session_token';
+const TOKEN_COOKIE = sessionCookieName(ORIGIN);
 
 describe.skipIf(!dbTestsEnabled)('auth (real database)', () => {
   let db: pg.Client;
@@ -167,9 +168,9 @@ describe.skipIf(!dbTestsEnabled)('auth (real database)', () => {
       await signUp(email);
       const res = await signIn(email, PASSWORD);
       expect(res.status).toBe(200);
-      const setCookies = res.headers.getSetCookie().join('\n');
-      expect(setCookies).toMatch(/better-auth\.session_token=[^;]+;.*HttpOnly/i);
-      expect(setCookies).toMatch(/SameSite=Lax/i);
+      const tokenCookie = res.headers.getSetCookie().find((c) => c.startsWith(`${TOKEN_COOKIE}=`));
+      expect(tokenCookie).toMatch(/^[^=]+=[^;]+;.*HttpOnly/i);
+      expect(tokenCookie).toMatch(/SameSite=Lax/i);
 
       const me = await app.request('/api/v1/whoami', { headers: { cookie: cookieHeader(res) } });
       expect(me.status).toBe(200);
@@ -268,7 +269,7 @@ describe.skipIf(!dbTestsEnabled)('auth (real database)', () => {
       await bootstrapAdmin({ email, password: PASSWORD });
       const res = await signIn(email, PASSWORD, ip);
       const cookie = cookieHeader(res);
-      expect(cookie).toContain('better-auth.session_data=');
+      expect(cookie).toContain(`${authCookiePrefix(ORIGIN)}.session_data=`);
       const { rows } = await db.query('select id from public."user" where email = $1', [email]);
       return { email, id: rows[0].id as string, cookie };
     };

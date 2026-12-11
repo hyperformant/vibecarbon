@@ -24,8 +24,7 @@ Complete technical reference for developing with Carbon8.
 | Layer | Technologies | Description |
 |-------|--------------|-------------|
 | **HA/Failover** | Postgres streaming replication | Manual failover, two regions. k8s-ha: pilot-light standby (2-node idle floor, cold app tier, IaC worker provisioning at failover, convergent role reconciliation via deploy). compose-ha: always-warm two-VPS standby, its own failover path |
-| **Observability** | Prometheus + Grafana + Loki | Metrics, dashboards, and log aggregation (`carbon8 add observability`) |
-| **Cache** | Redis | Shared rate-limit counters across app replicas, plus a cache or queue you build on it (`carbon8 add redis`) |
+| **Cache** | Redis | Rate limit counters shared by every app copy. Built in on k8s and k8s-ha (2 to 10 app copies); on compose, `carbon8 add redis`. Not replicated between k8s-ha regions: the standby's counters start empty after a failover |
 
 ---
 
@@ -326,7 +325,7 @@ All admin dashboards are protected by a unified Single Sign-On (SSO) system usin
 
 1. **Login via main app** - Sign in at `http://localhost:5173/login` with your admin email/password
 2. **Session cookie set** - Better Auth sets an HttpOnly session cookie on the app's origin
-3. **Open a dashboard** - The admin panel mints a short-lived, parent-domain `vc-admin-token` cookie (a dedicated ForwardAuth token, never the session) for super admins
+3. **Open a dashboard** - The admin panel mints a short-lived, host-only ForwardAuth cookie (`__Host-vc-admin-token` on https; a dedicated token, never the session) for super admins
 4. **ForwardAuth validates** - Traefik forwards requests to `/api/_internal/verify-role?role=super_admin`, which accepts only that token
 5. **Access granted** - If valid super admin session, request passes through
 
@@ -336,8 +335,9 @@ All admin dashboards are protected by a unified Single Sign-On (SSO) system usin
 
 | Dashboard | Local URL | Production URL |
 |-----------|-----------|----------------|
-| Traefik Dashboard | http://traefik.localhost | https://traefik.yourdomain.com |
-| Grafana | http://grafana.localhost | https://grafana.yourdomain.com |
+| Traefik Dashboard | http://localhost:5173/admin/traefik/dashboard/ | https://yourdomain.com/admin/traefik/dashboard/ |
+
+Every mode (local dev, compose, compose-ha, k8s) serves each dashboard at the same path on the app's own origin.
 
 #### Built-in Admin Pages
 
@@ -409,7 +409,7 @@ When accessing an admin dashboard without a valid session:
 
 ### Authentication Security
 - **Better Auth, in-process** - Sign-in runs inside the app against your own database; no separate auth service
-- **HttpOnly session cookies** - Signed with `BETTER_AUTH_SECRET`; page JS never holds a session or refresh token
+- **HttpOnly session cookies** - Signed with `BETTER_AUTH_SECRET` and `__Host-` on https, so a sibling host under a shared parent domain cannot plant one; page JS never holds a session or refresh token
 - **OAuth providers** - Google, Microsoft with PKCE flow
 - **Account lockout and MFA** - Failed-login lockout, TOTP with backup codes, step-up for sensitive actions
 
@@ -461,7 +461,7 @@ carbon8 deploy prod -y
 | Traefik | 80 | Direct | Reverse proxy (routes to the app and admin tools) |
 | App | 3000 | Direct or via Traefik | Your Hono API server |
 | Vite | 5173 | Direct | Frontend dev server |
-| Traefik Dashboard | - | via Traefik (`traefik.localhost`) | Proxy dashboard |
+| Traefik Dashboard | - | via Traefik (`/admin/traefik/dashboard/`) | Proxy dashboard |
 | PostgreSQL | 5432 | localhost only (dev), private network (deployed) | Database |
 | Local S3 (Garage) | 8333 | localhost only (dev) | Upload bucket |
 
@@ -477,7 +477,6 @@ carbon8 deploy prod -y
 | App (Hono + Better Auth) | not capped | not capped |
 | Traefik | not capped | 512 MB |
 | App Docker socket proxy | 0.25 | 128 MB |
-| Observability Stack (optional) | ~1.0 | ~1.5 GB |
 
 The caps are the `deploy.resources.limits` in `docker-compose.prod.yml`. The database and the app have none, so they share the server. Traefik has no CPU cap because one noisy client would otherwise hang all HTTPS. Its 512 MB is room for a connection flood: it peaks around 56 MB in normal use, and a limit reserves nothing.
 
@@ -486,7 +485,6 @@ The caps are the `deploy.resources.limits` in `docker-compose.prod.yml`. The dat
 | Scenario | Hetzner Server | Specs |
 |----------|----------------|-------|
 | Dev, QA | CPX12, CPX11 | 1-2 vCPU, 2 GB RAM |
-| Dev, QA with observability | CPX22, CX23, CPX21 | 2 vCPU, 4 GB RAM |
 | Prod (Single VPS) | CX33, CPX32 | 4 vCPU, 8 GB RAM |
 | Prod HA (2x Standby) | CX33, CPX32 (x2) | 8 vCPU, 16 GB RAM |
 
@@ -548,12 +546,6 @@ Kubernetes deployments additionally include:
 
 You do not need a written guide to deploy on any of the five. `carbon8 configure` (Providers) and `carbon8 deploy` both walk you through creating the API token and the object storage keys for the provider you pick, and the `.env.local.example` in your project lists every credential and its format.
 
-### Integration Guides
-
-| Option | Description | Guide |
-|--------|-------------|-------|
-| Observability | Prometheus, Grafana, Loki | [observability.md](./integrations/observability.md) |
-
 ---
 
 ## High Availability & Replication
@@ -574,7 +566,7 @@ architectures are not the same:
   standby is cold.
 
 The rest of this section (Pilot-Light Standby Architecture, Guarantees,
-Observability & Operations, Error Handling) describes **k8s-ha**
+Monitoring & Operations, Error Handling) describes **k8s-ha**
 specifically.
 
 ### Pilot-Light Standby Architecture (k8s-ha)
@@ -644,7 +636,7 @@ which re-renders the block above in place. The full metric mapping (which
 `steps` / `perf_substep` / `verifications` rows back each figure, with the
 equivalent raw SQL) lives in [docs/rto-rpo.md](./rto-rpo.md).
 
-### Observability & Operations (k8s-ha)
+### Monitoring & Operations (k8s-ha)
 
 **Replication lag visibility:**
 `carbon8 status <env>` includes a replication-lag line for HA environments, showing the primary's `pg_stat_replication` data and the standby's last-replay LSN. This lets you monitor the unplanned RPO risk.

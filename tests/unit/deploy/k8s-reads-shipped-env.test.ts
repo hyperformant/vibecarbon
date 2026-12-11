@@ -42,6 +42,7 @@ const REQUIRED = {
   BETTER_AUTH_SECRET: 'auth%',
   DB_PASSWORD: 'db%',
   POSTGRES_PASSWORD: 'pg%',
+  REDIS_PASSWORD: 'redis%',
   REPL_PASSWORD: 'repl%',
 };
 
@@ -98,13 +99,8 @@ describe('a k8s deploy ships .env, never .env.local', () => {
 
   it('an infra password: the .env value', () => {
     const dir = project({
-      env: {
-        ...REQUIRED,
-        DB_PASSWORD: 'shipped-db',
-        REDIS_ENABLED: 'true',
-        REDIS_PASSWORD: 'shipped-redis',
-      },
-      local: { DB_PASSWORD: 'local-db', REDIS_ENABLED: 'true', REDIS_PASSWORD: 'local-redis' },
+      env: { ...REQUIRED, DB_PASSWORD: 'shipped-db', REDIS_PASSWORD: 'shipped-redis' },
+      local: { DB_PASSWORD: 'local-db', REDIS_PASSWORD: 'local-redis' },
     });
     const { app, infra } = render(dir);
     expect(infra.DB_PASSWORD).toBe('shipped-db');
@@ -136,21 +132,24 @@ describe('a k8s deploy ships .env, never .env.local', () => {
   // The same list the deploy's preflight reads, at the one door to the
   // Secret apply: a `.env` that lacks a key the manifests require would take
   // it off the live cluster.
-  it.each(['DB_PASSWORD', 'APP_DB_PASSWORD', 'BETTER_AUTH_SECRET', 'REPL_PASSWORD'])(
-    'a .env without %s stops the deploy, naming the key and no value',
-    (key) => {
-      const { [key as keyof typeof REQUIRED]: _gone, ...rest } = REQUIRED;
-      const dir = project({ env: rest, local: REQUIRED });
-      let message = '';
-      try {
-        loadShippedEnv(dir);
-      } catch (err) {
-        message = (err as Error).message;
-      }
-      expect(message).toContain(`${join(dir, '.env')} lacks ${key}`);
-      for (const value of Object.values(REQUIRED)) expect(message).not.toContain(value);
-    },
-  );
+  it.each([
+    'DB_PASSWORD',
+    'APP_DB_PASSWORD',
+    'BETTER_AUTH_SECRET',
+    'REDIS_PASSWORD',
+    'REPL_PASSWORD',
+  ])('a .env without %s stops the deploy, naming the key and no value', (key) => {
+    const { [key as keyof typeof REQUIRED]: _gone, ...rest } = REQUIRED;
+    const dir = project({ env: rest, local: REQUIRED });
+    let message = '';
+    try {
+      loadShippedEnv(dir);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain(`${join(dir, '.env')} lacks ${key}`);
+    for (const value of Object.values(REQUIRED)) expect(message).not.toContain(value);
+  });
 
   it('an empty value is a missing key', () => {
     const dir = project({ env: { ...REQUIRED, DB_PASSWORD: '' } });

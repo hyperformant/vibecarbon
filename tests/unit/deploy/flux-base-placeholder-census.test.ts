@@ -46,6 +46,11 @@ describe('Flux applies no unrendered placeholder from k8s/base', () => {
       expect(has('NetworkPolicy', 'registry-policy')).toBe(true);
       expect(has('Deployment', 'local-registry')).toBe(false);
       expect(has('StatefulSet', 'db')).toBe(false);
+      // Redis is part of the base every project gets, with no claim: Flux applies all of it.
+      expect(has('Deployment', 'redis')).toBe(true);
+      expect(has('Service', 'redis')).toBe(true);
+      expect(has('NetworkPolicy', 'redis-policy')).toBe(true);
+      expect(docs.filter((d) => d.kind === 'PersistentVolumeClaim')).toEqual([]);
       // The backup CronJob is deploy-owned (per environment): Flux never builds
       // it, and the shared base carries no retention setting for it either.
       expect(has('CronJob', 'backup')).toBe(false);
@@ -61,7 +66,7 @@ describe('Flux applies no unrendered placeholder from k8s/base', () => {
       // An add-on's claim names the provider's StorageClass, rendered per
       // cluster by the CLI's deploy and immutable once the claim exists: the
       // cluster file leaves every claim to the deploy.
-      expect(BASE_ADDONS.length).toBeGreaterThan(2);
+      expect(BASE_ADDONS.length).toBeGreaterThan(1);
       const out = fluxBuild(fluxBasePatches(cluster), { addons: true });
       expect([...new Set(out.match(PLACEHOLDER) ?? [])]).toEqual([]);
       const docs = (loadAll(out) as Doc[]).filter(Boolean);

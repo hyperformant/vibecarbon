@@ -15,6 +15,7 @@ spec:
         - name: metabase
           port: 3000
       middlewares:
+        - name: strip-proxy-headers
         - name: admin-auth
         - name: security-headers
         - name: strip-admin-metabase-prefix

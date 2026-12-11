@@ -69,7 +69,6 @@ function nearestTtlSec(ttl) {
  * Convert an FQDN to a zone-relative name for the Linode DNS API.
  *
  *   example.com      (zone: example.com) → ""   (apex is the empty string)
- *   *.example.com    (zone: example.com) → "*"
  *   sub.example.com  (zone: example.com) → "sub"
  *   a.b.example.com  (zone: example.com) → "a.b"
  *
@@ -311,12 +310,12 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   return removeRecords(apiToken, zoneId, zoneName, name, ownedIps, type);
 }
 
-// setupSimple, setupHA, upsertApexAndWildcard and deleteApexAndWildcard, from
+// setupSimple, setupHA, upsertDomainRecord and deleteDomainRecord, from
 // this backend's record writer and delete (dnsBackend). Each call resolves the
 // domain name once, at its first request, and every record it writes or
 // deletes uses it. The PUT and the POST both answer with the record at the top
 // level (`id`, `target`): what the failover flip judges the records it wrote by.
-export const { setupSimple, setupHA, upsertApexAndWildcard, deleteApexAndWildcard } = dnsBackend({
+export const { setupSimple, setupHA, upsertDomainRecord, deleteDomainRecord } = dnsBackend({
   label: 'Linode',
   field: 'target',
   records: (token, zoneId) => {

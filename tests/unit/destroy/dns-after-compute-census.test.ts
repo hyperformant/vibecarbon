@@ -42,8 +42,8 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => {
     ...real,
     getDnsProvider: async () => ({
       getZones: async () => [],
-      deleteApexAndWildcard: async () => {
-        events.push('dns:deleteApexAndWildcard');
+      deleteDomainRecord: async () => {
+        events.push('dns:deleteDomainRecord');
         return { deletedAny: true, preservedTargets: [] };
       },
       deleteHealthCheck: async (_t: string, _z: string, name: string) => {

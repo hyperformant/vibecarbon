@@ -1592,17 +1592,10 @@ export const INFRA_SECRET_KEYS = [
  */
 export const SECRET_KEYS = [...new Set([...INFRA_SECRET_KEYS, ...APP_RUNTIME_KEYS])];
 
-/** The Redis add-on's password when the add-on is on: what the app's REDIS_URL carries. */
-function redisPassword(envLocal) {
-  return envLocal.REDIS_ENABLED === 'true' && envLocal.REDIS_PASSWORD
-    ? envLocal.REDIS_PASSWORD
-    : null;
-}
-
 /**
  * The values of Secret `carbon8-app-secrets` (the app reads it whole via
  * envFrom): runtime keys (buildAppRuntimeEnv), object-storage keys
- * (appStorageCredential), the Redis add-on's REDIS_URL (`redis` Service).
+ * (appStorageCredential), REDIS_URL (the built-in `redis` Service, every k8s deploy).
  * No infra password, cloud or DNS token ever lands here. Pure, for testing.
  *
  * `environment` becomes CARBON8_ENV. `domain` becomes SITE_URL
@@ -1616,8 +1609,8 @@ function redisPassword(envLocal) {
 export function buildAppSecretData({ envLocal, s3Config, environment, domain }) {
   /** @type {Record<string,string>} */
   const extras = appStorageCredential({ s3Config });
-  const redis = redisPassword(envLocal);
-  if (redis) extras.REDIS_URL = `redis://:${redis}@redis:6379`;
+  // Preflight (DEPLOY_REQUIRED_ENV) stops a deploy whose .env has no REDIS_PASSWORD.
+  if (envLocal.REDIS_PASSWORD) extras.REDIS_URL = `redis://:${envLocal.REDIS_PASSWORD}@redis:6379`;
   const serverEnv = { ...envLocal };
   // CARBON8_ENV: the operator's environment name, for the restart notice's
   // `carbon8 update <env>` hint (k8s-ha stack names lose their role suffix).
@@ -4496,7 +4489,7 @@ export async function applyK3sManifests({
   //    config), always from a rendered temp copy (renderK8sBase): the db
   //    StatefulSet carries deploy-time placeholders (image, wal-g prefix,
   //    S3 endpoint, StorageClass), and so do the PVCs
-  //    `add redis` / `add n8n` copy into k8s/base/<addon>/. kubectl accepts a
+  //    an add-on copies into k8s/base/<addon>/. kubectl accepts a
   //    literal storageClassName and the PVC sits Pending forever, and neither
   //    a PVC's class nor a StatefulSet's volumeClaimTemplates can be changed
   //    once the object exists, so the substitution has to happen before this

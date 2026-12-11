@@ -10,12 +10,9 @@ import { useEnabledServices } from '@/hooks/useRunningServices';
 // build. Enabled means shown, whatever the add-on's health; a container that
 // runs with no flag set (started by hand in dev) shows too.
 //
-// The same answer says where each link goes: k8s routes a panel by path,
-// compose by subdomain. Until it arrives there is no link to show, except on
-// localhost, where local dev always routes by subdomain.
+// Every link is the panel's path on the app's own origin, in every mode.
 
 type Status = 'healthy' | 'unhealthy' | 'unknown';
-type Routing = 'path' | 'subdomain';
 
 const jsdomLocation = window.location;
 
@@ -53,7 +50,6 @@ async function shown(response: Response): Promise<string[]> {
 function status(
   enabledAddons: string[],
   rows: Record<string, Status> = {},
-  adminRouting: Routing = 'subdomain',
 ): Response {
   const services = Object.entries(rows).map(([container, state]) => ({
     name: container,
@@ -64,7 +60,6 @@ function status(
     summary: { healthy: 0, unhealthy: 0, total: services.length },
     services,
     enabledAddons,
-    adminRouting,
     environment: 'production',
     timestamp: '2026-12-02T00:00:00Z',
   });
@@ -118,21 +113,15 @@ describe('useEnabledServices', () => {
 });
 
 describe('useEnabledServices: where each link goes', () => {
-  it('links to the paths k8s routes when the server says path', async () => {
-    expect(await links(status(['observability'], {}, 'path'))).toEqual([
+  it('links each panel to its path on the app origin', async () => {
+    expect(await links(status(['observability', 'n8n']))).toEqual([
       ['gateway', 'https://example.com/admin/traefik/dashboard/'],
       ['monitoring', 'https://example.com/admin/grafana'],
+      ['automation', 'https://example.com/admin/n8n'],
     ]);
   });
 
-  it('links to the subdomains compose routes when the server says subdomain', async () => {
-    expect(await links(status(['observability'], {}, 'subdomain'))).toEqual([
-      ['gateway', 'https://traefik.example.com'],
-      ['monitoring', 'https://grafana.example.com'],
-    ]);
-  });
-
-  it('shows no link before the answer arrives', () => {
+  it('links the always-on panel before the answer arrives', () => {
     setLocation('https://example.com/admin');
     vi.stubGlobal(
       'fetch',
@@ -140,21 +129,14 @@ describe('useEnabledServices: where each link goes', () => {
     );
     const { result } = mount();
     expect(result.current.isLoading).toBe(true);
-    expect(result.current.services).toEqual([]);
-  });
-
-  it('shows no link when the status request is refused', async () => {
-    expect(await links(Response.json({ error: 'Forbidden' }, { status: 403 }))).toEqual([]);
-  });
-
-  it('links the always-on panel on localhost before the answer arrives', () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => new Promise<Response>(() => {})),
-    );
-    const { result } = mount();
     expect(result.current.services.map((s) => [s.id, s.url])).toEqual([
-      ['gateway', 'http://traefik.localhost'],
+      ['gateway', 'https://example.com/admin/traefik/dashboard/'],
+    ]);
+  });
+
+  it('links only the always-on panel when the status request is refused', async () => {
+    expect(await links(Response.json({ error: 'Forbidden' }, { status: 403 }))).toEqual([
+      ['gateway', 'https://example.com/admin/traefik/dashboard/'],
     ]);
   });
 });

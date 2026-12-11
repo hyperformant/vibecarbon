@@ -352,7 +352,8 @@ async function getEnabledServices(): Promise<{
  */
 function enabledAddons(): string[] {
   const flags: Record<string, string | undefined> = {
-    redis: process.env.REDIS_ENABLED,
+    // Every k8s deploy runs Redis; on compose it is the add-on.
+    redis: isKubernetes ? 'true' : process.env.REDIS_ENABLED,
     n8n: process.env.N8N_ENABLED,
     metabase: process.env.METABASE_ENABLED,
     observability: process.env.OBSERVABILITY_ENABLED,
@@ -539,9 +540,6 @@ servicesStatusRoutes.get('/', async (c) => {
     },
     services: results,
     enabledAddons: enabledAddons(),
-    // k8s routes each admin panel by path (/admin/grafana), compose and local
-    // dev by subdomain (grafana.<domain>). The client builds its links from this.
-    adminRouting: isKubernetes ? 'path' : 'subdomain',
     // The operator's name for this environment, set by every deploy.
     environment:
       process.env.CARBON8_ENV || (isKubernetes || isDocker ? 'production' : 'development'),

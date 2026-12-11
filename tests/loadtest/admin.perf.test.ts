@@ -5,6 +5,7 @@
  *
  * Usage:
  *   PERF_BASE_URL=http://localhost:3000 PERF_ADMIN_COOKIE='better-auth.session_token=...' pnpm test:loadtest
+ * On https the cookie is `__Host-better-auth.session_token` (carbon/src/shared/session-cookie.ts).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

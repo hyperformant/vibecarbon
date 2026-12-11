@@ -18,7 +18,7 @@ carbon8 up
 | App | http://app.localhost (or http://localhost:5173) |
 | API | http://localhost:3000 |
 | API docs | http://localhost:3000/api/docs |
-| Traefik dashboard | http://traefik.localhost |
+| Traefik dashboard | http://app.localhost/admin/traefik/dashboard/ |
 
 Sign in with the admin email and password you chose during `carbon8 create`.
 
@@ -42,14 +42,14 @@ Traefik is the only public entrance, and it sends every public path to one place
 flowchart TD
     NET(["Internet"])
     CF["Cloudflare<br/>optional · DNS, TLS, WAF"]
-    TR["traefik<br/>TLS via Let's Encrypt · host routing"]
+    TR["traefik<br/>TLS via Let's Encrypt · one certificate"]
 
     NET --> CF
     CF --> TR
     NET -.->|"without Cloudflare"| TR
 
     TR -->|"apex host"| APP["app<br/>SPA + Hono API + Better Auth · :3000"]
-    TR -->|"admin subdomains<br/>super-admin auth"| ADMIN["admin tools<br/>Traefik dashboard, add-ons"]
+    TR -->|"/admin/&lt;name&gt; on the apex<br/>super-admin auth"| ADMIN["admin tools<br/>Traefik dashboard, add-ons"]
     APP -->|"presigned URLs"| S3[("S3 buckets<br/>uploads · backups")]
 
     subgraph PG["db · PostgreSQL 17 (private network only)"]

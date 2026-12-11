@@ -1,7 +1,7 @@
 /**
  * Unit coverage for the Linode DNS backend (src/lib/linode-dns.js).
  *
- * Same mocking conventions as dns-ownership.test.ts / dns-apex-wildcard.test.ts:
+ * Same mocking conventions as dns-ownership.test.ts / dns-domain-record.test.ts:
  * `globalThis.fetch` stubbed per-test, restored in afterEach.
  *
  * Two things make Linode the odd one out among the DNS backends, and both are
@@ -291,65 +291,53 @@ describe('linode-dns deleteDNSRecord (ownership-aware)', () => {
   });
 });
 
-describe('linode-dns deleteApexAndWildcard', () => {
-  it('resolves the domain name ONCE, then deletes both halves of the pair', async () => {
+describe('linode-dns deleteDomainRecord', () => {
+  it('resolves the domain name ONCE, then deletes the domain record', async () => {
     fetchMock.mockResolvedValueOnce(domain('example.com'));
     fetchMock
       .mockResolvedValueOnce(records([{ id: 1, type: 'A', name: '', target: '1.2.3.4' }]))
-      .mockResolvedValueOnce(records([{ id: 2, type: 'A', name: '*', target: '1.2.3.4' }]))
       .mockResolvedValue(ok({}));
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('tok', '4321', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('tok', '4321', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
-    // Exactly one /domains/4321 lookup — not one per half.
+    // Exactly one /domains/4321 lookup.
     const zoneLookups = fetchMock.mock.calls.filter(
       (c) => String(c[0]) === 'https://api.linode.com/v4/domains/4321',
     );
     expect(zoneLookups).toHaveLength(1);
   });
 
-  it('preserves foreign targets from BOTH halves in preservedTargets', async () => {
+  it('preserves a foreign target in preservedTargets', async () => {
     fetchMock.mockResolvedValueOnce(domain('example.com'));
-    fetchMock
-      .mockResolvedValueOnce(records([{ id: 1, type: 'A', name: '', target: '5.5.5.5' }]))
-      .mockResolvedValueOnce(records([{ id: 2, type: 'A', name: '*', target: '6.6.6.6' }]));
+    fetchMock.mockResolvedValueOnce(records([{ id: 1, type: 'A', name: '', target: '5.5.5.5' }]));
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('tok', '4321', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('tok', '4321', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({
       deletedAny: false,
-      preservedTargets: ['5.5.5.5', '6.6.6.6'],
+      preservedTargets: ['5.5.5.5'],
       failed: [],
     });
   });
 });
 
-describe('linode-dns upsertApexAndWildcard', () => {
-  it('resolves the domain name once, then PUTs both existing records (idempotent)', async () => {
+describe('linode-dns upsertDomainRecord', () => {
+  it('resolves the domain name once, then PUTs the existing record (idempotent)', async () => {
     fetchMock.mockResolvedValueOnce(domain('example.com'));
     fetchMock.mockResolvedValueOnce(records([{ id: 10, type: 'A', name: '', target: '9.9.9.9' }]));
     fetchMock.mockResolvedValueOnce(ok({ id: 10 }));
-    fetchMock.mockResolvedValueOnce(records([{ id: 11, type: 'A', name: '*', target: '9.9.9.9' }]));
-    fetchMock.mockResolvedValueOnce(ok({ id: 11 }));
 
-    const { upsertApexAndWildcard } = await import(MOD);
-    await upsertApexAndWildcard({ token: 'tok', zoneId: '4321' }, 'example.com', '1.2.3.4');
+    const { upsertDomainRecord } = await import(MOD);
+    await upsertDomainRecord({ token: 'tok', zoneId: '4321' }, 'example.com', '1.2.3.4');
 
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2][1].method).toBe('PUT');
     expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
       type: 'A',
       name: '',
-      target: '1.2.3.4',
-      ttl_sec: 300,
-    });
-    expect(fetchMock.mock.calls[4][1].method).toBe('PUT');
-    expect(JSON.parse(fetchMock.mock.calls[4][1].body)).toEqual({
-      type: 'A',
-      name: '*',
       target: '1.2.3.4',
       ttl_sec: 300,
     });
@@ -360,12 +348,10 @@ describe('linode-dns upsertApexAndWildcard', () => {
 });
 
 describe('linode-dns setupSimple', () => {
-  it('creates the apex + wildcard pair and returns the simple-mode shape', async () => {
+  it('creates the domain record alone and returns the simple-mode shape', async () => {
     fetchMock.mockResolvedValueOnce(domain('example.com'));
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(ok({ id: 1, name: '' }));
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(ok({ id: 2, name: '*' }));
 
     const { setupSimple } = await import(MOD);
     const result = await setupSimple('tok', '4321', 'example.com', '1.2.3.4', {
@@ -374,7 +360,7 @@ describe('linode-dns setupSimple', () => {
 
     expect(result).toEqual({ success: true, mode: 'simple', record: { id: 1, name: '' } });
     expect(JSON.parse(fetchMock.mock.calls[2][1].body).name).toBe('');
-    expect(JSON.parse(fetchMock.mock.calls[4][1].body).name).toBe('*');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('returns {success:false, error} instead of throwing when the API rejects', async () => {
@@ -400,10 +386,8 @@ describe('linode-dns setupSimple', () => {
 });
 
 describe('linode-dns setupHA', () => {
-  it('points apex + wildcard at the PRIMARY (first) server and reports both IPs', async () => {
+  it('points the domain record at the PRIMARY (first) server and reports both IPs', async () => {
     fetchMock.mockResolvedValueOnce(domain('example.com'));
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(ok({}));
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(ok({}));
 
@@ -420,6 +404,6 @@ describe('linode-dns setupHA', () => {
       standbyIp: '5.6.7.8',
     });
     expect(JSON.parse(fetchMock.mock.calls[2][1].body).target).toBe('1.2.3.4');
-    expect(JSON.parse(fetchMock.mock.calls[4][1].body).target).toBe('1.2.3.4');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

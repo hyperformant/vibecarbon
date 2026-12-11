@@ -16,13 +16,12 @@ import {
 describe('add: parked features', () => {
   it('offers no parked feature', () => {
     const offered = AVAILABLE_FEATURES.map((f) => f.name);
-    expect(offered).toContain('observability');
+    expect(offered).toContain('redis');
     for (const name of PARKED_FEATURES) expect(offered).not.toContain(name);
   });
 
   it('suggests an offered feature for a typo', () => {
     expect(findClosestFeature('redsi')).toBe('redis');
-    expect(findClosestFeature('observabilty')).toBe('observability');
   });
 
   it('never suggests a parked feature, even for a near-miss of one', () => {
@@ -38,6 +37,13 @@ describe('add: parked features', () => {
     const hint = featureRequirementHint();
     for (const f of AVAILABLE_FEATURES) expect(hint).toContain(f.name);
     for (const name of PARKED_FEATURES) expect(hint).not.toContain(name);
+  });
+
+  it('the panel add-ons stay parked until their gate is met', () => {
+    // docs/decisions/2026-12-10-every-mode-serves-the-admin-panels-at-the-same-paths.md:
+    // meet the three conditions there before removing a name from this list.
+    for (const name of ['observability', 'n8n', 'metabase'])
+      expect(PARKED_FEATURES).toContain(name);
   });
 
   it('the help body lists only offered features', () => {

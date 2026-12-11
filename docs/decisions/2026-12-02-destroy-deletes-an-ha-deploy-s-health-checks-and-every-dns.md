@@ -41,3 +41,8 @@ page walks copied its provider's loop.
 the names destroy deletes, for both HA tiers, before and after a failover),
 `dns-backend.test.ts`, `dns-failover-ttl-census`, `dns-page-walk.test.ts`,
 `shared-helper-consumers`.
+
+Replaced in part on 2026-12-10: the backends write and delete one record, the
+hostname (`docs/decisions/2026-12-10-an-environment-has-one-dns-record.md`). The functions are `upsertDomainRecord` and
+`deleteDomainRecord`, and Scaleway's delete is the one `dnsBackend` builds: a
+single PATCH has nothing to race.

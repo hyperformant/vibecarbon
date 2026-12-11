@@ -45,7 +45,9 @@ function shippedComposeServices(name: string): string[] {
 }
 
 function shippedK8sWorkloads(name: string) {
-  const dir = join(SERVICES, name, 'k8s');
+  // Redis's k8s files are part of the template's base, not the add-on.
+  const own = join(SERVICES, name, 'k8s');
+  const dir = existsSync(own) ? own : join(REPO_ROOT, 'carbon', 'k8s', 'base', name);
   const kust = loadYaml(readYamlText(join(dir, 'kustomization.yaml'))) as { namespace?: string };
   const namespace = kust.namespace ?? 'carbon8';
   const out: { kind: string; name: string; namespace: string }[] = [];
@@ -165,7 +167,7 @@ const SOURCE_ALLOWLIST: { file: string; contains: string; reason: string }[] = [
   },
   {
     file: 'src/lib/deploy/k8s/k3s.js',
-    contains: "Redis add-on's REDIS_URL",
+    contains: 'REDIS_URL (the built-in `redis` Service',
     reason: 'comment naming the redis ClusterIP Service, not a standby list',
   },
 ];

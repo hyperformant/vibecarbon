@@ -47,11 +47,16 @@ spec:
         # The public origin, https://<domain>: per environment, so it is in
         # the app Secret `carbon8 deploy <env>` writes (read by this key
         # alone), never in the k8s/base every Flux environment shares.
-        - name: WEBHOOK_URL
+        - name: SITE_URL
           valueFrom:
             secretKeyRef:
               name: carbon8-app-secrets
               key: SITE_URL
+        # Where the browser reaches n8n: the /admin/n8n route, as in compose.
+        - name: N8N_WEBHOOK_URL
+          value: $(SITE_URL)/admin/n8n/
+        - name: N8N_EDITOR_BASE_URL
+          value: $(SITE_URL)/admin/n8n/
         - name: GENERIC_TIMEZONE
           value: UTC
         - name: DB_TYPE

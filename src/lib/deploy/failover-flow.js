@@ -489,7 +489,7 @@ export async function runFailover({
   await backend.startAddons(s, { oldPrimaryStillWriting });
   await backend.retireOldPrimary(s);
 
-  // DNS flip: apex + wildcard at the promoted side. A flip counts only after
+  // DNS flip: the domain's record at the promoted side. A flip counts only after
   // the provider's own API reads the record back there (R5); a missing token is
   // the same "not flipped". Manual DNS: the epilogue says what to change.
   let dnsFlip = { ok: true };

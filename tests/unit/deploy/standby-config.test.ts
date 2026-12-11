@@ -48,7 +48,11 @@ describe('deriveScaleUpList', () => {
     const list = deriveScaleUpList({
       appManifestText,
       addons: [
-        { name: 'redis', namespace: 'carbon8', manifestText: manifest('redis') },
+        {
+          name: 'redis',
+          namespace: 'carbon8',
+          manifestText: readRepoFile('carbon/k8s/base/redis/deployment.yaml'),
+        },
         {
           name: 'n8n',
           namespace: 'carbon8',

@@ -3,7 +3,7 @@
   "description": "Business intelligence and analytics dashboard",
   "version": "1.0.0",
   "port": 3001,
-  "url": "http://metabase.localhost",
+  "url": "http://localhost:5173/admin/metabase",
 
   "files": {
     "compose/docker-compose.yml": "docker-compose.metabase.yml",
@@ -39,7 +39,7 @@
   "credentials": {
     "title": "Metabase",
     "fields": [
-      { "label": "URL", "value": "http://metabase.localhost" },
+      { "label": "URL", "value": "/admin/metabase on the app origin (http://localhost:5173/admin/metabase in dev)" },
       { "label": "Auth", "value": "Traefik ForwardAuth (super_admin)" }
     ]
   }

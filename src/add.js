@@ -102,7 +102,7 @@ const ADDON_ENABLED_KEYS = {
 export function buildSpec() {
   return /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string, examples?: Array<{ command: string, description?: string }> }} */ ({
     name: 'add',
-    summary: 'Add features (observability, redis)',
+    summary: 'Add features (redis)',
     description: [
       'Available features:',
       ...AVAILABLE_FEATURES.map((f) => `  ${f.name.padEnd(16)} ${f.description}`),
@@ -129,8 +129,7 @@ export function buildSpec() {
     ],
     examples: [
       { command: 'carbon8 add', description: 'prompts for a feature to add' },
-      { command: 'carbon8 add observability', description: 'add a specific feature' },
-      { command: 'carbon8 add observability redis', description: 'add multiple features' },
+      { command: 'carbon8 add redis', description: 'add a specific feature' },
     ],
   });
 }
@@ -373,21 +372,18 @@ async function addService(serviceName, options) {
     }
   }
 
-  // Informed consent for a standalone Redis add: out of the box the app's only
-  // Redis consumer is the distributed rate-limit store, which matters when the
-  // app runs multiple replicas (Kubernetes tiers). On single-server Compose
-  // the built-in in-memory limiter is equivalent, so a solo Redis mostly costs
-  // RAM unless the operator plans to use it from their own code (REDIS_URL is
-  // wired into the app). Skipped for dependency installs (n8n) and under -y.
+  // Informed consent for a standalone Redis add: k8s deploys run Redis already
+  // (k8s/base/redis/), so this add only reaches compose and local dev, where
+  // one app copy counts its rate limits exactly in memory. Skipped for
+  // dependency installs and under -y.
   if (serviceName === 'redis' && !options.asDependency && !options.yes) {
     p.note(
       [
-        'Out of the box, Redis backs one thing: distributed rate limiting,',
-        'which matters when the app runs multiple replicas (Kubernetes tiers).',
-        'On single-server Compose deploys, the built-in in-memory limiter is',
-        'equivalent (counters reset on redeploy), and Redis adds ~40MB RAM on',
-        'your server. Add it now if you are heading to Kubernetes or plan to',
-        'use Redis in your own code (REDIS_URL is wired into the app).',
+        'k8s deploys already run Redis, and every copy of the app shares',
+        'its rate limit counters there. This adds it to compose and local dev,',
+        'where the one app copy counts its limits exactly without it.',
+        'Add it if you plan to use Redis in your own code (REDIS_URL is',
+        'wired into the app). It adds about 40 MB of RAM on your server.',
       ].join('\n'),
       'What Redis does here',
     );
@@ -518,10 +514,18 @@ async function addService(serviceName, options) {
 // add-on discovery will move to a marketplace later — this list is not the
 // permanent catalog.
 const LOCAL_FEATURES = [
-  { name: 'observability', description: 'Prometheus, Grafana, Loki monitoring stack' },
+  // The three panel add-ons stay parked until the gate in
+  // docs/decisions/2026-12-10-every-mode-serves-the-admin-panels-at-the-same-paths.md
+  // holds: no app session cookie at the panel, Origin checks through ForwardAuth,
+  // and n8n's hooks not trusting X-User-Email on the dev router.
+  {
+    name: 'observability',
+    description: 'Prometheus, Grafana, Loki monitoring stack',
+    status: 'parked',
+  },
   { name: 'n8n', description: 'Workflow automation platform', status: 'parked' },
   { name: 'metabase', description: 'Business intelligence and analytics', status: 'parked' },
-  { name: 'redis', description: 'Shared rate limiting, caching and queues' },
+  { name: 'redis', description: 'Redis for compose and local dev (built in on k8s)' },
 ];
 
 // External services were previously listed here (CI/CD via GitHub Actions);

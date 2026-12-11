@@ -1,7 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { renderBundle } from '../../../src/lib/deploy/bundle.js';
 import { buildAppSecretData, buildInfraSecretData } from '../../../src/lib/deploy/k8s/k3s.js';
+import { parseDotenv } from '../../../src/lib/dotenv.js';
+import { createTempDir } from '../../_shared/temp-dir.js';
 
 /**
  * Redis addon wiring contract (2026-07-23): `carbon8 add redis` must wire
@@ -28,34 +32,72 @@ describe('redis addon: app wiring', () => {
   });
 });
 
-describe('redis addon: k8s wiring', () => {
-  it('the redis pod gets REDIS_PASSWORD from the infra Secret, the app REDIS_URL from its own', () => {
-    // The redis Deployment's secretKeyRef REQUIRES REDIS_PASSWORD (pod cannot
-    // start without it), and the app receives REDIS_URL via envFrom on its
-    // Secret. Both shipped missing for months — the k8s redis addon was DOA.
-    const envLocal = { REDIS_ENABLED: 'true', REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' };
-    expect(buildInfraSecretData({ envLocal }).REDIS_PASSWORD).toBe('SENTINEL_REDIS_PASSWORD');
-    const app = buildAppSecretData({ envLocal });
-    expect(app.REDIS_URL).toBe('redis://:SENTINEL_REDIS_PASSWORD@redis:6379');
-    expect(app).not.toHaveProperty('REDIS_PASSWORD');
-    const redis = readFileSync(join(process.cwd(), 'services/redis/k8s/deployment.yaml'), 'utf-8');
-    expect(redis).toMatch(/secretKeyRef:\s+name: carbon8-infra-secrets\s+key: REDIS_PASSWORD/);
+// Redis is part of k8s/base on k8s (the app runs 2 to 10 copies there, and
+// each would otherwise count rate limits on its own), so every k8s deploy
+// points the app at it, whatever the compose add-on's REDIS_ENABLED says.
+describe('redis on k8s: built in', () => {
+  it('the app Secret carries REDIS_URL and the infra Secret REDIS_PASSWORD, add-on or not', () => {
+    for (const flag of [{}, { REDIS_ENABLED: 'true' }, { REDIS_ENABLED: 'false' }]) {
+      const envLocal = { ...flag, REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' };
+      expect(buildInfraSecretData({ envLocal }).REDIS_PASSWORD).toBe('SENTINEL_REDIS_PASSWORD');
+      const app = buildAppSecretData({ envLocal });
+      expect(app.REDIS_URL).toBe('redis://:SENTINEL_REDIS_PASSWORD@redis:6379');
+      expect(app).not.toHaveProperty('REDIS_PASSWORD');
+    }
   });
 
-  // `remove redis` flips REDIS_ENABLED and leaves the password in .env, as it
-  // does n8n's and Metabase's. A deploy the CLI applies does not delete the
-  // add-on's Deployment, and that pod requires the key: without it the pod's
-  // next start fails and `scale` and `update` wait on it and fail.
-  it('with the addon off the app has no REDIS_URL, and the password still follows the file', () => {
-    for (const envLocal of [
-      { REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' },
-      { REDIS_ENABLED: 'false', REDIS_PASSWORD: 'SENTINEL_REDIS_PASSWORD' },
-    ]) {
-      expect(buildInfraSecretData({ envLocal }).REDIS_PASSWORD).toBe('SENTINEL_REDIS_PASSWORD');
-      expect(buildAppSecretData({ envLocal })).not.toHaveProperty('REDIS_URL');
-    }
-    expect(buildInfraSecretData({ envLocal: { REDIS_ENABLED: 'true' } })).not.toHaveProperty(
-      'REDIS_PASSWORD',
+  it('never a REDIS_URL without a password (the deploy preflight stops that .env first)', () => {
+    expect(buildAppSecretData({ envLocal: { REDIS_ENABLED: 'true' } })).not.toHaveProperty(
+      'REDIS_URL',
     );
+  });
+
+  it('the redis pod takes its password from the infra Secret, with no optional fallback', () => {
+    const redis = readFileSync(
+      join(process.cwd(), 'carbon/k8s/base/redis/deployment.yaml'),
+      'utf-8',
+    );
+    expect(redis).toMatch(/secretKeyRef:\s+name: carbon8-infra-secrets\s+key: REDIS_PASSWORD\s*$/m);
+    expect(redis).not.toMatch(/optional:/);
+  });
+});
+
+// Rate limit keys are one per client address, so their count is the client's
+// to choose: Redis evicts the idlest key at its own ceiling rather than being
+// OOM-killed at the container's, which would reset every counter at once.
+describe('redis on k8s: a memory ceiling below the container limit', () => {
+  it('runs with --maxmemory at most 75% of the memory limit, evicting by LRU', () => {
+    const doc = parse(
+      readFileSync(join(process.cwd(), 'carbon/k8s/base/redis/deployment.yaml'), 'utf-8'),
+    );
+    const [redis] = doc.spec.template.spec.containers;
+    const arg = (name: string) => redis.command[redis.command.indexOf(name) + 1];
+    const mib = (v: string) => Number(/^(\d+)(?:mb|Mi)$/.exec(v)?.[1]);
+    expect(arg('--maxmemory-policy')).toBe('allkeys-lru');
+    expect(mib(arg('--maxmemory'))).toBeGreaterThan(0);
+    expect(mib(arg('--maxmemory'))).toBeLessThanOrEqual(mib(redis.resources.limits.memory) * 0.75);
+  });
+});
+
+// Compose runs one app copy, where in-memory counting is exact: without the
+// add-on the app gets no REDIS_URL, though every project's .env holds the password.
+describe('redis on compose: only with the add-on', () => {
+  it('a bundle without the add-on gives the app no REDIS_URL and no password', () => {
+    const cwd = process.cwd();
+    const dir = createTempDir('vc-redis-compose-');
+    writeFileSync(join(dir, '.env'), 'REDIS_PASSWORD=SENTINEL_REDIS_PASSWORD\n');
+    process.chdir(dir);
+    let stage = '';
+    try {
+      stage = renderBundle('myproj', {});
+      const appEnv = parseDotenv(readFileSync(join(stage, 'app.env'), 'utf-8'));
+      expect(appEnv).not.toHaveProperty('REDIS_URL');
+      expect(appEnv).not.toHaveProperty('REDIS_PASSWORD');
+      expect(existsSync(join(stage, 'docker-compose.redis.yml'))).toBe(false);
+    } finally {
+      process.chdir(cwd);
+      if (stage) rmSync(stage, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

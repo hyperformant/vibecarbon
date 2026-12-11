@@ -7,9 +7,10 @@
  * on the app's SPA page, `{"statusCode":200,"note":"HTML response (auth
  * page)"}`; compose passed on the ForwardAuth 401. These tests pin the
  * rewrite: only Grafana's and Prometheus' own JSON, read as the super admin
- * through the minted vc-admin-token cookie, is a pass.
+ * through the minted ForwardAuth cookie, is a pass.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { sessionCookieName } from '../../../carbon/src/shared/session-cookie.js';
 import { CookieJar } from '../../e2e/checks/app-functional.js';
 import {
   FORWARDAUTH_COOKIE,
@@ -19,8 +20,7 @@ import {
 import type { VerificationResult } from '../../e2e/scenarios/types.js';
 
 const APP = 'app.example.com';
-const K8S_BASE = `https://${APP}/admin/grafana`;
-const COMPOSE_BASE = `https://grafana.${APP}`;
+const BASE = `https://${APP}/admin/grafana`;
 const TOKEN = 'minted-forwardauth-token';
 
 const SPA_HTML = '<!doctype html><html><body><div id="root"></div></body></html>';
@@ -38,7 +38,7 @@ const minted = () => {
   const headers = new Headers();
   headers.append(
     'set-cookie',
-    `${FORWARDAUTH_COOKIE}=${TOKEN}; Domain=example.com; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600`,
+    `${FORWARDAUTH_COOKIE}=${TOKEN}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600`,
   );
   return new Response(null, { status: 204, headers });
 };
@@ -97,7 +97,7 @@ function environment(
 function adminJar(): CookieJar {
   const jar = new CookieJar();
   const headers = new Headers();
-  headers.append('set-cookie', '__Secure-better-auth.session_token=sess; Path=/; HttpOnly');
+  headers.append('set-cookie', `${sessionCookieName(`https://${APP}`)}=sess; Path=/; HttpOnly`);
   jar.absorb(new Response('{}', { headers }));
   return jar;
 }
@@ -106,13 +106,9 @@ function byName(results: VerificationResult[]): Record<string, VerificationResul
   return Object.fromEntries(results.map((r) => [r.checkName, r]));
 }
 
-async function run(
-  env: ReturnType<typeof environment>,
-  opts: { isCompose?: boolean; jar?: CookieJar | null } = {},
-) {
+async function run(env: ReturnType<typeof environment>, opts: { jar?: CookieJar | null } = {}) {
   const results = await runObservabilityChecks({
     appDomain: APP,
-    isCompose: opts.isCompose ?? false,
     adminJar: opts.jar === null ? undefined : (opts.jar ?? adminJar()),
     fetcher: env.fetcher,
     sleep: async () => {},
@@ -123,50 +119,52 @@ async function run(
 }
 
 describe('grafanaBaseUrl', () => {
-  it('is the /admin/grafana prefix on the apex for k8s (the IngressRoute PathPrefix)', () => {
-    expect(grafanaBaseUrl(APP, false)).toBe(K8S_BASE);
+  it('is the /admin/grafana prefix on the apex in every mode', () => {
+    expect(grafanaBaseUrl(APP)).toBe(BASE);
   });
+});
 
-  it('is the grafana subdomain for compose (the Host router)', () => {
-    expect(grafanaBaseUrl(APP, true)).toBe(COMPOSE_BASE);
+describe('the ForwardAuth cookie name', () => {
+  it('is the __Host- name a deployed (https) environment sets', () => {
+    expect(FORWARDAUTH_COOKIE).toBe('__Host-vc-admin-token');
   });
 });
 
 describe('runObservabilityChecks against a healthy deploy', () => {
   it('passes all three checks on k8s', async () => {
-    const r = await run(environment(K8S_BASE));
+    const r = await run(environment(BASE));
     expect(r.grafana_route_protected.status).toBe('pass');
     expect(r.grafana_health.status).toBe('pass');
     expect(r.prometheus_targets.status).toBe('pass');
     expect(r.prometheus_targets.details).toMatchObject({ activeTargets: 2, up: 1 });
   });
 
-  it('passes all three checks on compose, at the grafana subdomain', async () => {
-    const env = environment(COMPOSE_BASE);
-    const r = await run(env, { isCompose: true });
+  it('reads Grafana at its path on the apex, after minting the cookie there', async () => {
+    const env = environment(BASE);
+    const r = await run(env);
     expect(Object.values(r).map((x) => x.status)).toEqual(['pass', 'pass', 'pass']);
     expect(env.calls.map((c) => c.url)).toEqual([
-      `${COMPOSE_BASE}/api/health`,
+      `${BASE}/api/health`,
       `https://${APP}/api/v1/admin/forwardauth-cookie`,
-      `${COMPOSE_BASE}/api/health`,
-      `${COMPOSE_BASE}/api/datasources/proxy/uid/prometheus/api/v1/targets`,
+      `${BASE}/api/health`,
+      `${BASE}/api/datasources/proxy/uid/prometheus/api/v1/targets`,
     ]);
   });
 
   it('mints the cookie with the admin session and a same-origin Origin', async () => {
-    const env = environment(K8S_BASE);
+    const env = environment(BASE);
     await run(env);
     const mint = env.calls.find((c) => c.url.endsWith('/api/v1/admin/forwardauth-cookie'));
     expect(mint?.init?.method).toBe('POST');
     const h = mint?.init?.headers as Record<string, string>;
-    expect(h.Cookie).toBe('__Secure-better-auth.session_token=sess');
+    expect(h.Cookie).toBe(`${sessionCookieName(`https://${APP}`)}=sess`);
     expect(h.Origin).toBe(`https://${APP}`);
   });
 
   it('sends Grafana only the ForwardAuth cookie, never the app session cookie', async () => {
-    const env = environment(K8S_BASE);
+    const env = environment(BASE);
     await run(env);
-    const grafanaAuthed = env.calls.filter((c) => c.url.startsWith(K8S_BASE) && hasCookie(c.init));
+    const grafanaAuthed = env.calls.filter((c) => c.url.startsWith(BASE) && hasCookie(c.init));
     expect(grafanaAuthed).toHaveLength(2);
     for (const c of grafanaAuthed) {
       expect(((c.init?.headers ?? {}) as Record<string, string>).Cookie).toBe(
@@ -176,9 +174,9 @@ describe('runObservabilityChecks against a healthy deploy', () => {
   });
 
   it('probes the route without any cookie first', async () => {
-    const env = environment(K8S_BASE);
+    const env = environment(BASE);
     await run(env);
-    expect(env.calls[0].url).toBe(`${K8S_BASE}/api/health`);
+    expect(env.calls[0].url).toBe(`${BASE}/api/health`);
     expect(hasCookie(env.calls[0].init)).toBe(false);
   });
 });
@@ -186,9 +184,7 @@ describe('runObservabilityChecks against a healthy deploy', () => {
 describe('runObservabilityChecks never passes on hollow responses', () => {
   it('fails every check when the app SPA answers 200 HTML at the Grafana path (the historical k8s pass)', async () => {
     const spa200 = () => html(200);
-    const r = await run(
-      environment(K8S_BASE, { unauthed: spa200, health: spa200, targets: spa200 }),
-    );
+    const r = await run(environment(BASE, { unauthed: spa200, health: spa200, targets: spa200 }));
     expect(r.grafana_route_protected.status).toBe('fail');
     expect(r.grafana_health.status).toBe('fail');
     expect(r.grafana_health.errorMessage).toMatch(/not JSON/);
@@ -197,9 +193,7 @@ describe('runObservabilityChecks never passes on hollow responses', () => {
 
   it("fails every check when the path is the app's 404 (tonight's k8s-ha shape)", async () => {
     const spa404 = () => html(404);
-    const r = await run(
-      environment(K8S_BASE, { unauthed: spa404, health: spa404, targets: spa404 }),
-    );
+    const r = await run(environment(BASE, { unauthed: spa404, health: spa404, targets: spa404 }));
     expect(r.grafana_route_protected.status).toBe('fail');
     expect(r.grafana_route_protected.errorMessage).toMatch(/nothing routes it to Grafana/);
     expect(r.grafana_health.status).toBe('fail');
@@ -207,10 +201,7 @@ describe('runObservabilityChecks never passes on hollow responses', () => {
   });
 
   it('fails grafana_health and prometheus_targets when ForwardAuth refuses the cookie (the historical compose pass)', async () => {
-    const r = await run(
-      environment(COMPOSE_BASE, { health: unauthorized, targets: unauthorized }),
-      { isCompose: true },
-    );
+    const r = await run(environment(BASE, { health: unauthorized, targets: unauthorized }));
     expect(r.grafana_route_protected.status).toBe('pass');
     expect(r.grafana_health.status).toBe('fail');
     expect(r.prometheus_targets.status).toBe('fail');
@@ -218,12 +209,12 @@ describe('runObservabilityChecks never passes on hollow responses', () => {
 
   it('does not retry an auth refusal', async () => {
     const health = vi.fn(unauthorized);
-    await run(environment(K8S_BASE, { health }));
+    await run(environment(BASE, { health }));
     expect(health).toHaveBeenCalledTimes(1);
   });
 
   it('fails grafana_health when Grafana reports its database is not ok', async () => {
-    const r = await run(environment(K8S_BASE, { health: () => json({ database: 'failing' }) }));
+    const r = await run(environment(BASE, { health: () => json({ database: 'failing' }) }));
     expect(r.grafana_health.status).toBe('fail');
     expect(r.grafana_health.errorMessage).toMatch(/database=failing/);
   });
@@ -233,25 +224,25 @@ describe('runObservabilityChecks never passes on hollow responses', () => {
       status: 'success',
       data: { activeTargets: [{ scrapePool: 'app', health: 'down' }] },
     };
-    const r = await run(environment(K8S_BASE, { targets: () => json(down) }));
+    const r = await run(environment(BASE, { targets: () => json(down) }));
     expect(r.prometheus_targets.status).toBe('fail');
     expect(r.prometheus_targets.errorMessage).toMatch(/no active target is up \(app=down\)/);
   });
 
   it('fails prometheus_targets when Prometheus has no active targets', async () => {
     const empty = { status: 'success', data: { activeTargets: [] } };
-    const r = await run(environment(K8S_BASE, { targets: () => json(empty) }));
+    const r = await run(environment(BASE, { targets: () => json(empty) }));
     expect(r.prometheus_targets.status).toBe('fail');
   });
 
   it('fails prometheus_targets on JSON that is not a Prometheus targets response', async () => {
-    const r = await run(environment(K8S_BASE, { targets: () => json({ message: 'ok' }) }));
+    const r = await run(environment(BASE, { targets: () => json({ message: 'ok' }) }));
     expect(r.prometheus_targets.status).toBe('fail');
   });
 
   it('fails grafana_health when the fetch throws on every attempt', async () => {
     const r = await run(
-      environment(K8S_BASE, {
+      environment(BASE, {
         health: () => {
           throw new Error('ECONNRESET');
         },
@@ -271,19 +262,19 @@ describe('grafana_route_protected', () => {
           location: `https://${APP}/login?redirect=https%3A%2F%2F${APP}%2Fadmin%2Fgrafana`,
         },
       });
-    const r = await run(environment(K8S_BASE, { unauthed: redirect }));
+    const r = await run(environment(BASE, { unauthed: redirect }));
     expect(r.grafana_route_protected.status).toBe('pass');
   });
 
   it('fails on a redirect anywhere but the app login', async () => {
     const redirect = () =>
-      new Response(null, { status: 302, headers: { location: `${K8S_BASE}/login` } });
-    const r = await run(environment(K8S_BASE, { unauthed: redirect }));
+      new Response(null, { status: 302, headers: { location: `${BASE}/login` } });
+    const r = await run(environment(BASE, { unauthed: redirect }));
     expect(r.grafana_route_protected.status).toBe('fail');
   });
 
   it('fails when Grafana serves its health without a cookie', async () => {
-    const r = await run(environment(K8S_BASE, { unauthed: () => json(GRAFANA_HEALTH) }));
+    const r = await run(environment(BASE, { unauthed: () => json(GRAFANA_HEALTH) }));
     expect(r.grafana_route_protected.status).toBe('fail');
     expect(r.grafana_route_protected.errorMessage).toMatch(/not behind ForwardAuth/);
   });
@@ -294,7 +285,7 @@ describe('grafana_route_protected', () => {
   it('waits for a route still coming up, then grades the real answer', async () => {
     let answers = 0;
     const r = await run(
-      environment(K8S_BASE, { unauthed: () => (++answers < 3 ? html(200) : unauthorized()) }),
+      environment(BASE, { unauthed: () => (++answers < 3 ? html(200) : unauthorized()) }),
     );
     expect(r.grafana_route_protected.status).toBe('pass');
     expect(answers).toBe(3);
@@ -303,7 +294,7 @@ describe('grafana_route_protected', () => {
   it('a wait never turns exposure into a pass: the route comes up open', async () => {
     let answers = 0;
     const r = await run(
-      environment(K8S_BASE, {
+      environment(BASE, {
         unauthed: () => (++answers < 3 ? html(200) : json(GRAFANA_HEALTH)),
       }),
     );
@@ -314,7 +305,7 @@ describe('grafana_route_protected', () => {
   it('does not wait on real exposure: the first answer fails it', async () => {
     let answers = 0;
     const r = await run(
-      environment(K8S_BASE, {
+      environment(BASE, {
         unauthed: () => {
           answers += 1;
           return json(GRAFANA_HEALTH);
@@ -326,7 +317,7 @@ describe('grafana_route_protected', () => {
   });
 
   it('reports a route that never arrives as that, not as an open route', async () => {
-    const r = await run(environment(K8S_BASE, { unauthed: () => html(200) }));
+    const r = await run(environment(BASE, { unauthed: () => html(200) }));
     expect(r.grafana_route_protected.status).toBe('fail');
     expect(r.grafana_route_protected.errorMessage).toMatch(/nothing routes it to Grafana/);
     expect(r.grafana_route_protected.errorMessage).not.toMatch(/ForwardAuth/);
@@ -335,24 +326,24 @@ describe('grafana_route_protected', () => {
 
 describe('the ForwardAuth cookie', () => {
   it('fails both authed checks (not skip) when the mint is refused, naming the aal2 case', async () => {
-    const env = environment(K8S_BASE, {
+    const env = environment(BASE, {
       mint: () => json({ error: 'Two-factor authentication required' }, 403),
     });
     const r = await run(env);
     expect(r.grafana_health.status).toBe('fail');
     expect(r.prometheus_targets.status).toBe('fail');
     expect(r.grafana_health.errorMessage).toMatch(/MFA is globally on/);
-    expect(env.calls.filter((c) => hasCookie(c.init) && c.url.startsWith(K8S_BASE))).toEqual([]);
+    expect(env.calls.filter((c) => hasCookie(c.init) && c.url.startsWith(BASE))).toEqual([]);
   });
 
   it('fails when the mint answers 204 without setting the cookie', async () => {
-    const r = await run(environment(K8S_BASE, { mint: () => new Response(null, { status: 204 }) }));
+    const r = await run(environment(BASE, { mint: () => new Response(null, { status: 204 }) }));
     expect(r.grafana_health.status).toBe('fail');
-    expect(r.grafana_health.errorMessage).toMatch(/without a vc-admin-token cookie/);
+    expect(r.grafana_health.errorMessage).toMatch(/without a __Host-vc-admin-token cookie/);
   });
 
   it('skips the authed checks (never passes) without an admin session, but still probes the route', async () => {
-    const env = environment(K8S_BASE);
+    const env = environment(BASE);
     const r = await run(env, { jar: null });
     expect(r.grafana_route_protected.status).toBe('pass');
     expect(r.grafana_health.status).toBe('skip');
@@ -365,7 +356,7 @@ describe('retries', () => {
   it('passes once Grafana stops answering 502 while it warms up', async () => {
     let n = 0;
     const r = await run(
-      environment(K8S_BASE, {
+      environment(BASE, {
         health: () =>
           ++n === 1 ? new Response('Bad Gateway', { status: 502 }) : json(GRAFANA_HEALTH),
       }),

@@ -1,8 +1,8 @@
 # =============================================================================
 # OBSERVABILITY-NAMESPACE TRAEFIK MIDDLEWARES (H-9)
 # =============================================================================
-# Local copies of the base admin-auth + security-headers middlewares. The grafana
-# IngressRoute moved into carbon8-observability (co-located with the grafana
+# Local copies of the base strip-proxy-headers, admin-auth and security-headers
+# middlewares. The grafana IngressRoute moved into carbon8-observability (co-located with the grafana
 # Service, since Traefik has no allowCrossNamespace); an unqualified middleware
 # ref resolves to the IngressRoute's own namespace, so the middlewares must exist
 # HERE. Kept in sync with carbon/k8s/base/traefik/middleware.yaml.
@@ -10,6 +10,20 @@
 # The ForwardAuth address is namespace-qualified (app.carbon8) because the app
 # runs in the carbon8 namespace; Traefik (also in carbon8) issues the auth
 # subrequest, and the qualified name resolves unambiguously either way.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-proxy-headers
+  labels:
+    app: carbon8
+spec:
+  headers:
+    customRequestHeaders:
+      X-User-Id: ""
+      X-User-Email: ""
+      X-User-Role: ""
+      X-Authenticated-User: ""
+---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

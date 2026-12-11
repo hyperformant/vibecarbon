@@ -48,7 +48,7 @@ import {
 } from '../checks/deploy-budget.js';
 import { resolveAuthoritativeA, runDnsFailoverFlipCheck } from '../checks/dns-flip.js';
 import { runObservabilityChecks } from '../checks/feature-observability.js';
-import { runRedisChecks } from '../checks/feature-redis.js';
+import { runRedisChecks, withBuiltInRedis } from '../checks/feature-redis.js';
 import { runFrontendSmokeChecks } from '../checks/frontend-smoke.js';
 import { waitForGrafanaReady } from '../checks/grafana-ready.js';
 import {
@@ -1220,8 +1220,8 @@ export async function runLifecycle(
 
   /**
    * The pin for the checks that follow a scale (run 32013980356, compose-ha, and
-   * l1 on 2026-11-06, compose): a blue-green compose scale rewrites the apex and
-   * wildcard A records to the replacement server and destroys the old one, so a
+   * l1 on 2026-11-06, compose): a blue-green compose scale rewrites the domain's
+   * A record to the replacement server and destroys the old one, so a
    * public resolver can hand out the dead address for the rest of the 60 s TTL.
    * The checks dial the replacement directly, Host and SNI stay the domain.
    * `dns_scale_flip` proves the record itself moved. Compose modes only: a k8s
@@ -1245,8 +1245,8 @@ export async function runLifecycle(
   async function runVerificationChecks(stepName: StepName): Promise<StepResult> {
     const command = `verify:${config.domain}`;
 
-    // Post-failover resolution pin (both HA modes). A failover rewrites the apex
-    // and wildcard records (compose-ha to the promoted node, k8s-ha to the
+    // Post-failover resolution pin (both HA modes). A failover rewrites the
+    // domain's record (compose-ha to the promoted node, k8s-ha to the
     // promoted ingress IP), and resolvers keep the old address until its TTL runs
     // out (300 s on Linode). Inside the pin every HTTP check dials the promoted
     // address with the domain as Host and SNI, so serving is still fully
@@ -1268,7 +1268,7 @@ export async function runLifecycle(
       });
       if (verifyPin) {
         console.log(
-          `${tag} [${stepName}] pinning HTTP checks for ${config.domain} (and *.${config.domain}) ` +
+          `${tag} [${stepName}] pinning HTTP checks for ${config.domain} ` +
             `to the promoted address ${verifyPin.ip} — Host/SNI stay ${config.domain}`,
         );
       } else {
@@ -1294,7 +1294,7 @@ export async function runLifecycle(
           reason: `verify-restore: published address for ${config.envPrefix}`,
         };
         console.log(
-          `${tag} [verify-restore] pinning HTTP checks for ${config.domain} (and *.${config.domain}) ` +
+          `${tag} [verify-restore] pinning HTTP checks for ${config.domain} ` +
             `to the published address ${published} — Host/SNI stay ${config.domain}`,
         );
       } else {
@@ -1484,8 +1484,7 @@ export async function runLifecycle(
         const allResults: VerificationResult[] = [];
 
         // Single public origin in every mode: Traefik routes the whole apex to
-        // the app — there is no api. subdomain. Optional add-ons
-        // (grafana/n8n/...) still use subdomains on compose, hence isCompose.
+        // the app, and the admin add-ons at /admin/<name> on it.
         const isCompose = isComposeTier(config.mode);
         const apiDomain = config.domain;
 
@@ -1778,13 +1777,12 @@ export async function runLifecycle(
           allResults.push(...observabilitySkipResults(obsPlan.reason));
         } else if (obsPlan.kind === 'run') {
           // Grafana is behind super-admin ForwardAuth in every mode: the checks
-          // mint the vc-admin-token cookie from the admin session that
+          // mint the ForwardAuth cookie from the admin session that
           // auth_admin_login signed in, then read Grafana's and Prometheus'
           // own JSON (see checks/feature-observability.ts).
           const obsResults = await behindTlsGate(tls, OBSERVABILITY_CHECK_NAMES, () =>
             runObservabilityChecks({
               appDomain: config.domain,
-              isCompose,
               adminJar,
               adminUnavailableReason:
                 adminCreds.adminEmail && adminCreds.adminPassword
@@ -1795,7 +1793,7 @@ export async function runLifecycle(
           allResults.push(...obsResults);
         }
 
-        if (config.features.includes('redis')) {
+        if (withBuiltInRedis(config.mode, config.features).includes('redis')) {
           const firstIp = sshCheckMasterIp;
           const redisResults = await runRedisChecks(
             config.domain,
@@ -1807,13 +1805,13 @@ export async function runLifecycle(
           allResults.push(...redisResults);
         }
 
-        // Diagnostic: if subdomain checks failed, SSH into server and dump Traefik state
-        const subdomainFails = allResults.filter(
+        // Diagnostic: if observability checks failed, SSH into server and dump Traefik state
+        const observabilityFails = allResults.filter(
           (r) =>
             r.status === 'fail' &&
             (OBSERVABILITY_CHECK_NAMES as readonly string[]).includes(r.checkName),
         );
-        if (subdomainFails.length > 0 && serverIps[0] && sshKeyPath) {
+        if (observabilityFails.length > 0 && serverIps[0] && sshKeyPath) {
           try {
             const ip = serverIps[0];
             const key = sshKeyPath;
@@ -1849,8 +1847,10 @@ export async function runLifecycle(
               const hello = await ssh('echo "ssh-ok" && docker ps 2>&1 | head -25');
               console.log(`${tag} [diag] ssh+docker:\n${hello || '(empty)'}`);
 
+              // Traefik's API answers only at https://<domain>/admin/traefik/api/ behind
+              // admin auth (no :8080 entrypoint); its routers all come from this file.
               const routers = await ssh(
-                `curl -s http://localhost:8080/api/http/routers 2>/dev/null | python3 -c "import sys,json;[print(r.get('name','?'),r.get('rule','?')[:60]) for r in json.load(sys.stdin)]" 2>/dev/null || echo "traefik API unavailable"`,
+                `cd ${d} && grep -v '^#' volumes/traefik/carbon8-routes.yml | python3 -c "import sys,json;[print(n,r.get('rule','?')[:60]) for n,r in json.load(sys.stdin)['http']['routers'].items()]" 2>/dev/null || echo "no rendered traefik routes"`,
               );
               console.log(`${tag} [diag] traefik routers:\n${routers}`);
 

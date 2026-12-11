@@ -38,7 +38,6 @@ const PROJECT_WIDE: Record<string, string> = {
   VITE_GITHUB_REPO_URL: 'the project repo behind the stars button',
   VITE_ADMIN_EMAIL: 'the legal-page contact; falls back to the create-time ADMIN_EMAIL',
   VITE_APP_VERSION: 'never a build arg: the 0.1.0 fallback in every image',
-  VITE_DEV_PORT_OFFSET: 'local dev only (carbon8 up); not a Dockerfile ARG',
 };
 
 /**

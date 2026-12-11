@@ -1,7 +1,15 @@
 /**
  * carbon8 remove — comprehensive matrix against a real project.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -24,6 +32,18 @@ import {
 
 function readManifest(p: string): { services?: Record<string, unknown> } {
   return JSON.parse(readFileSync(join(p, '.carbon8.json'), 'utf-8'));
+}
+
+// Observability is parked, so `add` refuses it: seed the directories it maps
+// and its manifest entry, as in a project that installed it before.
+function seedObservability(p: string): void {
+  const svc = join(REPO_ROOT, 'services', 'observability');
+  cpSync(join(svc, 'volumes'), join(p, 'volumes'), { recursive: true });
+  cpSync(join(svc, 'k8s'), join(p, 'k8s', 'base', 'observability'), { recursive: true });
+  const manifestPath = join(p, '.carbon8.json');
+  const seeded = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+  seeded.services = { ...(seeded.services ?? {}), observability: { version: '1.0.0' } };
+  writeFileSync(manifestPath, JSON.stringify(seeded, null, 2));
 }
 
 describe('carbon8 remove', () => {
@@ -50,20 +70,17 @@ describe('carbon8 remove', () => {
   });
 
   describe('add → remove round-trips', () => {
-    // Only currently-available features can be added; parked features (n8n,
-    // Metabase) are covered by the asymmetry test below.
-    it.each(['observability', 'redis'])(
-      'add then remove %s clears the service entry',
-      (feature) => {
-        const add = runCli('add', [feature, '-y'], { cwd: project, timeoutMs: 30_000 });
-        assertSuccess(add);
-        expect(readManifest(project).services?.[feature]).toBeDefined();
+    // Only currently-available features can be added; parked features are
+    // covered by the asymmetry test below.
+    it.each(['redis'])('add then remove %s clears the service entry', (feature) => {
+      const add = runCli('add', [feature, '-y'], { cwd: project, timeoutMs: 30_000 });
+      assertSuccess(add);
+      expect(readManifest(project).services?.[feature]).toBeDefined();
 
-        const rm = runCli('remove', [feature, '-y'], { cwd: project, timeoutMs: 30_000 });
-        assertSuccess(rm);
-        expect(readManifest(project).services?.[feature]).toBeUndefined();
-      },
-    );
+      const rm = runCli('remove', [feature, '-y'], { cwd: project, timeoutMs: 30_000 });
+      assertSuccess(rm);
+      expect(readManifest(project).services?.[feature]).toBeUndefined();
+    });
   });
 
   // The app server reads <NAME>_ENABLED at request time to tell the admin pages
@@ -72,32 +89,30 @@ describe('carbon8 remove', () => {
   // Neither writes a build-time twin (one image serves every environment), so
   // the flag is the only key of each file that names it.
   describe('add and remove switch the add-on flag', () => {
-    it.each([
-      ['observability', 'OBSERVABILITY_ENABLED'],
-      ['redis', 'REDIS_ENABLED'],
-    ])('%s: %s is true after add and false after remove', (feature, key) => {
-      const flags = (file: string) =>
-        Object.entries(parseDotenv(readFileSync(join(project, file), 'utf-8'))).filter(([k]) =>
-          k.includes(key),
-        );
-      for (const file of ['.env', '.env.local']) expect(flags(file), file).toEqual([]);
-      assertSuccess(runCli('add', [feature, '-y'], { cwd: project, timeoutMs: 30_000 }));
-      for (const file of ['.env', '.env.local']) expect(flags(file), file).toEqual([[key, 'true']]);
-      assertSuccess(runCli('remove', [feature, '-y'], { cwd: project, timeoutMs: 30_000 }));
-      for (const file of ['.env', '.env.local']) {
-        expect(flags(file), file).toEqual([[key, 'false']]);
-      }
-    });
+    it.each([['redis', 'REDIS_ENABLED']])(
+      '%s: %s is true after add and false after remove',
+      (feature, key) => {
+        const flags = (file: string) =>
+          Object.entries(parseDotenv(readFileSync(join(project, file), 'utf-8'))).filter(([k]) =>
+            k.includes(key),
+          );
+        for (const file of ['.env', '.env.local']) expect(flags(file), file).toEqual([]);
+        assertSuccess(runCli('add', [feature, '-y'], { cwd: project, timeoutMs: 30_000 }));
+        for (const file of ['.env', '.env.local'])
+          expect(flags(file), file).toEqual([[key, 'true']]);
+        assertSuccess(runCli('remove', [feature, '-y'], { cwd: project, timeoutMs: 30_000 }));
+        for (const file of ['.env', '.env.local']) {
+          expect(flags(file), file).toEqual([[key, 'false']]);
+        }
+      },
+    );
   });
 
   // The k8s deploy renders the app and infra Secrets from .env
-  // (loadShippedEnv, k3s.js) and applies them as `data`, so a key the manifest
-  // leaves out leaves the cluster's Secret too
-  // (tests/integration/docker/k8s-secret-last-applied.test.ts). `remove
-  // redis` must therefore leave REDIS_URL out, or the app keeps dialing a
-  // Redis that is gone.
-  describe("remove takes the add-on's keys out of the next k8s deploy's Secrets", () => {
-    it('redis: REDIS_URL and REDIS_PASSWORD are rendered after add, absent after remove', () => {
+  // (loadShippedEnv, k3s.js). Redis is part of k8s/base, so `add redis` and
+  // `remove redis` (compose and local dev only) leave both Secrets as they were.
+  describe("add and remove redis leave the next k8s deploy's Secrets alone", () => {
+    it('redis: REDIS_URL and REDIS_PASSWORD are rendered before add, after add and after remove', () => {
       const render = () => {
         const envLocal = loadShippedEnv(project);
         return {
@@ -109,19 +124,21 @@ describe('carbon8 remove', () => {
           ),
         };
       };
+      const created = render();
+      expect(created.app.REDIS_URL).toBe(`redis://:${created.infra.REDIS_PASSWORD}@redis:6379`);
+      expect(created.infra.REDIS_PASSWORD).toMatch(/\S{16,}/);
       assertSuccess(runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
       const on = render();
-      expect(on.app.REDIS_URL).toBe(`redis://:${on.infra.REDIS_PASSWORD}@redis:6379`);
-      expect(on.infra.REDIS_PASSWORD).toMatch(/\S{16,}/);
+      expect(on.app.REDIS_URL).toBe(created.app.REDIS_URL);
+      expect(on.infra.REDIS_PASSWORD).toBe(created.infra.REDIS_PASSWORD);
 
       assertSuccess(runCli('remove', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
       const off = render();
-      expect(Object.keys(off.app)).not.toContain('REDIS_URL');
-      // The password stays in .env, so it stays in the infra Secret: the
-      // redis Deployment a CLI-applied deploy leaves behind requires it.
-      expect(off.infra.REDIS_PASSWORD).toBe(on.infra.REDIS_PASSWORD);
+      expect(off.app.REDIS_URL).toBe(created.app.REDIS_URL);
+      expect(off.infra.REDIS_PASSWORD).toBe(created.infra.REDIS_PASSWORD);
       // The flag stays, as the explicit false the app server reads.
       expect(off.app.REDIS_ENABLED).toBe('false');
+      expect(existsSync(join(project, 'k8s/base/redis/deployment.yaml'))).toBe(true);
 
       // A deploy ships .env: the same project with no .env.local at all
       // renders the same Secrets.
@@ -132,22 +149,18 @@ describe('carbon8 remove', () => {
 
   describe('remove drops what add wrote, and only that', () => {
     it('drops the checksums of the files it removes', () => {
-      assertSuccess(runCli('add', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 }));
-      assertSuccess(runCli('remove', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 }));
-      const sums = Object.keys(
-        (readManifest(project) as { fileChecksums?: Record<string, string> }).fileChecksums ?? {},
-      );
-      expect(
-        sums.filter(
-          (k) =>
-            k.startsWith('k8s/base/observability/') ||
-            k.startsWith('docker-compose.observability') ||
-            k.startsWith('volumes/prometheus/') ||
-            k === 'observability-integration.md',
-        ),
-      ).toEqual([]);
+      const sums = () =>
+        Object.keys(
+          (readManifest(project) as { fileChecksums?: Record<string, string> }).fileChecksums ?? {},
+        );
+      const redis = (k: string) =>
+        k.startsWith('docker-compose.redis') || k === 'redis-integration.md';
+      assertSuccess(runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      expect(sums().filter(redis)).toHaveLength(4);
+      assertSuccess(runCli('remove', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      expect(sums().filter(redis)).toEqual([]);
       // The template's own checksums stay.
-      expect(sums).toContain('docker-compose.prod.yml');
+      expect(sums()).toContain('docker-compose.prod.yml');
     });
 
     it("keeps the project's own files under a directory the add-on shares", () => {
@@ -155,7 +168,8 @@ describe('carbon8 remove', () => {
       // the add-on must not take the template's volumes (traefik, db) with it.
       const shared = ['volumes/traefik/middlewares.yml', 'volumes/db/db-guard.sh'];
       for (const rel of shared) expect(existsSync(join(project, rel)), rel).toBe(true);
-      assertSuccess(runCli('add', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      seedObservability(project);
+      expect(existsSync(join(project, 'volumes/prometheus/prometheus.yml'))).toBe(true);
       assertSuccess(runCli('remove', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 }));
       for (const rel of shared) expect(existsSync(join(project, rel)), rel).toBe(true);
       expect(existsSync(join(project, 'volumes/prometheus/prometheus.yml'))).toBe(false);
@@ -165,7 +179,7 @@ describe('carbon8 remove', () => {
 
   describe('remove never deletes through a symlink', () => {
     it('skips a file whose path runs through a symlinked directory', () => {
-      assertSuccess(runCli('add', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      seedObservability(project);
       // volumes/prometheus becomes a link to a directory outside the project
       // holding a file of the same name.
       const outside = createTempDir('vc-remove-outside-');
@@ -179,7 +193,7 @@ describe('carbon8 remove', () => {
     });
 
     it('skips a whole-directory mapping that is a symlink', () => {
-      assertSuccess(runCli('add', ['observability', '-y'], { cwd: project, timeoutMs: 30_000 }));
+      seedObservability(project);
       const outside = createTempDir('vc-remove-outside-');
       writeFileSync(join(outside, 'kustomization.yaml'), 'outside\n');
       rmSync(join(project, 'k8s', 'base', 'observability'), { recursive: true, force: true });
@@ -231,6 +245,25 @@ describe('carbon8 remove', () => {
       const rm = runCli('remove', ['n8n', '-y'], { cwd: project, timeoutMs: 30_000 });
       assertSuccess(rm);
       expect(readManifest(project).services?.n8n).toBeUndefined();
+    });
+  });
+
+  // A remove that cannot read the add-on's manifest guesses no paths: a
+  // guessed k8s/base/<name>/ can be one the template owns (Redis on k8s).
+  // The -online fallback to the packaged copy: tests/unit/remove/read-service-manifest.test.ts.
+  describe('remove without a manifest', () => {
+    it('removes nothing for a service this carbon8 has no manifest for', () => {
+      const manifestPath = join(project, '.carbon8.json');
+      const seeded = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+      seeded.services = { ...(seeded.services ?? {}), bogus: {} };
+      writeFileSync(manifestPath, JSON.stringify(seeded, null, 2));
+      const kustomization = readFileSync(join(project, 'k8s/base/kustomization.yaml'), 'utf-8');
+      const r = runCli('remove', ['bogus', '-y'], { cwd: project, timeoutMs: 30_000 });
+      assertExitWith(r, 1, 'Nothing was removed');
+      expect(readManifest(project).services?.bogus).toBeDefined();
+      expect(readFileSync(join(project, 'k8s/base/kustomization.yaml'), 'utf-8')).toBe(
+        kustomization,
+      );
     });
   });
 

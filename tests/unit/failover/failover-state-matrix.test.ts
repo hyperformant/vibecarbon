@@ -126,13 +126,11 @@ interface RunOpts {
   standbyFenced?: boolean;
   /** The provider write throws. */
   dnsUpdateThrows?: boolean;
-  /** What the apex write's response says it holds (default: the flipped IP; null: nothing). */
+  /** What the write's response says the record holds (default: the flipped IP; null: nothing). */
   apexWriteSays?: string | null;
-  /** What the wildcard write's response says it holds, when it differs. */
-  wildcardWriteSays?: string;
-  /** The record list still shows the written records at this (older) address. */
+  /** The record list still shows the written record at this (older) address. */
   listLagsAt?: string;
-  /** Other A records the list holds at each name, besides the written one. */
+  /** Other A records the list holds at the name, besides the written one. */
   alsoListed?: string[];
   /** The provisioning step (step 2) throws this. */
   provisionThrows?: unknown;
@@ -165,7 +163,6 @@ async function run(opts: RunOpts = {}) {
     standbyFenced = false,
     dnsUpdateThrows = false,
     apexWriteSays,
-    wildcardWriteSays,
     listLagsAt,
     alsoListed = [],
     provisionThrows,
@@ -331,8 +328,6 @@ async function run(opts: RunOpts = {}) {
       if (apexWriteSays !== undefined) {
         written[domain] = apexWriteSays === null ? [] : [{ id: 'apex', value: apexWriteSays }];
       }
-      if (wildcardWriteSays)
-        written[`*.${domain}`] = [{ id: 'wildcard', value: wildcardWriteSays }];
       return written;
     },
     readDns: async (_auth: unknown, name: string) => [
@@ -1069,12 +1064,6 @@ describe('failoverHA DNS flip is verified (R5)', () => {
     expect(thrown?.message).toMatch(/DNS DID NOT/);
     expect(thrown?.message).toContain('app.example.com now holds 10.0.0.1');
     expect(order).toContain('saveConfig');
-  });
-
-  it('an apex that is right but a wildcard write that says otherwise counts as not flipped', async () => {
-    const { thrown } = await run({ wildcardWriteSays: '10.0.0.1' });
-    expect(thrown?.message).toMatch(/DNS DID NOT/);
-    expect(thrown?.message).toContain('*.app.example.com now holds 10.0.0.1');
   });
 
   it('a stale second A record counts as not flipped', async () => {

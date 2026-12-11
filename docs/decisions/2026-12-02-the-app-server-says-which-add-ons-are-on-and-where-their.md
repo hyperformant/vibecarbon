@@ -12,6 +12,12 @@ are gone from the Dockerfile, from what `add`, `create` and `dev-init` write,
 and from `.env.example`. `carbon8 remove` now writes
 `<NAME>_ENABLED=false`.
 
+**Replaced in part by:** [every mode serves the admin panels at the same
+paths](2026-12-10-every-mode-serves-the-admin-panels-at-the-same-paths.md).
+`adminRouting` is gone: compose and local dev route the panels by path, as
+k8s does, so the client links `/admin/<name>` on the current origin. The rest
+of this entry (`enabledAddons`, `environment`, no build-time flags) stands.
+
 **Why:** the same defect as the public origin and analytics (#667): one app
 image serves every environment of a project, on compose and on k8s. A build
 by the CLI (compose or k8s) passed every `VITE_*` line of `.env.local` as a

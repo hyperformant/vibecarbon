@@ -177,7 +177,7 @@ vi.mock('../../../src/lib/dns-provider.js', async (orig) => {
     hasAutomatedDns: () => true,
     resolveDnsToken: () => 'dns-token',
     getDnsProvider: async () => ({
-      upsertApexAndWildcard: async () => {},
+      upsertDomainRecord: async () => {},
       // The resume reads DNS part way moved: it adopts the new server.
       readARecords: async (_t: string, _z: string, name: string) =>
         name.startsWith('*.') ? [{ id: 'w', value: '1.1.1.1' }] : [{ id: 'a', value: '9.9.9.9' }],

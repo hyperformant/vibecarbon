@@ -1,7 +1,7 @@
 /**
  * Unit coverage for the Vultr DNS backend (src/lib/vultr-dns.js).
  *
- * Same mocking conventions as dns-ownership.test.ts / dns-apex-wildcard.test.ts:
+ * Same mocking conventions as dns-ownership.test.ts / dns-domain-record.test.ts:
  * `globalThis.fetch` stubbed per-test, restored in afterEach.
  *
  * Vultr-specific behavior pinned here:
@@ -321,55 +321,44 @@ describe('vultr-dns deleteDNSRecord (ownership-aware)', () => {
   });
 });
 
-describe('vultr-dns deleteApexAndWildcard', () => {
-  it('deletes both halves of the pair and reports deletedAny', async () => {
+describe('vultr-dns deleteDomainRecord', () => {
+  it('deletes the domain record and reports deletedAny', async () => {
     fetchMock
       .mockResolvedValueOnce(records([{ id: 'a', type: 'A', name: '', data: '1.2.3.4' }]))
-      .mockResolvedValueOnce(records([{ id: 'b', type: 'A', name: '*', data: '1.2.3.4' }]))
       .mockResolvedValue(noContent());
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('tok', 'example.com', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('tok', 'example.com', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
   });
 
-  it('preserves foreign targets from BOTH halves in preservedTargets', async () => {
-    fetchMock
-      .mockResolvedValueOnce(records([{ id: 'a', type: 'A', name: '', data: '5.5.5.5' }]))
-      .mockResolvedValueOnce(records([{ id: 'b', type: 'A', name: '*', data: '6.6.6.6' }]));
+  it('preserves a foreign target in preservedTargets', async () => {
+    fetchMock.mockResolvedValueOnce(records([{ id: 'a', type: 'A', name: '', data: '5.5.5.5' }]));
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('tok', 'example.com', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('tok', 'example.com', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({
       deletedAny: false,
-      preservedTargets: ['5.5.5.5', '6.6.6.6'],
+      preservedTargets: ['5.5.5.5'],
       failed: [],
     });
   });
 });
 
-describe('vultr-dns upsertApexAndWildcard', () => {
-  it('is idempotent — PATCHes both existing records rather than creating duplicates', async () => {
+describe('vultr-dns upsertDomainRecord', () => {
+  it('is idempotent: PATCHes the existing record rather than creating a duplicate', async () => {
     fetchMock.mockResolvedValueOnce(records([{ id: 'ap', type: 'A', name: '', data: '9.9.9.9' }]));
     fetchMock.mockResolvedValueOnce(noContent());
-    fetchMock.mockResolvedValueOnce(records([{ id: 'wc', type: 'A', name: '*', data: '9.9.9.9' }]));
-    fetchMock.mockResolvedValueOnce(noContent());
 
-    const { upsertApexAndWildcard } = await import(MOD);
-    await upsertApexAndWildcard({ token: 'tok', zoneId: 'example.com' }, 'example.com', '1.2.3.4');
+    const { upsertDomainRecord } = await import(MOD);
+    await upsertDomainRecord({ token: 'tok', zoneId: 'example.com' }, 'example.com', '1.2.3.4');
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
       name: '',
-      data: '1.2.3.4',
-      ttl: 60,
-    });
-    expect(fetchMock.mock.calls[3][1].method).toBe('PATCH');
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
-      name: '*',
       data: '1.2.3.4',
       ttl: 60,
     });
@@ -380,11 +369,9 @@ describe('vultr-dns upsertApexAndWildcard', () => {
 });
 
 describe('vultr-dns setupSimple', () => {
-  it('creates the apex + wildcard pair at ttl 60 and returns the simple-mode shape', async () => {
+  it('creates the domain record alone at ttl 60 and returns the simple-mode shape', async () => {
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(created({ record: { id: 'rec-1', name: '' } }));
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(created({ record: { id: 'rec-2', name: '*' } }));
 
     const { setupSimple } = await import(MOD);
     const result = await setupSimple('tok', 'example.com', 'example.com', '1.2.3.4', {
@@ -393,7 +380,8 @@ describe('vultr-dns setupSimple', () => {
 
     expect(result).toEqual({ success: true, mode: 'simple', record: { id: 'rec-1', name: '' } });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).name).toBe('');
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body).name).toBe('*');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).ttl).toBe(60);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('returns {success:false, error} instead of throwing when the API rejects', async () => {
@@ -419,9 +407,7 @@ describe('vultr-dns setupSimple', () => {
 });
 
 describe('vultr-dns setupHA', () => {
-  it('points apex + wildcard at the PRIMARY (first) server and reports both IPs', async () => {
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(created({ record: {} }));
+  it('points the domain record at the PRIMARY (first) server and reports both IPs', async () => {
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(created({ record: {} }));
 
@@ -438,7 +424,7 @@ describe('vultr-dns setupHA', () => {
       standbyIp: '5.6.7.8',
     });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).data).toBe('1.2.3.4');
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body).data).toBe('1.2.3.4');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).ttl).toBe(60);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

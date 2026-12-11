@@ -5,11 +5,12 @@ pub/sub messaging.
 
 ## What the template uses Redis for (out of the box)
 
-Exactly one thing: **distributed rate limiting**. The app's rate-limit store
-(`src/server/lib/rate-limiter.ts`) uses Redis when `REDIS_URL` is set so
-request budgets hold across multiple app replicas — which matters on the
-Kubernetes tiers. On single-server Compose deploys the built-in in-memory
-limiter is functionally equivalent (counters reset on redeploy). There is no
+Exactly one thing: **shared rate limiting**. The app's rate-limit store
+(`src/server/lib/rate-limiter.ts`) uses Redis when `REDIS_URL` is set, so every
+copy of the app counts against the same limit. On k8s and k8s-ha, which run 2
+to 10 copies, Redis is built in (`k8s/base/redis/`) and needs no `add`. This
+add-on brings Redis to compose and local dev, where the one app copy already
+counts its limits exactly in memory. There is no
 query or object cache in the shipped template, and sessions do not live
 here: Better Auth keeps them in Postgres, and the app reads each one from
 the database on every request. Everything beyond rate limiting is yours to
@@ -17,9 +18,9 @@ build on the connection below.
 
 ## Connection Details
 
-- **URL**: `REDIS_URL` (`redis://:<password>@redis:6379`) — wired into the app
-  container by the addon overlay (compose) and the `carbon8-app-secrets`
-  Secret (k8s); this is the variable your code should read
+- **URL**: `REDIS_URL` (`redis://:<password>@redis:6379`), wired into the app
+  container by the add-on overlay (compose) and the `carbon8-app-secrets`
+  Secret (every k8s deploy); this is the variable your code should read
 - **Host**: `redis` (internal) / `localhost` (external, dev only)
 - **Port**: `6379`
 - **Password**: See `REDIS_PASSWORD` in `.env.local` (keep it URL-safe — it is
@@ -107,15 +108,16 @@ await publisher.publish('notifications', JSON.stringify({ type: 'alert', data: '
 
 ## Environment Variables
 
-`carbon8 add redis` generates these for you — nothing to add by hand:
+Nothing to add by hand: `carbon8 create` writes `REDIS_PASSWORD` (generated,
+URL-safe) and `carbon8 add redis` sets `REDIS_ENABLED=true`.
 
-```env
-REDIS_ENABLED=true
-REDIS_PASSWORD=<generated, URL-safe>
-```
+`REDIS_URL` is built from the password at deploy time (the compose overlay's
+env, or `carbon8-app-secrets` on k8s); read it via `env.REDIS_URL` in server
+code.
 
-`REDIS_URL` is derived from them at deploy time (compose overlay env / k8s
-`carbon8-app-secrets`) — read it via `env.REDIS_URL` in server code.
+On k8s the built-in Redis keeps nothing on disk: a restart empties it. It
+holds at most 384 MB, then drops the least recently used keys, so keep only
+data there that you can lose.
 
 ## Docker Commands
 

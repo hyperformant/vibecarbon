@@ -7,7 +7,7 @@ Metabase is an open-source business intelligence tool that lets you create dashb
 Metabase is **automatically configured** when you start your development environment:
 
 1. **Start services**: `carbon8 up`
-2. **Access Metabase**: http://metabase.localhost
+2. **Access Metabase**: http://localhost:5173/admin/metabase
 3. **Sign in** with your admin email and password
 
 The setup container automatically:

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { csrfProtection } from '@server/middleware/csrf';
+import { sessionCookieName } from '../../../src/shared/session-cookie';
 
 const saved = {
   SITE_URL: process.env.SITE_URL,
@@ -40,7 +41,7 @@ function send(
     method,
     headers: {
       'content-type': 'application/json',
-      ...(cookie ? { cookie: 'better-auth.session_token=abc' } : {}),
+      ...(cookie ? { cookie: `${sessionCookieName(SAME)}=abc` } : {}),
       ...headers,
     },
     ...(method === 'GET' || method === 'HEAD' ? {} : { body: '{}' }),

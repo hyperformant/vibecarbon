@@ -25,7 +25,7 @@ The same four services run in both places: your Postgres 17 (`db`, with pg_cron 
 
 Services included:
 - ✓ Postgres 17, published on `localhost` only
-- ✓ Traefik, with the admin tools open (no ForwardAuth) on `*.localhost`
+- ✓ Traefik, with the admin tools open (no ForwardAuth) at `/admin/<name>`, the same paths as production
 - ✓ Your app, either in Docker or as `npm run dev` (API on :3000, Vite on :5173)
 - ✓ A local S3 bucket (Garage) for uploads
 
@@ -84,7 +84,6 @@ A BI tool or script that needs the database runs next to it (an add-on, or a job
 .
 ├── docker-compose.yml               # Base (local + production)
 ├── docker-compose.prod.yml          # Production enhancements
-├── docker-compose.observability.yml # Optional: Grafana, Prometheus, Loki (via `carbon8 add observability`)
 ├── k8s/                             # Kubernetes manifests (deploy applies k8s/base)
 └── k8s/overlays/                    # Example overlay on top of k8s/base (no deploy applies it)
 ```
@@ -94,11 +93,6 @@ A BI tool or script that needs the database runs next to it (an add-on, or a job
 **Local development:**
 ```bash
 docker compose up -d
-```
-
-**Local with observability:**
-```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
 
 **Production:**
@@ -149,7 +143,7 @@ These `docker:*` scripts already ship in `package.json`:
 | Script | Purpose |
 |--------|---------|
 | `docker:up` | Start the local stack |
-| `docker:up:all` | Start the local stack plus optional services (observability, Redis) |
+| `docker:up:all` | Start the local stack plus optional services (Redis) |
 | `docker:down` | Stop the local stack |
 | `docker:down:all` | Stop the local stack plus optional services |
 | `docker:reset` | Stop the local stack and remove volumes/images |
@@ -245,39 +239,19 @@ Each app replica holds at most 10. Many idle connections from one client usually
 
 ## Rate Limiting Considerations
 
-The API server includes built-in rate limiting (100 requests/minute per IP). This uses an in-memory store which works well for:
-- Single-server deployments
-- Development and testing
+The API server rate limits by IP (100 requests a minute on most routes).
 
-### Horizontal Scaling Limitation
+- **k8s and k8s-ha** run 2 to 10 copies of the app, so Redis is built in
+  (`k8s/base/redis/`) and every copy counts against the same limit. Nothing to
+  turn on. The counters live only in memory: a Redis restart clears them, and
+  a k8s-ha standby starts with empty counters after a failover. Redis holds
+  at most 384 MB, then drops the least recently used keys: a flood of new
+  client addresses pushes out idle counters first, not those of active clients.
+- **compose** runs one copy of the app, which counts its limits exactly in its
+  own memory. `carbon8 add redis` adds Redis there if your own code wants it.
 
-When running multiple API instances (Kubernetes deployments), the in-memory rate limiter does not share state across pods. This means:
-- Each pod tracks its own request counts
-- Users could potentially make 100 * N requests/minute (where N = number of pods)
-
-### Solutions for Multi-Instance Deployments
-
-**Option 1: Use Traefik Rate Limiting (Recommended)**
-Configure rate limiting at the ingress level in `volumes/traefik/middlewares.yml`:
-```yaml
-http:
-  middlewares:
-    rate-limit:
-      rateLimit:
-        average: 100
-        burst: 200
-        period: 1m
-```
-
-**Option 2: Add Redis for Shared State**
-Add the Redis service and configure the rate limiter to use it:
-```bash
-carbon8 add redis
-```
-Then update the rate limiter configuration to use Redis as the backing store.
-
-**Option 3: External Rate Limiting**
-Use Cloudflare Rate Limiting rules if using Cloudflare for DNS/CDN.
+If Redis is down, the app keeps serving and counts in its own memory until it
+is back.
 
 ## Best Practices
 

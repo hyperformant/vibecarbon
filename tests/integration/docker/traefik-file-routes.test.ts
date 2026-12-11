@@ -16,6 +16,11 @@
  * The backend, its route file and the probe are this test's own. Nothing
  * publishes a port.
  *
+ * The admin panels are proven over HTTPS on the apex, as a server serves
+ * them: each at /admin/<name>, behind super-admin-auth (a stub app answers
+ * verify-role), with the prefix stripped or kept as k8s does, and Traefik's
+ * own dashboard and API under --api.basePath, so the app keeps all of /api.
+ *
  * Every container and network here is named vctest-* and removed in afterAll.
  */
 import { execFileSync } from 'node:child_process';
@@ -25,7 +30,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderTraefikRoutes, TRAEFIK_ROUTES_FILE } from '../../../src/lib/deploy/bundle.js';
 import { formatDotenvLine } from '../../../src/lib/dotenv.js';
-import { DOCKER_SOCKET_PROXY_MIRROR, TRAEFIK_MIRROR } from '../../../src/lib/images.js';
+import {
+  DOCKER_SOCKET_PROXY_MIRROR,
+  NODE_RUNTIME_IMAGE,
+  TRAEFIK_MIRROR,
+} from '../../../src/lib/images.js';
 import { upstreamRef } from '../../_shared/local-images.js';
 import { readRepoFile } from '../../_shared/source-files.js';
 
@@ -39,6 +48,51 @@ const ANSWER = 'reached-through-the-file-route';
 // Pinned by digest like every image the project runs.
 const BUSYBOX =
   'busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662';
+/** The admin cookie a deployed (https) app sets; the stub app accepts value `ok`. */
+const ADMIN_COOKIE = '__Host-vc-admin-token=ok';
+/**
+ * The stub app and the stub panels: each echoes what reached it as JSON. The
+ * app also stands in for verify-role, passing a request with ADMIN_COOKIE
+ * (and naming the user for Grafana) and sending a browser to /login with
+ * the forwarded host and URI it was given, otherwise.
+ */
+const STUB = String.raw`
+const http = require('node:http');
+const name = process.env.NAME;
+http.createServer((req, res) => {
+  if (name === 'app' && req.url.startsWith('/api/_internal/verify-role')) {
+    if ((req.headers.cookie || '').split(/;\s*/).includes('${ADMIN_COOKIE}')) {
+      res.writeHead(200, { 'X-Authenticated-User': 'admin@example.com' });
+      return res.end('OK');
+    }
+    const back = req.headers['x-forwarded-host'] + req.headers['x-forwarded-uri'];
+    if ((req.headers.accept || '').includes('text/html')) {
+      res.writeHead(302, { Location: '/login?redirect=' + encodeURIComponent(back) });
+      return res.end();
+    }
+    res.writeHead(401);
+    return res.end('Unauthorized');
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ name, url: req.url, user: req.headers['x-authenticated-user'] || null }));
+}).listen(Number(process.env.PORT));
+`;
+/** One HTTPS request to Traefik for the apex; prints status, headers and body as JSON. */
+const PROBE = `
+const https = require('node:https');
+const [path, headers] = [process.argv[2], JSON.parse(process.argv[3] || '{}')];
+const req = https.request(
+  { host: 'traefik', port: 443, path, servername: process.env.APEX, rejectUnauthorized: false,
+    headers: { Host: process.env.APEX, ...headers } },
+  (res) => {
+    let body = '';
+    res.on('data', (d) => (body += d));
+    res.on('end', () => console.log(JSON.stringify({ status: res.statusCode, headers: res.headers, body })));
+  },
+);
+req.on('error', (e) => { console.log(JSON.stringify({ status: 0, error: String(e) })); });
+req.end();
+`;
 /** Writes the backend's CGI script, which answers with its environment. */
 const CGI_ENV = String.raw`printf '#!/bin/sh\nprintf "Content-Type: text/plain\\r\\n\\r\\n"\nenv\n' > /tmp/cgi-bin/env && chmod +x /tmp/cgi-bin/env`;
 
@@ -106,7 +160,15 @@ describeDocker('Traefik on the rendered file routes, on the Docker under test', 
     // test's own route to its backend: the volumes/traefik/ a server gets.
     const dynamic = join(dir, 'dynamic');
     mkdirSync(dynamic);
-    writeFileSync(join(dynamic, TRAEFIK_ROUTES_FILE), renderTraefikRoutes({ domain: APEX }));
+    writeFileSync(
+      join(dynamic, TRAEFIK_ROUTES_FILE),
+      renderTraefikRoutes({
+        domain: APEX,
+        features: { observability: true, n8n: true, metabase: true },
+      }),
+    );
+    writeFileSync(join(dir, 'stub.js'), STUB);
+    writeFileSync(join(dir, 'probe.js'), PROBE);
     writeFileSync(
       join(dynamic, 'middlewares.yml'),
       readRepoFile('carbon', 'volumes/traefik/middlewares.yml'),
@@ -126,10 +188,11 @@ describeDocker('Traefik on the rendered file routes, on the Docker under test', 
       services: {
         traefik: {
           image: traefik.image,
-          // The file provider, plus the web entry point, the edge options and
-          // the log level as shipped (traefik-edge-options.test.ts pins them).
+          // The file provider, the API, both entry points, the edge options
+          // and the log level as shipped (traefik-edge-options.test.ts pins
+          // them). No ACME resolver: Traefik serves its own certificate.
           command: traefik.command.filter((flag: string) =>
-            /^--(providers\.|entrypoints\.web\.|global\.|log\.)/.test(flag),
+            /^--(providers\.|api\.|entrypoints\.(web|websecure)\.|global\.|log\.)/.test(flag),
           ),
           volumes: ['./dynamic:/etc/traefik/dynamic:ro'],
           networks: ['carbon8-network'],
@@ -146,12 +209,48 @@ describeDocker('Traefik on the rendered file routes, on the Docker under test', 
           ],
           networks: ['carbon8-network'],
         },
+        ...Object.fromEntries(
+          (
+            [
+              ['app', 3000],
+              ['grafana', 3000],
+              ['n8n', 5678],
+              ['metabase', 3000],
+            ] as const
+          ).map(([name, port]) => [
+            name,
+            {
+              image: NODE_RUNTIME_IMAGE,
+              command: ['node', '/stub.js'],
+              environment: { NAME: name, PORT: String(port) },
+              volumes: ['./stub.js:/stub.js:ro'],
+              networks: ['carbon8-network'],
+            },
+          ]),
+        ),
         probe: { image: BUSYBOX, networks: ['carbon8-network'] },
+        'https-probe': {
+          image: NODE_RUNTIME_IMAGE,
+          entrypoint: ['node', '/probe.js'],
+          environment: { APEX },
+          volumes: ['./probe.js:/probe.js:ro'],
+          networks: ['carbon8-network'],
+        },
       },
       networks: { 'carbon8-network': {} },
     };
     writeFileSync(join(dir, 'live.json'), JSON.stringify(live, null, 2));
-    compose(['up', '-d', '--quiet-pull', 'traefik', 'backend']);
+    compose([
+      'up',
+      '-d',
+      '--quiet-pull',
+      'traefik',
+      'backend',
+      'app',
+      'grafana',
+      'n8n',
+      'metabase',
+    ]);
   });
 
   afterAll(() => {
@@ -257,5 +356,94 @@ describeDocker('Traefik on the rendered file routes, on the Docker under test', 
     const logs = compose(['logs', '--no-color', 'traefik']);
     expect(logs).not.toMatch(/aliasHeadersStrategy is not configured/);
     expect(logs).not.toMatch(/can reject some encoded characters/);
+  });
+
+  type Answer = { status: number; headers: Record<string, string>; body: string };
+  /** One HTTPS request on the apex, as a browser sends it. */
+  const https = (path: string, headers: Record<string, string> = {}): Answer =>
+    JSON.parse(
+      compose([
+        'run',
+        '--rm',
+        '-T',
+        '--no-deps',
+        'https-probe',
+        path,
+        JSON.stringify(headers),
+      ]).trim(),
+    );
+  const echo = (a: Answer) => JSON.parse(a.body) as { name: string; url: string; user: string };
+  const admin = { Cookie: ADMIN_COOKIE };
+
+  it('serves HTTPS on the apex once the routes load', () => {
+    let answer: Answer = { status: 0, headers: {}, body: '' };
+    for (let i = 0; i < 30 && answer.status !== 200; i++) answer = https('/api/health');
+    expect(echo(answer)).toMatchObject({ name: 'app', url: '/api/health' });
+  });
+
+  it.each(['/admin/traefik/dashboard/', '/admin/grafana/', '/admin/n8n/', '/admin/metabase/'])(
+    'SECURITY: %s without the admin cookie never reaches the panel',
+    (path) => {
+      const browser = https(path, { Accept: 'text/html' });
+      expect(browser.status).toBe(302);
+      expect(browser.headers.location).toContain('/login?redirect=');
+      expect(https(path).status).toBe(401);
+    },
+  );
+
+  it('SECURITY: the auth request carries the real host, never a client X-Forwarded-Host', () => {
+    const answer = https('/admin/grafana/', {
+      Accept: 'text/html',
+      'X-Forwarded-Host': 'evil.example',
+    });
+    expect(decodeURIComponent(answer.headers.location)).toContain(`${APEX}/admin/grafana/`);
+    expect(answer.headers.location).not.toContain('evil.example');
+  });
+
+  it('Grafana gets its full path (it serves the sub-path itself) and the verified user', () => {
+    const answer = https('/admin/grafana/d/vctest-logs/logs', {
+      ...admin,
+      'X-Authenticated-User': 'spoofed@example.com',
+    });
+    expect(echo(answer)).toEqual({
+      name: 'grafana',
+      url: '/admin/grafana/d/vctest-logs/logs',
+      user: 'admin@example.com',
+    });
+    expect(answer.headers['x-robots-tag']).toContain('noindex');
+  });
+
+  it.each([
+    ['n8n', '/admin/n8n/rest/settings', '/rest/settings'],
+    ['metabase', '/admin/metabase/api/session/properties', '/api/session/properties'],
+  ])('%s gets the path with /admin/<name> stripped', (name, path, url) => {
+    const answer = https(path, admin);
+    expect(echo(answer)).toMatchObject({ name, url });
+    expect(answer.headers['x-robots-tag']).toContain('noindex');
+  });
+
+  it("Traefik's dashboard and API answer under /admin/traefik", () => {
+    const page = https('/admin/traefik/dashboard/', admin);
+    expect(page.status).toBe(200);
+    expect(page.body).toContain('window.APIUrl = "\\/admin\\/traefik\\/api\\/"');
+    const overview = https('/admin/traefik/api/overview', admin);
+    expect(overview.status).toBe(200);
+    expect(JSON.parse(overview.body)).toHaveProperty('http.routers');
+  });
+
+  it.each(['/api/overview', '/api/version', '/api/http/routers', '/api/rawdata'])(
+    'SECURITY: %s is the app, never Traefik (with or without the admin cookie)',
+    (path) => {
+      expect(echo(https(path))).toMatchObject({ name: 'app', url: path });
+      expect(echo(https(path, admin))).toMatchObject({ name: 'app', url: path });
+    },
+  );
+
+  it('SECURITY: verify-role is refused to the public', () => {
+    expect(https('/api/_internal/verify-role?role=super_admin', admin).status).toBe(403);
+  });
+
+  it('redirects HTTP on an admin path to HTTPS', () => {
+    expect(status('/admin/grafana/', [], APEX)).toMatch(/HTTP\/1\.1 302/);
   });
 });

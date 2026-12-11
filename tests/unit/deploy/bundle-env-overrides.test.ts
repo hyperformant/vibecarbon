@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderBundle } from '../../../src/lib/deploy/bundle.js';
@@ -323,7 +323,7 @@ describe('renderBundle DNS-01 challenge', () => {
   });
 });
 
-describe('renderBundle tls-default.yml', () => {
+describe('renderBundle: one certificate per environment', () => {
   let cwdBackup: string;
   let projectDir: string;
 
@@ -342,7 +342,7 @@ describe('renderBundle tls-default.yml', () => {
     }
   });
 
-  it('writes tls-default.yml with explicit names for a managed-DNS (cloudflare) deploy', () => {
+  it('writes no default-store certificate: the apex certificate is the only one', () => {
     projectDir = makeProjectDir('');
     process.chdir(projectDir);
 
@@ -354,34 +354,12 @@ describe('renderBundle tls-default.yml', () => {
     });
 
     try {
-      const tls = readFileSync(join(stage, 'volumes', 'traefik', 'tls-default.yml'), 'utf-8');
-      // traefik.<domain> is main; the apex app owns its own cert; no wildcard
-      expect(tls).toContain('main: "traefik.e1.carbonstack.dev"');
-      expect(tls).not.toContain('main: "e1.carbonstack.dev"');
-      expect(tls).toContain('grafana.e1.carbonstack.dev');
-      expect(tls).toContain('n8n.e1.carbonstack.dev');
-      expect(tls).not.toContain('prometheus');
-      expect(tls).not.toContain('*');
-    } finally {
-      rmSync(stage, { recursive: true, force: true });
-    }
-  });
-
-  it('does not write tls-default.yml when domain is absent (no-domain deploy)', () => {
-    projectDir = makeProjectDir('');
-    process.chdir(projectDir);
-
-    const stage = renderBundle('myproj', {});
-
-    try {
-      // File should not exist — no domain means no cert to request.
-      let exists = true;
-      try {
-        readFileSync(join(stage, 'volumes', 'traefik', 'tls-default.yml'), 'utf-8');
-      } catch {
-        exists = false;
+      const dir = join(stage, 'volumes', 'traefik');
+      expect(readdirSync(dir)).not.toContain('tls-default.yml');
+      for (const name of readdirSync(dir)) {
+        const text = readFileSync(join(dir, name), 'utf-8');
+        expect(text, name).not.toMatch(/defaultGeneratedCert|stores:/);
       }
-      expect(exists).toBe(false);
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }

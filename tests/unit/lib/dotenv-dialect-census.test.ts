@@ -340,11 +340,10 @@ describe('dotenv dialect census', () => {
     const src = readRepoFile('src/up.js');
     expect(src).toContain('formatDotenvLine(');
     expect(src).toContain('tests/unit/lib/dotenv-dialect-census.test.ts');
-    // Three literal keys, each: line built by the encoder, whole existing
+    // Two literal keys, each: line built by the encoder, whole existing
     // line replaced by it (or appended), never a hand-built `KEY=${…}`.
     for (const [key, name] of [
       ['DEV_PORT_OFFSET', 'line'],
-      ['VITE_DEV_PORT_OFFSET', 'viteLine'],
       ['DEV_SUBNET_PREFIX', 'line'],
     ]) {
       expect(src).toMatch(
@@ -353,7 +352,6 @@ describe('dotenv dialect census', () => {
       expect(src).toMatch(new RegExp(String.raw`/\^${key}=\.\*\$/m`));
     }
     expect(src).toMatch(/content\.replace\(regex, \(\) => line\)/);
-    expect(src).toMatch(/content\.replace\(viteRegex, \(\) => viteLine\)/);
     expect(src).not.toMatch(/`\$\{[a-zA-Z.[\]0-9]+\}=\$\{(?!formatDotenvLine)/);
     expect(VALUE_CAPTURE.test(src)).toBe(false);
   });

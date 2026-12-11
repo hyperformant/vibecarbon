@@ -21,10 +21,19 @@ spec:
       containers:
       - name: redis
         image: redis:8.10.3-alpine@sha256:71885d8cc6e42f2bc0aa2eb853bfc4be200b5108a46ac50e117ae1df0531fb80
+        # No disk: it holds only rate limit counters, which live for minutes,
+        # so nothing is saved and a restart costs nothing worth keeping.
         command:
         - redis-server
+        - --save
+        - ''
         - --appendonly
-        - 'yes'
+        - 'no'
+        # Under the 512Mi limit, so a flood of client keys evicts the idlest counters instead of OOM-killing them all.
+        - --maxmemory
+        - 384mb
+        - --maxmemory-policy
+        - allkeys-lru
         - --requirepass
         - $(REDIS_PASSWORD)
         ports:
@@ -35,9 +44,6 @@ spec:
             secretKeyRef:
               name: carbon8-infra-secrets
               key: REDIS_PASSWORD
-        volumeMounts:
-        - name: redis-data
-          mountPath: /data
         resources:
           requests:
             memory: 128Mi
@@ -74,11 +80,15 @@ spec:
             - ping
           periodSeconds: 5
         securityContext:
+          # The image's redis user: `command` skips the entrypoint that starts as root.
+          runAsNonRoot: true
+          runAsUser: 999
+          runAsGroup: 999
+          readOnlyRootFilesystem: true
           allowPrivilegeEscalation: false
-      volumes:
-      - name: redis-data
-        persistentVolumeClaim:
-          claimName: redis-pvc
+          capabilities:
+            drop:
+            - ALL
       securityContext:
         seccompProfile:
           type: RuntimeDefault

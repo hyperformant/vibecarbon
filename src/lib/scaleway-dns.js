@@ -3,7 +3,7 @@
  * Three differences, pinned in tests/unit/lib/scaleway-dns.test.ts:
  *  1. `zoneId` is the zone NAME; zoneName() rejoins `domain` + `subdomain`.
  *  2. Every change is one PATCH of the zone's records (`changes`), deletes
- *     too; a pair's PATCHes run in sequence, since each bumps the zone serial.
+ *     too; PATCHes run in sequence, since each bumps the zone serial.
  *  3. A domain must be onboarded as an external domain first (403 "domain not
  *     found" until then; scaleway-guided-setup.js onboardDomain). Validate the
  *     `_scaleway-challenge` TXT FIRST, then move the nameservers: moved first,
@@ -16,7 +16,6 @@ import {
   aRecordsAt,
   dnsBackend,
   matching,
-  pairDeleteResult,
   RECORD_TTL,
   recordsOwnedAt,
   toRelativeName,
@@ -62,7 +61,6 @@ export const ONBOARDING_WINDOW_DAYS = 14;
  * Convert an FQDN to a zone-relative name for the Scaleway DNS API.
  *
  *   example.com      (zone: example.com) → ""   (apex is the empty string)
- *   *.example.com    (zone: example.com) → "*"
  *   sub.example.com  (zone: example.com) → "sub"
  *   a.b.example.com  (zone: example.com) → "a.b"
  *
@@ -345,42 +343,17 @@ export async function deleteDNSRecord(apiToken, zoneId, name, ownedIps, type = '
   return { deleted, skipped: skippedTargets.length, total, skippedTargets, failed };
 }
 
-/**
- * Delete the apex + wildcard A-record pair for a domain, ownership-filtered
- * (same `ownedIps` contract as `deleteDNSRecord`). Mirrors
- * `upsertApexAndWildcard` on the create side: deploy always creates both
- * records, so every destroy path must delete both too — deleting only the
- * root orphans the wildcard at a released IP a stranger could later be
- * assigned (the M3 Task 9i class; see cloudflare.js for the full RCA).
- * Every DNS backend carries this helper so no destroy path can pick a
- * provider that lacks it.
- *
- * SEQUENTIAL, unlike the siblings' Promise.all: each PATCH bumps the zone's
- * SOA serial, and two in-flight updates of the same zone race on it.
- *
- * @param {string} apiToken - Scaleway secret key
- * @param {string} zoneId - Zone identity — the zone NAME on Scaleway
- * @param {string} domain - Apex domain (the wildcard record is `*.<domain>`)
- * @param {string[]} ownedIps - IPs that belong to this caller's stack
- * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
- */
-export async function deleteApexAndWildcard(apiToken, zoneId, domain, ownedIps) {
-  const root = await deleteDNSRecord(apiToken, zoneId, domain, ownedIps);
-  const wildcard = await deleteDNSRecord(apiToken, zoneId, `*.${domain}`, ownedIps);
-  return pairDeleteResult(root, wildcard);
-}
-
-// setupSimple, setupHA and upsertApexAndWildcard, from this backend's record
-// writer (dnsBackend); deleteApexAndWildcard above is this backend's own. The
-// writes go one after the other, as writeARecords always writes: two in-flight
-// PATCHes race on the zone's serial. The PATCH answers with records (`id`,
-// `data`), and createDNSRecord picks ours out: what the failover flip judges
-// the records it wrote by. setupHA uses neither Scaleway's health checks nor
-// its dynamic records: failover is by hand, as on every other backend.
-export const { setupSimple, setupHA, upsertApexAndWildcard } = dnsBackend({
+// setupSimple, setupHA, upsertDomainRecord and deleteDomainRecord, from this
+// backend's record writer and delete (dnsBackend). The PATCH answers with
+// records (`id`, `data`), and createDNSRecord picks ours out: what the
+// failover flip judges the record it wrote by. setupHA uses neither Scaleway's
+// health checks nor its dynamic records: failover is by hand, as on every
+// other backend.
+export const { setupSimple, setupHA, upsertDomainRecord, deleteDomainRecord } = dnsBackend({
   label: 'Scaleway',
   records: (token, zoneId) => ({
     write: (config) => createDNSRecord(token, zoneId, config),
+    remove: (name, ownedIps) => deleteDNSRecord(token, zoneId, name, ownedIps),
   }),
 });
 

@@ -15,6 +15,8 @@ import { authRoutes } from '@server/routes/v1/auth';
 import { statsRoutes } from '@server/routes/v1/stats';
 import type { HonoVariables } from '@server/types';
 import { CookieJar, connectTestDb, dbTestsEnabled } from './_helpers';
+import { forwardAuthCookieName } from '../../src/shared/forwardauth-cookie';
+import { authCookiePrefix, sessionCookieName } from '../../src/shared/session-cookie';
 
 /**
  * The admin surfaces on the in-process auth, against a real database:
@@ -28,8 +30,9 @@ import { CookieJar, connectTestDb, dbTestsEnabled } from './_helpers';
  */
 
 const ORIGIN = 'http://app.test'; // SITE_URL in tests/_helpers/setup-db.ts
+const ADMIN_COOKIE = forwardAuthCookieName(ORIGIN);
 const PASSWORD = 'correct-horse-battery';
-const SESSION_COOKIE = 'better-auth.session_token';
+const SESSION_COOKIE = sessionCookieName(ORIGIN);
 
 vi.mock('@server/auth/email', () => ({
   sendAuthEmail: async () => undefined,
@@ -253,7 +256,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
         const { jar } = await asTarget();
         const res = await post('/api/v1/admin/forwardauth-cookie', {}, jar);
         expect(res.status).toBe(403);
-        expect(res.headers.getSetCookie().some((c) => c.startsWith('vc-admin-token='))).toBe(false);
+        expect(res.headers.getSetCookie().some((c) => c.startsWith(`${ADMIN_COOKIE}=`))).toBe(false);
       });
 
       it('never outlives its hour, even when the client drops the "don\'t remember" cookie', async () => {
@@ -307,11 +310,11 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
       const res = await mint(admin.jar);
       expect(res.status).toBe(204);
       expect(await res.text()).toBe('');
-      const set = res.headers.getSetCookie().find((c) => c.startsWith('vc-admin-token='));
+      const set = res.headers.getSetCookie().find((c) => c.startsWith(`${ADMIN_COOKIE}=`));
       expect(set).toMatch(/HttpOnly/i);
       expect(set).toMatch(/Max-Age=3600/);
 
-      const ok = await verify(admin.jar.only('vc-admin-token'));
+      const ok = await verify(admin.jar.only(ADMIN_COOKIE));
       expect(ok.status).toBe(200);
       expect(ok.headers.get('X-User-Id')).toBe(admin.id);
       expect(ok.headers.get('X-User-Email')).toBe(admin.email);
@@ -321,7 +324,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
 
     it("the app's own session cookie is not a ForwardAuth credential", async () => {
       const admin = await superAdmin();
-      const res = await verify(admin.jar.only(SESSION_COOKIE, 'better-auth.session_data'));
+      const res = await verify(admin.jar.only(SESSION_COOKIE, `${authCookiePrefix(ORIGIN)}.session_data`));
       expect(res.status).toBe(401);
     });
 
@@ -341,7 +344,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('the cookie carries a dedicated token: never the session token, stored only as a hash', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const token = decodeURIComponent(admin.jar.cookies.get('vc-admin-token') as string);
+      const token = decodeURIComponent(admin.jar.cookies.get(ADMIN_COOKIE) as string);
       const sessionToken = await sessionTokenOf(admin.id);
       expect(token).not.toBe(sessionToken);
       expect(token).not.toContain(sessionToken);
@@ -361,7 +364,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('an expired token is refused', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const cookie = admin.jar.only('vc-admin-token');
+      const cookie = admin.jar.only(ADMIN_COOKIE);
       expect((await verify(cookie)).status).toBe(200);
       await db.query(
         `update public.verification set expires_at = now() - interval '1 second'
@@ -374,7 +377,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('a revoked session takes its token with it', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const cookie = admin.jar.only('vc-admin-token');
+      const cookie = admin.jar.only(ADMIN_COOKIE);
       await db.query('delete from public.session where user_id = $1', [admin.id]);
       expect((await verify(cookie)).status).toBe(401);
     });
@@ -382,10 +385,10 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('DELETE forgets the token and clears the cookie', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const cookie = admin.jar.only('vc-admin-token');
+      const cookie = admin.jar.only(ADMIN_COOKIE);
       const res = await send('DELETE', '/api/v1/admin/forwardauth-cookie', admin.jar);
       expect(res.status).toBe(204);
-      expect(admin.jar.cookies.has('vc-admin-token')).toBe(false);
+      expect(admin.jar.cookies.has(ADMIN_COOKIE)).toBe(false);
       expect((await verify(cookie)).status).toBe(401);
       expect(await tokenRows(admin.id)).toHaveLength(0);
     });
@@ -395,7 +398,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
       const minted: string[] = [];
       for (let i = 0; i < 3; i++) {
         await mint(admin.jar);
-        minted.push(admin.jar.only('vc-admin-token'));
+        minted.push(admin.jar.only(ADMIN_COOKIE));
       }
       expect(new Set(minted).size).toBe(3);
       expect((await verify(minted[0])).status).toBe(401);
@@ -407,9 +410,9 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('DELETE forgets every token of the session, not just the cookie one', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const first = admin.jar.only('vc-admin-token');
+      const first = admin.jar.only(ADMIN_COOKIE);
       await mint(admin.jar);
-      const second = admin.jar.only('vc-admin-token');
+      const second = admin.jar.only(ADMIN_COOKIE);
       expect(await tokenRows(admin.id)).toHaveLength(2);
       expect((await send('DELETE', '/api/v1/admin/forwardauth-cookie', admin.jar)).status).toBe(204);
       expect((await verify(first)).status).toBe(401);
@@ -420,8 +423,8 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('DELETE without the cookie still forgets the caller session tokens', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const token = admin.jar.only('vc-admin-token');
-      admin.jar.cookies.delete('vc-admin-token');
+      const token = admin.jar.only(ADMIN_COOKIE);
+      admin.jar.cookies.delete(ADMIN_COOKIE);
       expect((await send('DELETE', '/api/v1/admin/forwardauth-cookie', admin.jar)).status).toBe(204);
       expect((await verify(token)).status).toBe(401);
       expect(await tokenRows(admin.id)).toHaveLength(0);
@@ -430,7 +433,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('two concurrent mints both leave a working token, whichever response lands last', async () => {
       const admin = await superAdmin();
       const cookieOf = (res: Response) =>
-        (res.headers.getSetCookie().find((c) => c.startsWith('vc-admin-token=')) as string).split(
+        (res.headers.getSetCookie().find((c) => c.startsWith(`${ADMIN_COOKIE}=`)) as string).split(
           ';'
         )[0];
       const cookie = admin.jar.header;
@@ -452,7 +455,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('signing out ends it at once', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const cookie = admin.jar.only('vc-admin-token');
+      const cookie = admin.jar.only(ADMIN_COOKIE);
       expect((await verify(cookie)).status).toBe(200);
       expect((await post('/api/auth/sign-out', {}, admin.jar)).status).toBe(200);
       expect((await verify(cookie)).status).toBe(401);
@@ -461,7 +464,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('a banned or demoted admin is refused at once', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const cookie = admin.jar.only('vc-admin-token');
+      const cookie = admin.jar.only(ADMIN_COOKIE);
       await db.query('update public."user" set role = null where id = $1', [admin.id]);
       expect((await verify(cookie)).status).toBe(403);
       await db.query(`update public."user" set role = 'super_admin', banned = true where id = $1`, [
@@ -481,7 +484,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
     it('MFA turned on later: a cookie minted from an aal1 session stops working', async () => {
       const admin = await superAdmin();
       await mint(admin.jar);
-      const cookie = admin.jar.only('vc-admin-token');
+      const cookie = admin.jar.only(ADMIN_COOKIE);
       await setMfa(true);
       expect((await verify(cookie)).status).toBe(401);
     });
@@ -494,7 +497,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
         `update public.session set expires_at = now() + interval '1 hour' where user_id = $1`,
         [admin.id]
       );
-      expect((await verify(admin.jar.only('vc-admin-token'))).status).toBe(200);
+      expect((await verify(admin.jar.only(ADMIN_COOKIE))).status).toBe(200);
       const { rows } = await db.query<{ left: number }>(
         `select extract(epoch from expires_at - now())::int as left from public.session where user_id = $1`,
         [admin.id]

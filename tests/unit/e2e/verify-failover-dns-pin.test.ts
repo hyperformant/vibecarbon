@@ -64,10 +64,10 @@ describe('resolution pin scoping', () => {
     expect(chromeHostResolverRules(DOMAIN)).toBeNull();
   });
 
-  it('pins the apex and every subdomain (the flip writes apex + wildcard)', async () => {
+  it('pins the domain alone (the flip writes its one record)', async () => {
     await withResolutionPin(PIN, async () => {
       expect(pinnedIpFor(DOMAIN)).toBe(PROMOTED_IP);
-      expect(pinnedIpFor(`grafana.${DOMAIN}`)).toBe(PROMOTED_IP);
+      expect(pinnedIpFor(`grafana.${DOMAIN}`)).toBeNull();
       expect(pinnedIpFor(DOMAIN.toUpperCase())).toBe(PROMOTED_IP);
       expect(pinnedIpFor(`${DOMAIN}.`)).toBe(PROMOTED_IP);
     });
@@ -183,18 +183,6 @@ describe('dnsSafeFetch under a pin', () => {
     expect(opts.path).toBe('/api/auth/ok');
   });
 
-  it('pins subdomain checks too (grafana./add-on hosts follow the wildcard)', async () => {
-    const captured: CapturedRequest[] = [];
-    await withResolutionPin(PIN, () =>
-      dnsSafeFetch(`https://grafana.${DOMAIN}/api/health`, undefined, {
-        httpsRequest: stubHttps(captured),
-      }),
-    );
-    expect(captured[0].hostname).toBe(PROMOTED_IP);
-    expect(captured[0].servername).toBe(`grafana.${DOMAIN}`);
-    expect(captured[0].headers?.Host).toBe(`grafana.${DOMAIN}`);
-  });
-
   it('unpinned, it dials whatever the public resolver returned', async () => {
     const captured: CapturedRequest[] = [];
     await dnsSafeFetch(`https://${DOMAIN}/api/health`, undefined, {
@@ -207,9 +195,9 @@ describe('dnsSafeFetch under a pin', () => {
 });
 
 describe('chromeHostResolverRules', () => {
-  it('maps the apex and the wildcard for the browser check', async () => {
+  it('maps the domain alone for the browser check', async () => {
     const rules = await withResolutionPin(PIN, async () => chromeHostResolverRules(DOMAIN));
-    expect(rules).toBe(`MAP ${DOMAIN} ${PROMOTED_IP},MAP *.${DOMAIN} ${PROMOTED_IP}`);
+    expect(rules).toBe(`MAP ${DOMAIN} ${PROMOTED_IP}`);
   });
 });
 
@@ -656,8 +644,8 @@ describe('post-failover DNS wait target', () => {
 // answered the retired primary (us-iad) inside Linode's 300 s TTL. Its app tier is at zero,
 // so its Traefik has no app route and answers "404 page not found". The k8s-ha
 // exclusion rested on "k8s-ha failover moves a floating IP and never rewrites
-// the A record", which was never true: src/failover.js STEP 7 rewrites apex +
-// wildcard whenever the DNS is automated, in both HA modes.
+// the A record", which was never true: src/failover.js STEP 7 rewrites the
+// domain's record whenever the DNS is automated, in both HA modes.
 
 const PROMOTED_INGRESS_IP = '198.51.100.20';
 const RETIRED_INGRESS_IP = '203.0.113.10';

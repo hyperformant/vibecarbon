@@ -17,7 +17,6 @@ vi.mock('@server/auth/forwardauth-token', () => ({
   revokeForwardAuthTokens: revoke,
 }));
 
-const { parentCookieDomain } = await import('@server/lib/cookie-domain');
 const { forwardAuthCookieRoutes } = await import('@server/routes/v1/forwardauth-cookie');
 
 const superAdmin = { id: 'u1', email: 'admin@example.com', role: 'super_admin' };
@@ -37,23 +36,6 @@ function appWithUser(user: unknown, session: unknown = user ? adminSession : nul
   app.route('/api/v1/admin/forwardauth-cookie', forwardAuthCookieRoutes);
   return app;
 }
-
-describe('parentCookieDomain', () => {
-  it('returns the last two labels for a production domain', () => {
-    expect(parentCookieDomain('https://example.com')).toBe('.example.com');
-    expect(parentCookieDomain('https://app.example.com')).toBe('.example.com');
-  });
-
-  it('documents the two-label limitation for multi-part TLDs (matches client getCookieDomain)', () => {
-    expect(parentCookieDomain('https://app.example.co.uk')).toBe('.co.uk');
-  });
-
-  it('is host-only (undefined) for localhost and unparseable input', () => {
-    expect(parentCookieDomain('http://localhost:5173')).toBeUndefined();
-    expect(parentCookieDomain('http://app.localhost:5173')).toBeUndefined();
-    expect(parentCookieDomain('not a url')).toBeUndefined();
-  });
-});
 
 describe('POST /api/v1/admin/forwardauth-cookie', () => {
   const origSiteUrl = process.env.SITE_URL;
@@ -106,7 +88,7 @@ describe('POST /api/v1/admin/forwardauth-cookie', () => {
     expect(ok.status).toBe(204);
   });
 
-  it('SECURITY: mints an HttpOnly, domain-scoped, 1h vc-admin-token cookie from the session, never from the request', async () => {
+  it('SECURITY: mints an HttpOnly, host-only, 1h __Host- cookie on https from the session, never from the request', async () => {
     const res = await appWithUser(superAdmin).request('/api/v1/admin/forwardauth-cookie', {
       method: 'POST',
       headers: { Authorization: 'Bearer attacker-chosen' },
@@ -115,7 +97,7 @@ describe('POST /api/v1/admin/forwardauth-cookie', () => {
     expect(res.status).toBe(204);
     expect(await res.text()).toBe('');
     const cookie = res.headers.get('Set-Cookie') || '';
-    expect(cookie).toContain('vc-admin-token=minted-forwardauth-token');
+    expect(cookie).toMatch(/^__Host-vc-admin-token=minted-forwardauth-token;/);
     expect(mint).toHaveBeenCalledWith('s1');
     expect(cookie).not.toContain('the-session-token');
     expect(cookie).not.toContain('attacker-chosen');
@@ -123,24 +105,31 @@ describe('POST /api/v1/admin/forwardauth-cookie', () => {
     expect(cookie).toContain('SameSite=Lax');
     expect(cookie).toContain('Max-Age=3600');
     expect(cookie).toContain('Path=/');
-    expect(cookie).toContain('Domain=.example.com');
+    expect(cookie).not.toContain('Domain=');
     expect(cookie).toContain('Secure');
   });
 
-  it('is host-only and not Secure on http localhost', async () => {
+  it('on http localhost: the plain name, host-only and not Secure', async () => {
     process.env.SITE_URL = 'http://localhost:5173';
     const res = await appWithUser(superAdmin).request('/api/v1/admin/forwardauth-cookie', {
       method: 'POST',
     });
     expect(res.status).toBe(204);
     const cookie = res.headers.get('Set-Cookie') || '';
+    expect(cookie).toMatch(/^vc-admin-token=minted-forwardauth-token;/);
     expect(cookie).not.toContain('Domain=');
     expect(cookie).not.toContain('Secure');
   });
 });
 
 describe('DELETE /api/v1/admin/forwardauth-cookie', () => {
+  const origSiteUrl = process.env.SITE_URL;
+  afterEach(() => {
+    process.env.SITE_URL = origSiteUrl;
+  });
+
   it('forgets the token it carries', async () => {
+    delete process.env.SITE_URL;
     const res = await appWithUser(null).request('/api/v1/admin/forwardauth-cookie', {
       method: 'DELETE',
       headers: { Cookie: 'vc-admin-token=old-token' },
@@ -158,14 +147,17 @@ describe('DELETE /api/v1/admin/forwardauth-cookie', () => {
     expect(revoke).toHaveBeenCalledWith({ rawToken: undefined, sessionId: 's1' });
   });
 
-  it('clears the cookie', async () => {
+  it('on https reads and clears only the __Host- cookie', async () => {
     process.env.SITE_URL = 'https://example.com';
+    revoke.mockClear();
     const res = await appWithUser(null).request('/api/v1/admin/forwardauth-cookie', {
       method: 'DELETE',
+      headers: { Cookie: 'vc-admin-token=plain; __Host-vc-admin-token=prefixed' },
     });
     expect(res.status).toBe(204);
+    expect(revoke).toHaveBeenCalledWith({ rawToken: 'prefixed', sessionId: undefined });
     const cookie = res.headers.get('Set-Cookie') || '';
-    expect(cookie).toContain('vc-admin-token=');
+    expect(cookie).toMatch(/^__Host-vc-admin-token=;/);
     expect(cookie).toContain('Max-Age=0');
   });
 });

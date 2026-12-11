@@ -134,7 +134,7 @@ carbon8 <command> [options]
 | **`down -orphans`** | Remove local stacks whose project folder is gone or moved |
 | **`status [env]`** | Show project and deployment status |
 | **`reset`** | Reset the local environment (removes all data) |
-| **`add [feature]`** | Add features (observability, redis) |
+| **`add [feature]`** | Add features (redis) |
 | **`remove [feature]`** | Remove features from a project |
 | **`configure`** | Configure external services and settings: billing, OAuth, SMTP, CI/CD, globalization, and more |
 | **`upgrade`** | Upgrade infrastructure files to the latest template |
@@ -231,7 +231,6 @@ Same family, different starting point. If your app already exists, those tools a
 - VPS-native, with root access on every machine and no hidden control plane
 - Privacy within borders: you pick the region, backups included
 - Continuous S3 WAL-G backup & point-in-time restore
-- Optional monitoring dashboards (Grafana, Prometheus, Loki) via the observability add-on
 - Modular and portable, so you can change providers without a rewrite
 
 ### Developer Experience
@@ -270,12 +269,6 @@ One CLI, three deploy modes, picked per environment. Every mode includes automat
 | [Kubernetes README](./carbon/k8s/README.md) | K8s autoscaling, worker bounds configuration, HA cluster setup |
 
 DigitalOcean, Linode, Vultr and Scaleway are fully supported for `compose`, `k8s`, and `k8s-ha` with the same CLI, the same lifecycle, and the same e2e gate as Hetzner. Kubernetes on Linode runs in every region except Newark (us-east) and Atlanta (us-southeast), and on Vultr in every region except Silicon Valley (sjc).
-
-### Integration Guides
-
-| Guide | Description |
-|-------|-------------|
-| [Observability](./docs/integrations/observability.md) | Prometheus, Grafana, Loki |
 
 ---
 
@@ -336,7 +329,7 @@ You pay your cloud provider directly, and carbon8 starts every new project on th
 
 Plus object storage for backups and uploads, billed once per provider account and shared by every project on it: Hetzner $7.99 est, DigitalOcean $5 est, Vultr $18, Linode $5, Scaleway usage-based (cents at this size).
 
-<sub>Prices and availability from each provider's API on 6 December 2026, excluding VAT; a price marked est is from the provider's docs, because no API of theirs states it. Each server has at least twice its measured peak RAM: compose servers start at 2 GB, or 4 GB with the observability add-on, which these prices leave out. Totals include billed public IPv4 (Hetzner, Scaleway), the k8s ingress IP and database volume, and Scaleway's 40 GB root volume. The region in a cell is where a new project deploys by default, the cheapest location on the provider's home continent; HA standbys sit in a second location on the same continent, and both sides of an HA pair run the same class of server whenever both locations sell one. Peak RAM was measured on Hetzner: compose without add-ons on 17 November 2026, k8s on 20 October 2026 with the observability add-on running, so a default k8s install uses less. Hetzner bills this account in USD; EUR accounts are billed in EUR. Hetzner's row is priced on cx23, its cheapest server that fits, whether or not it is in stock on the day: it comes and goes from stock in the EU. A new deploy picks it wherever it is in stock and the next type up where it is not, each side of an HA pair on its own, and the deploy wizard shows that price before anything is ordered.</sub>
+<sub>Prices and availability from each provider's API on 6 December 2026, excluding VAT; a price marked est is from the provider's docs, because no API of theirs states it. Each server has at least twice its measured peak RAM: compose servers start at 2 GB. Totals include billed public IPv4 (Hetzner, Scaleway), the k8s ingress IP and database volume, and Scaleway's 40 GB root volume. The region in a cell is where a new project deploys by default, the cheapest location on the provider's home continent; HA standbys sit in a second location on the same continent, and both sides of an HA pair run the same class of server whenever both locations sell one. Peak RAM was measured on Hetzner: compose without add-ons on 17 November 2026, k8s on 20 October 2026 with a monitoring add-on running, so a default k8s install uses less. Hetzner bills this account in USD; EUR accounts are billed in EUR. Hetzner's row is priced on cx23, its cheapest server that fits, whether or not it is in stock on the day: it comes and goes from stock in the EU. A new deploy picks it wherever it is in stock and the next type up where it is not, each side of an HA pair on its own, and the deploy wizard shows that price before anything is ordered.</sub>
 <!-- END:cost-grid -->
 
 ---

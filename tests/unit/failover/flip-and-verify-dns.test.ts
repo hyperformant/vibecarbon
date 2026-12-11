@@ -26,11 +26,11 @@ const args = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('flipAndVerifyDns', () => {
-  it('both writes answering exactly [ip], nothing else listed, is ok', async () => {
+  it('the write answering exactly [ip], nothing else listed, is ok', async () => {
     await expect(flipAndVerifyDns(args())).resolves.toEqual({ ok: true });
   });
 
-  it('a list that lags the write (the written records still at the old address) is ok', async () => {
+  it('a list that lags the write (the written record still at the old address) is ok', async () => {
     const r = await flipAndVerifyDns(args({ read: async (name: string) => listedFlip(name, OLD) }));
     expect(r).toEqual({ ok: true });
   });
@@ -43,15 +43,12 @@ describe('flipAndVerifyDns', () => {
   it('another record at the name, at the old address, is not flipped and is named', async () => {
     const r = await flipAndVerifyDns(
       args({
-        read: async (name: string) =>
-          name.startsWith('*.')
-            ? [...listedFlip(name, IP), { id: 'stale-7', value: OLD }]
-            : listedFlip(name, IP),
+        read: async (name: string) => [...listedFlip(name, IP), { id: 'stale-7', value: OLD }],
       }),
     );
     expect(r).toEqual({
       ok: false,
-      reason: `*.${DOMAIN} still has another A record, ${OLD} (record stale-7), which keeps sending part of the traffic there`,
+      reason: `${DOMAIN} still has another A record, ${OLD} (record stale-7), which keeps sending part of the traffic there`,
     });
   });
 
@@ -81,10 +78,9 @@ describe('flipAndVerifyDns', () => {
     const r = await flipAndVerifyDns(
       args({
         update: async () => ({
-          ...writtenFlip(DOMAIN, IP),
-          [`*.${DOMAIN}`]: [
-            { id: '*/A', value: IP },
-            { id: '*/A', value: OLD },
+          [DOMAIN]: [
+            { id: '@/A', value: IP },
+            { id: '@/A', value: OLD },
           ],
         }),
       }),
@@ -94,7 +90,7 @@ describe('flipAndVerifyDns', () => {
 
   it.each([
     ['no answer at all', async () => undefined],
-    ['no answer for the wildcard', async () => ({ [DOMAIN]: [{ id: 'apex', value: IP }] })],
+    ['no answer for the domain', async () => ({ 'other.example.com': [{ id: 'x', value: IP }] })],
     ['an empty answer', async () => ({ ...writtenFlip(DOMAIN, IP), [DOMAIN]: [] })],
     [
       'an answer without an id',
@@ -146,7 +142,7 @@ describe('flipAndVerifyDns through the Linode backend (the 2026-11-19 replay)', 
 
   const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
-  /** The zone holds apex (id 11) and wildcard (id 12) at `listed`; each PUT answers with `answered`. */
+  /** The zone holds the domain's record (id 11) at `listed`; the PUT answers with `answered`. */
   function linode({
     listed,
     answered,
@@ -165,11 +161,7 @@ describe('flipAndVerifyDns through the Linode backend (the 2026-11-19 replay)', 
       }
       if (u.includes('/domains/42/records')) {
         return ok({
-          data: [
-            { id: 11, type: 'A', name: '', target: listed },
-            { id: 12, type: 'A', name: '*', target: listed },
-            ...extra,
-          ],
+          data: [{ id: 11, type: 'A', name: '', target: listed }, ...extra],
           page: 1,
           pages: 1,
         });
@@ -183,14 +175,14 @@ describe('flipAndVerifyDns through the Linode backend (the 2026-11-19 replay)', 
     const dns = await import('../../../src/lib/linode-dns.js');
     const auth = { token: 't', zoneId: '42' };
     return flipAndVerifyDns({
-      update: () => dns.upsertApexAndWildcard(auth, DOMAIN, IP),
+      update: () => dns.upsertDomainRecord(auth, DOMAIN, IP),
       read: (name) => dns.readARecords(auth.token, auth.zoneId, name),
       domain: DOMAIN,
       ip: IP,
     });
   }
 
-  it('the PUTs answer with the new target while the list still reads the old one: flipped', async () => {
+  it('the PUT answers with the new target while the list still reads the old one: flipped', async () => {
     linode({ listed: OLD, answered: IP });
     await expect(flip()).resolves.toEqual({ ok: true });
   });

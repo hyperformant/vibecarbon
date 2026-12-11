@@ -6,13 +6,13 @@
  * reads over a listed zone, the ownership-filtered delete loop around a
  * backend's own delete request, two result shapes, the one record TTL, and
  * dnsBackend, which builds a backend's setupSimple, setupHA,
- * upsertApexAndWildcard and deleteApexAndWildcard from its own record writer
+ * upsertDomainRecord and deleteDomainRecord from its own record writer
  * and delete. Each backend keeps its own requests (page walk, error envelope,
  * create-or-update, delete): those differ per provider, and the source
  * censuses under tests/unit/dns/ read them per backend file.
  *
  * It also holds the A record shape the failover flip judges (ARecord), the
- * apex-and-wildcard write that returns it, and the one rule its callers share
+ * domain-record write that returns it, and the one rule its callers share
  * for which listed records a write did not name (otherARecords).
  */
 
@@ -53,7 +53,6 @@ export function bearerJsonHeaders(apiToken) {
  * spell the apex differently, so the caller says how (`'@'` or `''`):
  *
  *   example.com      (zone: example.com) → apex
- *   *.example.com    (zone: example.com) → "*"
  *   sub.example.com  (zone: example.com) → "sub"
  *   a.b.example.com  (zone: example.com) → "a.b"
  *
@@ -67,7 +66,6 @@ export function toRelativeName(fqdn, zoneName, apex) {
   const zone = String(zoneName).replace(/\.$/, '');
 
   if (clean === zone) return apex;
-  if (clean === `*.${zone}`) return '*';
   if (clean.endsWith(`.${zone}`)) {
     return clean.slice(0, -(zone.length + 1));
   }
@@ -176,30 +174,6 @@ export function otherARecords(listed, written) {
 }
 
 /**
- * upsertApexAndWildcard's shared body: each record through the backend's own
- * `write`, one after the other (Scaleway's zone serial forbids two in flight),
- * which returns the ARecords its response holds. Returns them by name. A write
- * that throws carries what the writes before it returned as `error.written`:
- * scale reads the records back after a failed update (readDnsMove), and a
- * record that landed is judged by its own response there too.
- * @param {Array<{type: string, name: string, value: string, ttl?: number, proxied?: boolean}>} records - the apex, then the wildcard
- * @param {(config: {type: string, name: string, value: string, ttl?: number, proxied?: boolean}) => Promise<ARecord[]>} write
- * @returns {Promise<Record<string, ARecord[]>>}
- */
-export async function writeARecords(records, write) {
-  const written = {};
-  for (const config of records) {
-    try {
-      written[config.name] = await write(config);
-    } catch (error) {
-      if (error && typeof error === 'object') error.written = { ...written };
-      throw error;
-    }
-  }
-  return written;
-}
-
-/**
  * The records at one (name, type), split by ownership. A record is ours iff
  * the address it holds is in `ownedIps`; an empty `ownedIps` owns nothing,
  * the safer default when the caller has no server IPs to compare against
@@ -252,17 +226,16 @@ export async function deleteOwnedRecords(records, at, remove) {
 }
 
 /**
- * deleteApexAndWildcard's result, from the two deleteDNSRecord results.
+ * deleteDomainRecord's result, from the deleteDNSRecord result at the domain.
  * @typedef {{deleted: number, skippedTargets: string[], failed: object[]}} DeleteResult
- * @param {DeleteResult} root
- * @param {DeleteResult} wildcard
+ * @param {DeleteResult} result
  * @returns {{deletedAny: boolean, preservedTargets: string[], failed: object[]}}
  */
-export function pairDeleteResult(root, wildcard) {
+function domainDeleteResult(result) {
   return {
-    deletedAny: root.deleted > 0 || wildcard.deleted > 0,
-    preservedTargets: [...root.skippedTargets, ...wildcard.skippedTargets],
-    failed: [...root.failed, ...wildcard.failed],
+    deletedAny: result.deleted > 0,
+    preservedTargets: result.skippedTargets,
+    failed: result.failed,
   };
 }
 
@@ -273,7 +246,7 @@ export function pairDeleteResult(root, wildcard) {
  */
 
 /**
- * The single-server setup: the apex and wildcard A records at one IP. With
+ * The single-server setup: the domain's A record at one IP. With
  * `onProgress` the caller owns the line, so no spinner of our own starts (a
  * second one garbles it). Never throws: a refused write returns
  * `{success: false, error}`, and every caller reads it
@@ -281,26 +254,23 @@ export function pairDeleteResult(root, wildcard) {
  *
  * @param {object} args
  * @param {string} args.label - the provider, as the failure line names it
- * @param {string} args.domain - the apex (the wildcard is `*.<domain>`)
+ * @param {string} args.domain - the environment's hostname
  * @param {string} args.ip - the target address
  * @param {RecordWriter} args.write - the backend's record writer
  * @param {(msg: string) => void} [args.onProgress] - progress callback (skips the spinner)
  * @returns {Promise<object>} setup result
  */
-async function setupApexAndWildcard({ label, domain, ip, write, onProgress }) {
+async function setupDomainRecord({ label, domain, ip, write, onProgress }) {
   const s = onProgress ? null : spinner();
 
   try {
-    s?.start(`Creating DNS records for ${domain}`);
-    onProgress?.(`Creating DNS records for ${domain}`);
+    s?.start(`Creating DNS record for ${domain}`);
+    onProgress?.(`Creating DNS record for ${domain}`);
 
     const record = await write({ type: 'A', name: domain, value: ip, ttl: RECORD_TTL });
 
-    // Wildcard A record for subdomains (registry, api, etc.)
-    await write({ type: 'A', name: `*.${domain}`, value: ip, ttl: RECORD_TTL });
-
-    s?.stop('DNS records created (root + wildcard)');
-    onProgress?.('DNS records created (root + wildcard)');
+    s?.stop('DNS record created');
+    onProgress?.('DNS record created');
 
     return { success: true, mode: 'simple', record };
   } catch (error) {
@@ -310,15 +280,15 @@ async function setupApexAndWildcard({ label, domain, ip, write, onProgress }) {
 }
 
 /**
- * The HA setup: the apex and wildcard A records at the primary (`servers[0]`,
+ * The HA setup: the domain's A record at the primary (`servers[0]`,
  * an explicit target list from the deploy effect that just provisioned the
  * pair, not a lookup). No health checks or load balancers: failover is
  * triggered by hand with `carbon8 failover`. Same spinner and result
- * contract as setupApexAndWildcard.
+ * contract as setupDomainRecord.
  *
  * @param {object} args
  * @param {string} args.label - the provider, as the failure line names it
- * @param {string} args.domain - the apex (the wildcard is `*.<domain>`)
+ * @param {string} args.domain - the environment's hostname
  * @param {Array<{ip: string}>} args.servers - primary first, then the standby
  * @param {RecordWriter} args.write - the backend's record writer
  * @param {(msg: string) => void} [args.onProgress] - progress callback (skips the spinner)
@@ -333,8 +303,6 @@ async function setupHaRecords({ label, domain, servers, write, onProgress }) {
     await write({ type: 'A', name: domain, value: servers[0].ip, ttl: RECORD_TTL });
     s?.stop('Primary DNS record created');
 
-    await write({ type: 'A', name: `*.${domain}`, value: servers[0].ip, ttl: RECORD_TTL });
-
     return {
       success: true,
       mode: 'dns',
@@ -348,17 +316,14 @@ async function setupHaRecords({ label, domain, servers, write, onProgress }) {
 }
 
 /**
- * The apex and wildcard A records at one address, at RECORD_TTL, the apex
- * first: what upsertApexAndWildcard writes.
+ * The domain's A record at one address, at RECORD_TTL: what
+ * upsertDomainRecord writes.
  * @param {string} domain
  * @param {string} ip
- * @returns {Array<{type: string, name: string, value: string, ttl: number}>}
+ * @returns {{type: string, name: string, value: string, ttl: number}}
  */
-export function apexAndWildcard(domain, ip) {
-  return [
-    { type: 'A', name: domain, value: ip, ttl: RECORD_TTL },
-    { type: 'A', name: `*.${domain}`, value: ip, ttl: RECORD_TTL },
-  ];
+export function domainRecord(domain, ip) {
+  return { type: 'A', name: domain, value: ip, ttl: RECORD_TTL };
 }
 
 /**
@@ -370,12 +335,11 @@ export function apexAndWildcard(domain, ip) {
  */
 
 /**
- * The one shape of a DNS backend: setupSimple, setupHA, upsertApexAndWildcard
- * and deleteApexAndWildcard, built from the backend's own record writer and
+ * The one shape of a DNS backend: setupSimple, setupHA, upsertDomainRecord
+ * and deleteDomainRecord, built from the backend's own record writer and
  * delete. A backend exports what it takes from here beside its own requests;
  * one whose model differs exports its own function in place of one of these
- * (Scaleway's sequential delete, Hetzner's rrset upsert, Cloudflare's setups
- * and their health checks).
+ * (Hetzner's rrset upsert, Cloudflare's setups and their health checks).
  *
  * @param {object} backend
  * @param {string} backend.label - the provider, as a failure line names it
@@ -387,8 +351,8 @@ export function apexAndWildcard(domain, ip) {
 export function dnsBackend({ label, records, field = 'data' }) {
   return {
     /**
-     * Set up DNS for a single-server deployment: the apex and wildcard A
-     * records at the server.
+     * Set up DNS for a single-server deployment: the domain's A record at
+     * the server.
      * @param {string} token
      * @param {string} zoneId
      * @param {string} domain - e.g. "app.example.com"
@@ -398,7 +362,7 @@ export function dnsBackend({ label, records, field = 'data' }) {
      * @returns {Promise<object>} setup result
      */
     async setupSimple(token, zoneId, domain, serverIp, options = {}) {
-      return setupApexAndWildcard({
+      return setupDomainRecord({
         label,
         domain,
         ip: serverIp,
@@ -408,7 +372,7 @@ export function dnsBackend({ label, records, field = 'data' }) {
     },
 
     /**
-     * Set up DNS for an HA deployment: the apex and wildcard A records at the
+     * Set up DNS for an HA deployment: the domain's A record at the
      * primary, at the record TTL, so a failover flip propagates fast.
      * @param {string} token
      * @param {string} zoneId
@@ -429,49 +393,39 @@ export function dnsBackend({ label, records, field = 'data' }) {
     },
 
     /**
-     * Create or update the apex and wildcard A records, both at one IP. This
-     * is the failover flip primitive: scale.js's post-scale DNS update and
-     * failover.js's `updateDns` both repoint every subdomain (api, registry,
-     * ...) at whichever server IP is now primary. Returns what each write's
-     * response says the record now holds; the failover flip judges the
-     * records it wrote by this, not by the list.
+     * Create or update the domain's A record at one IP. This is the failover
+     * flip primitive: scale.js's post-scale DNS update and failover.js's
+     * `updateDns` both repoint the domain at whichever server IP is now
+     * primary. Returns what the write's response says the record now holds;
+     * the failover flip judges the record it wrote by this, not by the list.
      * @param {{token: string, zoneId: string}} auth
-     * @param {string} domain - the apex (the wildcard is `*.<domain>`)
+     * @param {string} domain - the environment's hostname
      * @param {string} ip
-     * @returns {Promise<Record<string, ARecord[]>>} by name: the apex, then the wildcard
+     * @returns {Promise<Record<string, ARecord[]>>} by name: the domain
      */
-    async upsertApexAndWildcard(auth, domain, ip) {
+    async upsertDomainRecord(auth, domain, ip) {
       const { write } = records(auth.token, auth.zoneId);
-      return writeARecords(apexAndWildcard(domain, ip), async (config) =>
-        writtenARecords(await write(config), field),
-      );
+      return { [domain]: writtenARecords(await write(domainRecord(domain, ip)), field) };
     },
 
     /**
-     * Delete the apex and wildcard A records, ownership-filtered (the
-     * `ownedIps` contract of deleteDNSRecord). Deploy always writes both, so
-     * every destroy path deletes both: deleting only the apex orphaned the
-     * wildcard at a released IP a stranger could later be assigned (M3 Task
-     * 9i, found at three destroy sites in turn: destroy.js's compose and k8s
-     * tiers, and compose-ha's own copy, since folded into the compose
-     * teardown). Every backend carries it,
-     * so no destroy path can pick a backend that lacks it. It lives in the DNS
-     * layer, not destroy.js: destroy.js registers SIGINT and SIGTERM handlers
-     * when it loads, and ha.js, loaded on every deploy, scale and failover,
-     * would register them twice.
+     * Delete the domain's A record, ownership-filtered (the `ownedIps`
+     * contract of deleteDNSRecord): every destroy path deletes the one record
+     * deploy writes, so none leaves it at a released IP a stranger could
+     * later be assigned. Every backend carries it, so no destroy path can
+     * pick a backend that lacks it. It lives in the DNS layer, not
+     * destroy.js: destroy.js registers SIGINT and SIGTERM handlers when it
+     * loads, and ha.js, loaded on every deploy, scale and failover, would
+     * register them twice.
      * @param {string} token
      * @param {string} zoneId
-     * @param {string} domain - the apex (the wildcard is `*.<domain>`)
+     * @param {string} domain - the environment's hostname
      * @param {string[]} ownedIps - the addresses this caller's stack owns
      * @returns {Promise<{deletedAny: boolean, preservedTargets: string[], failed: DnsDeleteFailure[]}>}
      */
-    async deleteApexAndWildcard(token, zoneId, domain, ownedIps) {
+    async deleteDomainRecord(token, zoneId, domain, ownedIps) {
       const { remove } = records(token, zoneId);
-      const [root, wildcard] = await Promise.all([
-        remove(domain, ownedIps),
-        remove(`*.${domain}`, ownedIps),
-      ]);
-      return pairDeleteResult(root, wildcard);
+      return domainDeleteResult(await remove(domain, ownedIps));
     },
   };
 }

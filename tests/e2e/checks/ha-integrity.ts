@@ -1232,7 +1232,7 @@ export async function providerApiAReader(
   };
 }
 
-/** dns_flip_verified: apex and wildcard read back as the promoted side's IP. */
+/** dns_flip_verified: the domain's record reads back as the promoted side's IP. */
 export async function checkDnsFlipVerified(opts: {
   domain: string;
   expectedIp: string | null;
@@ -1255,15 +1255,13 @@ export async function checkDnsFlipVerified(opts: {
     return fail(checkName, `cannot read the A records: ${readerError ?? 'no DNS provider reader'}`);
   }
   const seen: Record<string, string[]> = {};
-  for (const name of [domain, `*.${domain}`]) {
-    try {
-      seen[name] = await readA(name);
-    } catch (err) {
-      return fail(
-        checkName,
-        `could not read ${name} through the DNS provider API: ${(err as Error).message}`,
-      );
-    }
+  try {
+    seen[domain] = await readA(domain);
+  } catch (err) {
+    return fail(
+      checkName,
+      `could not read ${domain} through the DNS provider API: ${(err as Error).message}`,
+    );
   }
   // Exactly [expectedIp]: a stale second A record would keep sending part of
   // the traffic to the retired node, which flipAndVerifyDns refuses too.

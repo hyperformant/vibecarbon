@@ -1,14 +1,12 @@
 # Traefik Dynamic Configuration for Vite Dev Server
-# Routes app.localhost to the Vite dev server running on the host
-#
-# This enables ForwardAuth to work in development by ensuring all services
-# (app, n8n, metabase, etc.) are accessed via *.localhost subdomains,
-# allowing auth cookies to be shared across all services.
+# Routes app.localhost to the Vite dev server running on the host. The admin
+# panels' /admin/<name> routes (priority 20) win over this catch-all.
 
 http:
   routers:
     vite-dev:
       rule: "Host(`app.localhost`)"
+      priority: 1
       entrypoints:
         - web
       service: vite-dev

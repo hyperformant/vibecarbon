@@ -184,18 +184,17 @@ export function dnsRefusedHint(name, dnsProviderName) {
 }
 
 /**
- * The hint when destroy could not delete an environment's DNS records at
- * all (no token, or the delete threw): the by-hand delete of both records
+ * The hint when destroy could not delete an environment's DNS record at
+ * all (no token, or the delete threw): the by-hand delete of the one record
  * the deploy made, for the same reasons as dnsRefusedHint.
- * @param {string} domain - the environment's domain (the apex record)
+ * @param {string} domain - the environment's domain
  * @param {string} dnsProviderName - DNS_PROVIDERS[id].name
  * @returns {string}
  */
 export function dnsRecordsByHandHint(domain, dnsProviderName) {
   return (
-    `Delete the A records for ${domain} and *.${domain} in your ${dnsProviderName} DNS ` +
-    'settings. They point at an address this environment no longer uses, and a stale ' +
-    'record shadows the next deploy.'
+    `Delete the A record for ${domain} in your ${dnsProviderName} DNS settings. It points ` +
+    'at an address this environment no longer uses, and a stale record shadows the next deploy.'
   );
 }
 

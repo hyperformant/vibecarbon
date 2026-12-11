@@ -24,7 +24,8 @@ services:
       - /tmp
     command:
       - "--api.dashboard=true"
-      - "--api.insecure=true"
+      # The dashboard and its API live under /admin/traefik in every mode.
+      - "--api.basePath=/admin/traefik"
       - "--providers.docker=true"
       - "--providers.docker.endpoint=unix:///var/run/docker.sock"
       - "--providers.docker.exposedbydefault=false"
@@ -61,8 +62,10 @@ services:
       - carbon8-network
     labels:
       - "traefik.enable=true"
-      # Subdomain routing - auth added via prod overlay (docker-compose.prod.yml)
-      - "traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN:-localhost}`)"
+      # Local dev only: servers route from files (carbon8-routes.yml, behind
+      # super-admin-auth). No auth here, as for every panel in local dev.
+      - "traefik.http.routers.dashboard.rule=PathPrefix(`/admin/traefik`)"
+      - "traefik.http.routers.dashboard.priority=20"
       - "traefik.http.routers.dashboard.entrypoints=web"
       - "traefik.http.routers.dashboard.service=api@internal"
 

@@ -100,6 +100,7 @@ describe('k8s: the app pod reads auth config from carbon8-app-secrets', () => {
     };
     const files = [
       'carbon/k8s/base/app/deployment.yaml',
+      'carbon/k8s/base/redis/deployment.yaml',
       ...readdirSync(join(REPO_ROOT, 'services'))
         .map((addon) => `services/${addon}/k8s/deployment.yaml`)
         .filter((rel) => existsSync(join(REPO_ROOT, rel))),

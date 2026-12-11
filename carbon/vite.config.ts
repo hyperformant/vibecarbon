@@ -30,6 +30,15 @@ export default defineConfig(({ mode }) => {
   const portOffset = Number.parseInt(env.DEV_PORT_OFFSET || '0', 10);
   const vitePort = getPort('DEV_VITE_PORT', 5173, portOffset);
   const apiPort = getPort('DEV_API_PORT', 3000, portOffset);
+  const traefikPort = getPort('DEV_TRAEFIK_PORT', 80, portOffset);
+  // The admin panels live at /admin/<name> on the app's origin in every mode;
+  // in dev, Traefik serves them, so Vite hands those paths to it.
+  const adminPanels = Object.fromEntries(
+    ['/admin/traefik', '/admin/grafana', '/admin/n8n', '/admin/metabase'].map((p) => [
+      p,
+      { target: `http://localhost:${traefikPort}`, ws: true },
+    ])
+  );
 
   // Dev serves index.html itself, so it fills in the per-environment values
   // the production server fills in, with the same function
@@ -128,6 +137,7 @@ export default defineConfig(({ mode }) => {
       // This enables accessing the app at http://app.localhost through Traefik
       host: true,
       proxy: {
+        ...adminPanels,
         '/api': {
           target: `http://localhost:${apiPort}`,
           changeOrigin: true,

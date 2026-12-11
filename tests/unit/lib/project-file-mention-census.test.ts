@@ -48,6 +48,10 @@ const MAY_NAME_CONFIG: Record<string, { why: string; lines?: number }> = {
     why: 'tells the operator to commit `stateStore`, a config key the first deploy adds; its environment lines name the state file',
     lines: 1,
   },
+  'remove.js': {
+    why: 'the installed add-ons (`services`) are a committed config key',
+    lines: 1,
+  },
   [join('lib', 'deploy', 'delta.js')]: {
     why: 'classifies a changed repo path as the config file, never opens it',
   },

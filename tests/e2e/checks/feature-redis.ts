@@ -13,11 +13,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { isK8sTier } from '../../../src/lib/deploy/tier-registry.js';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
-import type { VerificationResult } from '../scenarios/types.js';
+import type { DeployMode, VerificationResult } from '../scenarios/types.js';
 import { ONE_ATTEMPT, sshOutput } from '../utils/ssh.js';
 
 const SSH_TIMEOUT_MS = 10_000;
+
+/** The features a deploy runs: Redis is built in on k8s and k8s-ha, and `add redis` on compose. */
+export function withBuiltInRedis(mode: DeployMode, features: readonly string[]): string[] {
+  return isK8sTier(mode) && !features.includes('redis') ? [...features, 'redis'] : [...features];
+}
 
 /**
  * Run Redis feature checks.

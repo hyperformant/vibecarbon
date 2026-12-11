@@ -14,7 +14,7 @@
  *     delete, scale's repoint, deploy's setupSimple/setupHA, prompts' zone
  *     discovery). The two pre-convergence modules had DIVERGENT signatures
  *     for years with nothing enforcing them — that's how the hetzner side
- *     shipped without deleteApexAndWildcard (wildcard-orphan class).
+ *     shipped without deleteDomainRecord (wildcard-orphan class).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -32,10 +32,10 @@ const CONTRACT = [
   'getZones',
   'setupSimple',
   'setupHA',
-  'upsertApexAndWildcard',
+  'upsertDomainRecord',
   'createDNSRecord',
   'deleteDNSRecord',
-  'deleteApexAndWildcard',
+  'deleteDomainRecord',
 ] as const;
 
 describe('DNS backend registration census', () => {

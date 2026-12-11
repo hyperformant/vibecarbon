@@ -154,7 +154,7 @@ export async function abortFailover({
     else
       note(
         `could not point DNS back at the old primary ${primary} (${dns.reason}); set the A ` +
-          `records (apex and wildcard) to ${primary} yourself`,
+          `record to ${primary} yourself`,
       );
   }
 

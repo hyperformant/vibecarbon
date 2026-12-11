@@ -18,9 +18,11 @@ the stack up alongside the app.
 
 ## Access
 
-- **Compose:** Grafana at `http://grafana.localhost`, Prometheus at
-  `http://prometheus.localhost`, Loki at `http://loki.localhost`. Grafana has **no
-  host port** — reach it only through Traefik. In production it sits behind the
+- **Compose:** Grafana at `/admin/grafana` on the app's origin
+  (`http://localhost:5173/admin/grafana` in dev), the same path as on
+  Kubernetes. Prometheus (`localhost:9190`) and Loki (`localhost:3100`) publish
+  host ports in dev only. Grafana has **no host port**: reach it only through
+  Traefik. In production it sits behind the
   Traefik `super-admin-auth` ForwardAuth middleware (+ TLS): a signed-in
   super_admin is transparently logged into Grafana via the auth proxy. In dev the
   ForwardAuth requirement is dropped, but since anonymous auth is off (see

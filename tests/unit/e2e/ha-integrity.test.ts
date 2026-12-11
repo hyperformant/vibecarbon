@@ -794,7 +794,7 @@ describe('app_endpoints_ready', () => {
 describe('checkDnsFlipVerified', () => {
   const D = 'e2.example.dev';
 
-  it('passes when apex and wildcard both read back as the promoted IP', async () => {
+  it('passes when the domain record reads back as the promoted IP, and reads nothing else', async () => {
     const seen: string[] = [];
     const r = await checkDnsFlipVerified({
       domain: D,
@@ -806,24 +806,24 @@ describe('checkDnsFlipVerified', () => {
     });
     expect(r.checkName).toBe('dns_flip_verified');
     expect(r.status, r.errorMessage).toBe('pass');
-    expect(seen).toEqual([D, `*.${D}`]);
+    expect(seen).toEqual([D]);
   });
 
-  it('fails when the wildcard still names the old primary', async () => {
+  it('fails when the record still names the old primary', async () => {
     const r = await checkDnsFlipVerified({
       domain: D,
       expectedIp: IP,
-      readA: async (name) => (name.startsWith('*') ? ['198.51.100.1'] : [IP]),
+      readA: async () => ['198.51.100.1'],
     });
     expect(r.status).toBe('fail');
     expect(r.errorMessage).toMatch(/198\.51\.100\.1/);
   });
 
-  it('fails when a name has no A record at all, reported as nothing', async () => {
+  it('fails when the domain has no A record at all, reported as nothing', async () => {
     const r = await checkDnsFlipVerified({
       domain: D,
       expectedIp: IP,
-      readA: async (name) => (name.startsWith('*') ? [] : [IP]),
+      readA: async () => [],
     });
     expect(r.status).toBe('fail');
     expect(r.errorMessage).toMatch(/nothing/);

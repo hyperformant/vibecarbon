@@ -5,6 +5,7 @@
  * them; no SSH is involved, the remote is injected).
  */
 import { describe, expect, it } from 'vitest';
+import { withBuiltInRedis } from '../../e2e/checks/feature-redis.js';
 import type { RemoteRun } from '../../e2e/checks/ha-integrity.js';
 import {
   buildN8nKeyFingerprintCommand,
@@ -59,6 +60,16 @@ describe('feature selection', () => {
   });
   it('the stock set enables no add-on', () => {
     expect(enabledAddons([])).toEqual([]);
+  });
+  it('every k8s deploy runs Redis, and compose only with `--features redis`', () => {
+    for (const mode of ['k8s', 'k8s-ha'] as const) {
+      expect(withBuiltInRedis(mode, [])).toEqual(['redis']);
+      expect(withBuiltInRedis(mode, ['redis', 'n8n'])).toEqual(['redis', 'n8n']);
+    }
+    for (const mode of ['compose', 'compose-ha'] as const) {
+      expect(withBuiltInRedis(mode, [])).toEqual([]);
+      expect(withBuiltInRedis(mode, ['redis'])).toEqual(['redis']);
+    }
   });
 });
 
@@ -247,8 +258,22 @@ describe('promoted_addons_ready', () => {
     expect(bad.errorMessage).toContain('unreadable');
     expect(c.sleeps).toHaveLength(1);
   });
-  it('skips with no add-on enabled and fails without a handle or on bad reads', async () => {
-    expect((await checkPromotedAddonsReady({ ...k8s, features: [], primaryIp: IP })).status).toBe(
+  it('checks the built-in Redis on k8s-ha with no add-on enabled', async () => {
+    const stock = { ...k8s, features: [], primaryIp: IP, ...clock() };
+    const ready = await checkPromotedAddonsReady({
+      ...stock,
+      run: runner(deployments(['redis', 1])),
+    });
+    expect(ready).toMatchObject({ status: 'pass', details: { deployments: ['redis'] } });
+    const down = await checkPromotedAddonsReady({
+      ...stock,
+      run: runner(deployments(['redis', 0])),
+    });
+    expect(down.status).toBe('fail');
+    expect(down.errorMessage).toContain('redis');
+  });
+  it('skips with no add-on enabled off k8s and fails without a handle or on bad reads', async () => {
+    expect((await checkPromotedAddonsReady({ ...base, features: [], primaryIp: IP })).status).toBe(
       'skip',
     );
     expect((await checkPromotedAddonsReady({ ...k8s, primaryIp: null })).status).toBe('fail');

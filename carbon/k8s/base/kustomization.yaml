@@ -39,6 +39,9 @@ resources:
   #   kubectl apply -k carbon/k8s/base/cluster-autoscaler/
   # Mirrors the CCM/CSI pattern above.
   - traefik/
+  # `redis/` holds the rate limit counters every copy of the app shares
+  # (2 to 10 copies, app/hpa.yaml), so a limit is counted once, not per copy.
+  - redis/
 
 labels:
   - pairs:

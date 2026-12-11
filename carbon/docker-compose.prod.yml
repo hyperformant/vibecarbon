@@ -107,6 +107,9 @@ services:
     image: ${TRAEFIK_IMAGE:?TRAEFIK_IMAGE missing, run carbon8 upgrade to write it to .env}
     command:
       - "--api.dashboard=true"
+      # The dashboard and its API live under /admin/traefik, as on k8s, so no
+      # route of Traefik's sits beside the app's own /api.
+      - "--api.basePath=/admin/traefik"
       - "--providers.file.directory=/etc/traefik/dynamic"
       - "--entrypoints.web.address=:80"
       - "--entrypoints.websecure.address=:443"

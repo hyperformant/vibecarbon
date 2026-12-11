@@ -34,7 +34,7 @@ export function requireDnsSetup(result, what) {
 }
 
 /**
- * Write a domain's apex and wildcard records at one address, once. Compose
+ * Write a domain's A record at one address, once. Compose
  * and single-cluster k8s make this same write: after the 0.0.0.0 warm-up
  * write of the same record has settled (never race it), gated on
  * { domain, dnsProvider, serverIp } under the caller's own step name, and a
@@ -114,10 +114,10 @@ export const haRecordTarget = (node) => node.ingressIp || node.ip;
 
 /**
  * Write an HA pair's records, both HA tiers' one writer: the provider's
- * setupHA puts the apex and wildcard at the role primary, and on Cloudflare
+ * setupHA puts the domain's record at the role primary, and on Cloudflare
  * one health check per node, named by the node's stack (haHealthCheckName,
  * the names destroy deletes), so a failover that swaps the roles keeps each
- * name. It waits for the 0.0.0.0 warm-up write of the same apex record first
+ * name. It waits for the 0.0.0.0 warm-up write of the same record first
  * (never race it), and a refused write throws: a deploy must not run on to a
  * certificate and health probe that can never pass. What a caller does around
  * it stays its own: k8s-ha records the targets on disk before the write,
@@ -129,7 +129,7 @@ export const haRecordTarget = (node) => node.ingressIp || node.ip;
  *   the deploy's nodes: the pair's role primary and role standby
  * @param {{ warmup?: Promise<unknown>, onProgress?: (msg: string) => void }} [opts]
  *   onProgress: the caller owns the line, so setupHA starts no spinner of its own
- * @returns {Promise<{ primaryIp: string, standbyIp: string }>} where the records point
+ * @returns {Promise<{ primaryIp: string, standbyIp: string }>} where the record points
  */
 export async function writeHaRecords(dns, nodes, { warmup, onProgress } = {}) {
   const pair = ['primary', 'standby'].map((role) => nodes.find((n) => n.role === role));

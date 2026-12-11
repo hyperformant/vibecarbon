@@ -1,5 +1,5 @@
 /**
- * The gated write of a domain's apex and wildcard records at one address:
+ * The gated write of a domain's A record at one address:
  * compose's (effects/index.js, the start-dns-update and update-dns steps) and
  * single-cluster k8s's (k8s/dns-record.js). The two make the same write, in
  * the same order, under two step names that are on disk in every project's

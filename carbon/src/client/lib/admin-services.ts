@@ -12,9 +12,7 @@ export interface AdminService {
   description: string;
   subtitle: string;
   icon: IconComponent;
-  /** Where compose and local dev route the panel: `<subdomain>.<domain>`. */
-  subdomain: string;
-  /** Where k8s routes the panel: this path under the app's own origin. */
+  /** Where every mode routes the panel: this path under the app's own origin. */
   adminPath: string;
   /**
    * The add-on this panel belongs to, by the name `carbon8 add` knows it by.
@@ -34,9 +32,7 @@ const adminServices: AdminService[] = [
     description: 'Traefik Dashboard',
     subtitle: 'View routes, monitor traffic',
     icon: Network,
-    subdomain: 'traefik',
-    // Dashboard UI at /admin/traefik/dashboard/ (strip-prefix → api@internal /dashboard/)
-    // API calls (/api/version, /api/overview, etc.) routed to api@internal at priority 12.
+    // Traefik serves its dashboard and API under --api.basePath=/admin/traefik.
     adminPath: '/admin/traefik/dashboard/',
     alwaysEnabled: true,
   },
@@ -46,7 +42,6 @@ const adminServices: AdminService[] = [
     description: 'Grafana',
     subtitle: 'Metrics, logs, dashboards',
     icon: BarChart3,
-    subdomain: 'grafana',
     adminPath: '/admin/grafana',
     addon: 'observability',
     container: 'grafana',
@@ -57,7 +52,6 @@ const adminServices: AdminService[] = [
     description: 'Workflow Automation',
     subtitle: 'Visual workflows, integrations',
     icon: Workflow,
-    subdomain: 'n8n',
     adminPath: '/admin/n8n',
     addon: 'n8n',
     container: 'n8n',
@@ -68,48 +62,15 @@ const adminServices: AdminService[] = [
     description: 'Business Intelligence',
     subtitle: 'Business intelligence, reports',
     icon: LineChart,
-    subdomain: 'metabase',
     adminPath: '/admin/metabase',
     addon: 'metabase',
     container: 'metabase',
   },
 ];
 
-/**
- * The URL of an admin panel, or null while the server has not said how this
- * environment routes them (`adminRouting` of the services-status API, which
- * useEnabledServices asks). One app image serves compose and k8s, so the build
- * cannot know.
- *
- * Localhost needs no answer: local dev always routes by subdomain.
- */
-export function getServiceUrl(
-  service: AdminService,
-  routing: 'path' | 'subdomain' | undefined
-): string | null {
-  const { protocol, hostname, origin } = window.location;
-
-  if (hostname.includes('localhost')) {
-    // Dev: subdomain routing via docker-compose (e.g., grafana.localhost).
-    // Port-shifted stacks (DEV_PORT_OFFSET, set by `carbon8 up` when
-    // another project holds the defaults) serve traefik at 80+offset. A
-    // port-less link would land on whichever OTHER project owns :80.
-    // VITE_DEV_PORT_OFFSET is the client-visible twin `carbon8 up`
-    // writes alongside DEV_PORT_OFFSET.
-    const offset = Number(import.meta.env.VITE_DEV_PORT_OFFSET || 0);
-    const traefikPort = 80 + offset;
-    const portSuffix = traefikPort === 80 ? '' : `:${traefikPort}`;
-    return `${protocol}//${service.subdomain}.localhost${portSuffix}`;
-  }
-
-  if (routing === 'path') return `${origin}${service.adminPath}`;
-
-  // Compose: the app is served at Host(${DOMAIN}) and the panels at
-  // <subdomain>.${DOMAIN}, so the current hostname IS the base domain.
-  // Stripping a label would break apex domains (example.com).
-  if (routing === 'subdomain') return `${protocol}//${service.subdomain}.${hostname}`;
-
-  return null;
+/** The URL of an admin panel: its path on the app's own origin, in every mode. */
+export function getServiceUrl(service: AdminService): string {
+  return `${window.location.origin}${service.adminPath}`;
 }
 
 export { adminServices };

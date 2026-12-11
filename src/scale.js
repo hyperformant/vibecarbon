@@ -105,7 +105,6 @@ import {
   scaleCutoverNextStep,
   writeScaleCutoverJournal,
 } from './lib/deploy/write-fence.js';
-import { otherARecords } from './lib/dns-backend-helpers.js';
 import { waitForDNSPropagation } from './lib/dns-propagation.js';
 import {
   DNS_PROVIDERS,
@@ -1007,7 +1006,7 @@ export async function resumeComposeCutover(ctx) {
   }
   if (state === 'unknown') {
     throw new Error(
-      `where ${domain}'s records point is unknown (${pending.join(', ')}), so the cutover is ` +
+      `where ${domain}'s record points is unknown (${pending.join(', ')}), so the cutover is ` +
         `left as it is; ${scaleCutoverNextStep(environment)} once the DNS provider answers.`,
     );
   }
@@ -1044,19 +1043,19 @@ export async function resumeComposeCutover(ctx) {
       try {
         await updateDNS(envConfig, apiToken, domain, cutover.oldIp);
         await (ctx.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(DNS_RESETTLE_MS);
-        // Read with the roles swapped: `moved` means every record is on the old server.
+        // Read with the roles swapped: `moved` means the record is on the old server.
         const again = await readDnsMove(envConfig, apiToken, domain, {
           oldIp: newIp,
           newIp: cutover.oldIp,
         });
         if (again.state !== 'moved') {
           problems.push(
-            `DNS is not all on the old server ${cutover.oldIp} after the rollback: ${again.pending.join(', ')}; point them at it`,
+            `DNS is not on the old server ${cutover.oldIp} alone after the rollback: ${again.pending.join(', ')}; point it there`,
           );
         }
       } catch (err) {
         problems.push(
-          `could not point DNS back at the old server ${cutover.oldIp} (${errorFirstLine(err)}); check ${domain} and *.${domain}`,
+          `could not point DNS back at the old server ${cutover.oldIp} (${errorFirstLine(err)}); check ${domain}`,
         );
       }
     }
@@ -1112,10 +1111,10 @@ export async function resumeComposeCutover(ctx) {
 }
 
 /**
- * May this arm's replacement server write the apex + wildcard DNS records?
+ * May this arm's replacement server write the domain's DNS record?
  *
  * Exactly ONE writer (RCA 2026-08-16, run 31970876667 compose-ha scale):
- * both parallel arms used to call upsertApexAndWildcard with THEIR OWN new
+ * both parallel arms used to call upsertDomainRecord with THEIR OWN new
  * IP, and Hetzner's upsert is list → delete → create — non-atomic, so the
  * two writers interleaved into `RRSet(s) already exist(s)`. The prior
  * sequential code's last-writer-wins was documented as benign, but it never
@@ -1868,7 +1867,7 @@ async function scaleServers(ctx) {
           await perfAsync('scale.updateDNS', () => updateDNS(envConfig, apiToken, domain, newIp));
         } catch (dnsErr) {
           s.error('DNS update failed');
-          // Read the records back: still all on the old server is before the
+          // Read the record back: still on the old server alone is before the
           // flip (roll back); unknown holds everything for the resume;
           // anything else is past it.
           const move = await readDnsMove(envConfig, apiToken, domain, {
@@ -1885,7 +1884,7 @@ async function scaleServers(ctx) {
             delete server._replacement;
             held = true;
             throw new Error(
-              `the DNS update failed (${errorFirstLine(dnsErr)}) and where the records point now is ` +
+              `the DNS update failed (${errorFirstLine(dnsErr)}) and where the record points now is ` +
                 `unknown: ${move.pending.join(', ')}. The old server ${server.ip} stays write-fenced ` +
                 `and the new server ${newIp} is kept; ${scaleCutoverNextStep(environment)}.`,
             );
@@ -1898,10 +1897,10 @@ async function scaleServers(ctx) {
                 `still to point at ${newIp}: ${move.pending.join(', ')}`,
             );
           }
-          // `moved`: the update reported an error, but every record reads back
+          // `moved`: the update reported an error, but the record reads back
           // on the new server. The flip landed; carry on.
           p.log.warn(
-            `The DNS update reported an error (${errorFirstLine(dnsErr)}), but every record now points at ${newIp}.`,
+            `The DNS update reported an error (${errorFirstLine(dnsErr)}), but the record now points at ${newIp}.`,
           );
         }
         s.stop('DNS updated');
@@ -2200,21 +2199,14 @@ async function scaleFinishComposeOutro(ctx) {
 }
 
 /**
- * Where the apex and wildcard A records point, read back through the DNS
+ * Where the domain's A record points, read back through the DNS
  * provider after an update that failed (or on a resume).
- *   - `old`: every record read, all on the old server alone (DNS never moved);
- *   - `moved`: every record on the new server alone;
+ *   - `old`: the record read, on the old server alone (DNS never moved);
+ *   - `moved`: on the new server alone;
  *   - `partial`: anything in between;
- *   - `unknown`: a record could not be read, or the failed update timed out
+ *   - `unknown`: the record could not be read, or the failed update timed out
  *     (the provider may still apply it), where it would otherwise read `old`.
- * `pending` names each record not yet on the new IP.
- *
- * A record the failed update did write is judged by that write's response
- * (`dnsError.written`, from writeARecords), not by the list, which can lag it
- * for a moment: read as `old`, an apex that had moved would be rolled back
- * with the record left at the new server this rollback deletes. The resume's
- * re-read after its own re-point passes no `dnsError` on purpose: that read
- * looks for a late write from the stopped run, which only the list can show.
+ * `pending` names the record while it is not yet on the new IP alone.
  *
  * @returns {Promise<{ state: 'old'|'moved'|'partial'|'unknown', pending: string[] }>}
  */
@@ -2225,10 +2217,9 @@ export async function readDnsMove(
   { oldIp, newIp, dnsError = null },
   deps = {},
 ) {
-  const names = [domain, `*.${domain}`];
   const dnsProvider = envConfig.dnsProvider || envConfig.dns?.provider;
   const zoneId = envConfig.dns?.zoneId;
-  const unread = { state: 'unknown', pending: names.map((n) => `${n} (could not read it back)`) };
+  const unread = { state: 'unknown', pending: [`${domain} (could not read it back)`] };
   if (!hasAutomatedDns(dnsProvider) || !zoneId) return unread;
   const token = resolveDnsToken(dnsProvider, {
     computeProviderId: providerIdFor(envConfig),
@@ -2239,21 +2230,16 @@ export async function readDnsMove(
   try {
     const { getDnsProvider: load = getDnsProvider } = deps;
     const dns = await load(dnsProvider);
-    listed = await Promise.all(names.map((n) => dns.readARecords(token, zoneId, n)));
+    listed = await dns.readARecords(token, zoneId, domain);
   } catch {
     return unread;
   }
-  const written = dnsError?.written ?? {};
-  const targets = names.map((n, i) => {
-    const ours = written[n] ?? [];
-    return [...ours, ...otherARecords(listed[i], ours)].map((r) => r.value);
-  });
-  const pending = names.flatMap((n, i) =>
-    targets[i].length === 1 && targets[i][0] === newIp
+  const targets = (listed ?? []).map((r) => r.value);
+  const pending =
+    targets.length === 1 && targets[0] === newIp
       ? []
-      : [`${n} (now ${targets[i].join(', ') || 'no record'})`],
-  );
-  const allOld = targets.every((t) => t.length > 0 && t.every((ip) => ip === oldIp));
+      : [`${domain} (now ${targets.join(', ') || 'no record'})`];
+  const allOld = targets.length > 0 && targets.every((ip) => ip === oldIp);
   const timedOut =
     !!dnsError &&
     (dnsError.timedOut === true ||
@@ -2278,7 +2264,7 @@ async function updateDNS(envConfig, apiToken, domain, newIp) {
     });
     if (token) {
       const dns = await getDnsProvider(dnsProvider);
-      await dns.upsertApexAndWildcard({ token, zoneId }, domain, newIp);
+      await dns.upsertDomainRecord({ token, zoneId }, domain, newIp);
       p.log.info(`DNS updated via ${DNS_PROVIDERS[dnsProvider].name}: ${domain} → ${newIp}`);
       return;
     }

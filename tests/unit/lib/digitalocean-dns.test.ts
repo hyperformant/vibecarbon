@@ -2,7 +2,7 @@
  * Unit coverage for the DigitalOcean DNS backend (src/lib/digitalocean-dns.js).
  *
  * Mirrors the mocking conventions of dns-ownership.test.ts and
- * dns-apex-wildcard.test.ts: `globalThis.fetch` is stubbed per-test and
+ * dns-domain-record.test.ts: `globalThis.fetch` is stubbed per-test and
  * restored in afterEach, so every assertion pins the exact wire calls the
  * module makes (URL, method, body) rather than trusting a hand-rolled client.
  *
@@ -12,7 +12,7 @@
  *   - createDNSRecord is update-or-create, never blind-create
  *   - FQDN → zone-relative conversion (apex is `@` on DO, wildcard `*`)
  *   - deleteDNSRecord's ownership filter (the 2026-05-16 blast-radius bug)
- *   - deleteApexAndWildcard deletes BOTH halves of the pair deploy creates
+ *   - deleteDomainRecord deletes BOTH halves of the pair deploy creates
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spinner } from '../../../src/lib/cli/progress.js';
@@ -294,59 +294,45 @@ describe('digitalocean-dns deleteDNSRecord (ownership-aware)', () => {
   });
 });
 
-describe('digitalocean-dns deleteApexAndWildcard', () => {
-  it('deletes both halves of the pair and reports deletedAny', async () => {
-    // Two independent listings (apex + wildcard) run in parallel; mock
-    // resolution order follows call order.
+describe('digitalocean-dns deleteDomainRecord', () => {
+  it('deletes the domain record and reports deletedAny', async () => {
     fetchMock
       .mockResolvedValueOnce(records([{ id: 1, type: 'A', name: '@', data: '1.2.3.4' }]))
-      .mockResolvedValueOnce(records([{ id: 2, type: 'A', name: '*', data: '1.2.3.4' }]))
       .mockResolvedValue(noContent());
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('tok', 'example.com', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('tok', 'example.com', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({ deletedAny: true, preservedTargets: [], failed: [] });
   });
 
-  it('preserves foreign targets from BOTH halves in preservedTargets', async () => {
-    fetchMock
-      .mockResolvedValueOnce(records([{ id: 1, type: 'A', name: '@', data: '5.5.5.5' }]))
-      .mockResolvedValueOnce(records([{ id: 2, type: 'A', name: '*', data: '6.6.6.6' }]));
+  it('preserves a foreign target in preservedTargets', async () => {
+    fetchMock.mockResolvedValueOnce(records([{ id: 1, type: 'A', name: '@', data: '5.5.5.5' }]));
 
-    const { deleteApexAndWildcard } = await import(MOD);
-    const result = await deleteApexAndWildcard('tok', 'example.com', 'example.com', ['1.2.3.4']);
+    const { deleteDomainRecord } = await import(MOD);
+    const result = await deleteDomainRecord('tok', 'example.com', 'example.com', ['1.2.3.4']);
 
     expect(result).toEqual({
       deletedAny: false,
-      preservedTargets: ['5.5.5.5', '6.6.6.6'],
+      preservedTargets: ['5.5.5.5'],
       failed: [],
     });
   });
 });
 
-describe('digitalocean-dns upsertApexAndWildcard', () => {
-  it('is idempotent — PUTs both existing records rather than creating duplicates', async () => {
+describe('digitalocean-dns upsertDomainRecord', () => {
+  it('is idempotent: PUTs the existing record rather than creating a duplicate', async () => {
     fetchMock.mockResolvedValueOnce(records([{ id: 10, type: 'A', name: '@', data: '9.9.9.9' }]));
     fetchMock.mockResolvedValueOnce(ok({ domain_record: { id: 10 } }));
-    fetchMock.mockResolvedValueOnce(records([{ id: 11, type: 'A', name: '*', data: '9.9.9.9' }]));
-    fetchMock.mockResolvedValueOnce(ok({ domain_record: { id: 11 } }));
 
-    const { upsertApexAndWildcard } = await import(MOD);
-    await upsertApexAndWildcard({ token: 'tok', zoneId: 'example.com' }, 'example.com', '1.2.3.4');
+    const { upsertDomainRecord } = await import(MOD);
+    await upsertDomainRecord({ token: 'tok', zoneId: 'example.com' }, 'example.com', '1.2.3.4');
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1].method).toBe('PUT');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
       type: 'A',
       name: '@',
-      data: '1.2.3.4',
-      ttl: 60,
-    });
-    expect(fetchMock.mock.calls[3][1].method).toBe('PUT');
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
-      type: 'A',
-      name: '*',
       data: '1.2.3.4',
       ttl: 60,
     });
@@ -357,11 +343,9 @@ describe('digitalocean-dns upsertApexAndWildcard', () => {
 });
 
 describe('digitalocean-dns setupSimple', () => {
-  it('creates the apex + wildcard pair at ttl 60 and returns the simple-mode shape', async () => {
+  it('creates the domain record alone at ttl 60 and returns the simple-mode shape', async () => {
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(created({ domain_record: { id: 1, name: '@' } }));
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(created({ domain_record: { id: 2, name: '*' } }));
 
     const { setupSimple } = await import(MOD);
     const result = await setupSimple('tok', 'example.com', 'example.com', '1.2.3.4', {
@@ -370,7 +354,8 @@ describe('digitalocean-dns setupSimple', () => {
 
     expect(result).toEqual({ success: true, mode: 'simple', record: { id: 1, name: '@' } });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).name).toBe('@');
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body).name).toBe('*');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).ttl).toBe(60);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('returns {success:false, error} instead of throwing when the API rejects', async () => {
@@ -391,8 +376,6 @@ describe('digitalocean-dns setupSimple', () => {
 
   it('routes progress through onProgress when provided', async () => {
     fetchMock.mockResolvedValue(records([]));
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(created({ domain_record: {} }));
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(created({ domain_record: {} }));
 
@@ -423,9 +406,7 @@ describe('digitalocean-dns setupSimple', () => {
 });
 
 describe('digitalocean-dns setupHA', () => {
-  it('points apex + wildcard at the PRIMARY (first) server and reports both IPs', async () => {
-    fetchMock.mockResolvedValueOnce(records([]));
-    fetchMock.mockResolvedValueOnce(created({ domain_record: {} }));
+  it('points the domain record at the PRIMARY (first) server and reports both IPs', async () => {
     fetchMock.mockResolvedValueOnce(records([]));
     fetchMock.mockResolvedValueOnce(created({ domain_record: {} }));
 
@@ -442,7 +423,7 @@ describe('digitalocean-dns setupHA', () => {
       standbyIp: '5.6.7.8',
     });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).data).toBe('1.2.3.4');
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body).data).toBe('1.2.3.4');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).ttl).toBe(60);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

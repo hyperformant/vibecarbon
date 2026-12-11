@@ -37,7 +37,6 @@ const SURFACES = [
   'docs/rto-rpo.md',
   'docs/deploy-hetzner.md',
   'docs/deploy-digitalocean.md',
-  'docs/integrations/observability.md',
   'carbon/PRODUCTION.md',
   'carbon/README.md',
 ];

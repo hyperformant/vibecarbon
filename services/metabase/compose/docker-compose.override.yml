@@ -9,11 +9,6 @@ services:
   metabase:
     restart: on-failure:5
     labels:
-      # Dev: No auth required (same as the traefik dashboard in local dev)
-      # Production uses ForwardAuth via docker-compose.metabase.yml labels
-      # Empty middlewares override removes ForwardAuth requirement
+      # Dev: no ForwardAuth (as the traefik dashboard in local dev); the base
+      # labels route /admin/metabase with the prefix strip only.
       - "traefik.enable=true"
-      - "traefik.http.routers.metabase.rule=Host(`metabase.localhost`)"
-      - "traefik.http.routers.metabase.entrypoints=web"
-      - "traefik.http.routers.metabase.middlewares="
-      - "traefik.http.services.metabase.loadbalancer.server.port=3000"

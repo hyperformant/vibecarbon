@@ -104,10 +104,6 @@ describe('env docs census — forward: every registry entry is documented with i
 // a fully hardcoded DEV object into a generated dev .env (never reads
 // process.env), so it is not a read of anything.
 const TEMPLATE_APP_ONLY_KEYS: Record<string, string> = {
-  GRAFANA_URL:
-    'services/observability/compose/docker-compose.yml:49 — GF_SERVER_ROOT_URL falls back ' +
-    'to the operator GRAFANA_URL. The observability module lives outside carbon/, copied in ' +
-    'by `carbon8 add observability`.',
   // The n8n and Metabase keys (N8N_ENCRYPTION_KEY, N8N_HOST, N8N_PROTOCOL, N8N_WEBHOOK_URL,
   // N8N_EDITOR_BASE_URL, N8N_DB_PASSWORD, METABASE_DB_PASSWORD, METABASE_SITE_URL) left
   // carbon/.env.example while those add-ons are parked (src/add.js): a parked add-on is named in
