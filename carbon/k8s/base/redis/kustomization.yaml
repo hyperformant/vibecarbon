@@ -4,5 +4,4 @@ kind: Kustomization
 resources:
   - deployment.yaml
   - service.yaml
-  - pvc.yaml
   - network-policy.yaml

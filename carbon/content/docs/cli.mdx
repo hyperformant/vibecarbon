@@ -250,7 +250,9 @@ carbon8 add
 carbon8 add redis
 ```
 
-**Available features:** `redis`.
+**Available features:** `redis`, for compose and local development. On
+k8s and k8s-ha Redis is built in: every copy of the app shares its rate limit
+counters, with nothing to add.
 
 `add` also sets the feature's flag (`REDIS_ENABLED`)
 to `true` in `.env` and `.env.local`. The app reads it at runtime to know which
@@ -415,7 +417,7 @@ before that branch follows `main`): set its `ref` to
 workflow with no `deploy-branch` job (one stage 1 installed before it
 existed, or one you changed): its green builds never move the branch, so take
 the new workflow with `carbon8 upgrade` and push it to `main`. An add-on's
-volume (redis, for example) is not Flux's: the claim names your provider's
+volume is not Flux's: the claim names your provider's
 storage class, so `carbon8 deploy <env>` creates it, like the database's.
 
 **Stage 2** runs only when the named environment is `k8s` or `k8s-ha`, and

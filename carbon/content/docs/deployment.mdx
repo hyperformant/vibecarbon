@@ -176,7 +176,7 @@ Production requires these environment variables in your project's `.env` file, t
 | `POLAR_PRICE_PRO` | No | Polar product ID for the Pro plan |
 | `PLAUSIBLE_DOMAIN` | No | Plausible analytics domain (e.g., `myapp.com`) |
 | `PLAUSIBLE_SCRIPT_URL` | No | Plausible script URL (default: Plausible Cloud) |
-| `REDIS_URL` | No | Redis connection URL (for distributed rate limiting) |
+| `REDIS_URL` | No | Redis connection URL for shared rate limiting. Every k8s deploy sets it; on compose, `carbon8 add redis` does |
 
 ### Your state passphrase
 

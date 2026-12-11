@@ -726,6 +726,8 @@ async function bootstrap(cliArgs) {
   // Session signing key for the app's in-process auth (env.ts requires >= 32).
   const betterAuthSecret = generatePassword(64);
   const replPassword = generateReplPassword();
+  // Redis on k8s (the shared rate limit store); `add redis` uses it on compose.
+  const redisPassword = generatePassword();
 
   const variables = {
     PROJECT_NAME: projectName,
@@ -735,6 +737,7 @@ async function bootstrap(cliArgs) {
     APP_DB_PASSWORD: appDbPassword,
     BETTER_AUTH_SECRET: betterAuthSecret,
     REPL_PASSWORD: replPassword,
+    REDIS_PASSWORD: redisPassword,
     SITE_URL: 'http://localhost:5173',
     ADMIN_EMAIL: adminEmail,
     ADMIN_PASSWORD: adminPassword || '',
@@ -1435,6 +1438,10 @@ ${formatDotenvLine('APP_DB_PASSWORD', variables.APP_DB_PASSWORD)}
 
 # HA PostgreSQL replication (used by the HA deploy mode: -mode k8s-ha)
 ${formatDotenvLine('REPL_PASSWORD', variables.REPL_PASSWORD)}
+
+# Redis: built in on k8s, where every copy of the app shares its rate limit
+# counters; on compose only after \`carbon8 add redis\`.
+${formatDotenvLine('REDIS_PASSWORD', variables.REDIS_PASSWORD)}
 
 # The database image docker-compose.yml pulls. Set by the carbon8 CLI:
 # \`carbon8 upgrade\` and every deploy rewrite it to the CLI's own version.

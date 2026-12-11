@@ -233,7 +233,7 @@ const COMPOSE_ENV_SET_BY_DEPLOY = new Set(['DOCKER_SOCKET_PROXY_IMAGE', 'TRAEFIK
  * Keys a deploy needs from `.env` whatever its mode, beside compose's own
  * `${KEY:?}` markers: the ones the shipped k8s manifests read from the app
  * or the infra Secret by name with no `optional: true` (APP_DB_PASSWORD,
- * DB_PASSWORD; pinned against carbon/k8s/base by
+ * DB_PASSWORD, REDIS_PASSWORD; pinned against carbon/k8s/base by
  * tests/unit/deploy/env-required-preflight.test.ts), BETTER_AUTH_SECRET (the
  * app does not run without it) and REPL_PASSWORD (HA replication; the HA
  * deploy's own check runs after the primary cluster's apply). A k8s deploy
@@ -245,6 +245,7 @@ export const DEPLOY_REQUIRED_ENV = Object.freeze([
   'APP_DB_PASSWORD',
   'BETTER_AUTH_SECRET',
   'DB_PASSWORD',
+  'REDIS_PASSWORD',
   'REPL_PASSWORD',
 ]);
 

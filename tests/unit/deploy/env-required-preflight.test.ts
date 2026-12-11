@@ -58,10 +58,11 @@ const LEAN_REQUIRED = [
   'BETTER_AUTH_SECRET',
   'DB_PASSWORD',
   'POSTGRES_PASSWORD',
+  'REDIS_PASSWORD',
   'REPL_PASSWORD',
 ];
 // The keys the fixture compose file above does not ask for, set.
-const DEPLOY_KEYS_SET = 'APP_DB_PASSWORD=a\nDB_PASSWORD=d\nREPL_PASSWORD=r\n';
+const DEPLOY_KEYS_SET = 'APP_DB_PASSWORD=a\nDB_PASSWORD=d\nREDIS_PASSWORD=k\nREPL_PASSWORD=r\n';
 const TEMPLATE_PROD_COMPOSE = readRepoFile('carbon', 'docker-compose.prod.yml');
 // Secrets an older project's .env still carries after the services that read
 // them were removed.
@@ -107,6 +108,7 @@ describe('findMissingRequiredEnv', () => {
       'BETTER_AUTH_SECRET',
       'DB_PASSWORD',
       'POSTGRES_PASSWORD',
+      'REDIS_PASSWORD',
       'REPL_PASSWORD',
     ]);
   });
@@ -175,7 +177,7 @@ describe('the required keys are the same list in every mode', () => {
       'docker-compose.prod.yml': TEMPLATE_PROD_COMPOSE,
       '.env': dotenv(Object.fromEntries(COMPOSE_LEAN.map((k) => [k, 'set']))),
     });
-    expect(findMissingRequiredEnv(dir)).toEqual(['DB_PASSWORD', 'REPL_PASSWORD']);
+    expect(findMissingRequiredEnv(dir)).toEqual(['DB_PASSWORD', 'REDIS_PASSWORD', 'REPL_PASSWORD']);
   });
 
   it('create writes every one of them into .env for every project', async () => {
@@ -191,6 +193,7 @@ describe('the required keys are the same list in every mode', () => {
           APP_DB_PASSWORD: 'app-db',
           BETTER_AUTH_SECRET: 'auth',
           REPL_PASSWORD: 'repl',
+          REDIS_PASSWORD: 'redis',
           SITE_URL: 'http://localhost:5173',
           ADMIN_EMAIL: 'admin@example.com',
           ADMIN_PASSWORD: 'admin',
@@ -230,7 +233,7 @@ describe('the required keys are the same list in every mode', () => {
     const required = requiredSecretKeys().filter(({ key }) => !DEPLOY_WRITES.has(key));
     // The walk finds the references it is for.
     expect(required.map(({ key }) => key)).toEqual(
-      expect.arrayContaining(['APP_DB_PASSWORD', 'DB_PASSWORD']),
+      expect.arrayContaining(['APP_DB_PASSWORD', 'DB_PASSWORD', 'REDIS_PASSWORD']),
     );
     for (const { key, file } of required) {
       expect(DEPLOY_REQUIRED_ENV, `${key}, required by carbon/k8s/base/${file}`).toContain(key);

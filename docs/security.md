@@ -176,10 +176,9 @@ The same steps rotate `DIGITALOCEAN_API_TOKEN`, `LINODE_API_TOKEN`, `VULTR_API_T
 
 #### `REDIS_PASSWORD`
 
-1. Generate (same command as `DB_PASSWORD`).
-2. `CONFIG SET requirepass '…' && CONFIG REWRITE` inside the Redis container.
-3. Update `REDIS_PASSWORD` / `REDIS_URL` in `.env.local`.
-4. `sh vc-compose restart app` on the server (or `kubectl rollout restart deployment/app -n carbon8`).
+1. Generate (same command as `DB_PASSWORD`) and set `REDIS_PASSWORD` in `.env` and `.env.local`.
+2. k8s: `carbon8 deploy <env>` (the app picks up the new `REDIS_URL`), then `kubectl -n carbon8 rollout restart deployment/redis`. It holds only rate limit counters, so nothing is lost.
+3. compose with the add-on: `carbon8 deploy <env>`, which restarts Redis and the app with the new password.
 
 ### Access control
 

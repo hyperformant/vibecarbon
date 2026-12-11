@@ -122,7 +122,7 @@ describe('raiseReplicasTo', () => {
 describe('the Deployments Flux applies declare no count', () => {
   it.each([
     'carbon/k8s/base/app/deployment.yaml',
-    'services/redis/k8s/deployment.yaml',
+    'carbon/k8s/base/redis/deployment.yaml',
     'services/metabase/k8s/deployment.yaml',
     'services/n8n/k8s/deployment.yaml',
   ])('%s', (file) => {

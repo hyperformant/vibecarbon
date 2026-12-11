@@ -1847,8 +1847,10 @@ export async function runLifecycle(
               const hello = await ssh('echo "ssh-ok" && docker ps 2>&1 | head -25');
               console.log(`${tag} [diag] ssh+docker:\n${hello || '(empty)'}`);
 
+              // Traefik's API answers only at https://<domain>/admin/traefik/api/ behind
+              // admin auth (no :8080 entrypoint); its routers all come from this file.
               const routers = await ssh(
-                `curl -s http://localhost:8080/api/http/routers 2>/dev/null | python3 -c "import sys,json;[print(r.get('name','?'),r.get('rule','?')[:60]) for r in json.load(sys.stdin)]" 2>/dev/null || echo "traefik API unavailable"`,
+                `cd ${d} && grep -v '^#' volumes/traefik/carbon8-routes.yml | python3 -c "import sys,json;[print(n,r.get('rule','?')[:60]) for n,r in json.load(sys.stdin)['http']['routers'].items()]" 2>/dev/null || echo "no rendered traefik routes"`,
               );
               console.log(`${tag} [diag] traefik routers:\n${routers}`);
 

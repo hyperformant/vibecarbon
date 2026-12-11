@@ -372,21 +372,18 @@ async function addService(serviceName, options) {
     }
   }
 
-  // Informed consent for a standalone Redis add: out of the box the app's only
-  // Redis consumer is the distributed rate-limit store, which matters when the
-  // app runs multiple replicas (Kubernetes tiers). On single-server Compose
-  // the built-in in-memory limiter is equivalent, so a solo Redis mostly costs
-  // RAM unless the operator plans to use it from their own code (REDIS_URL is
-  // wired into the app). Skipped for dependency installs (n8n) and under -y.
+  // Informed consent for a standalone Redis add: k8s deploys run Redis already
+  // (k8s/base/redis/), so this add only reaches compose and local dev, where
+  // one app copy counts its rate limits exactly in memory. Skipped for
+  // dependency installs and under -y.
   if (serviceName === 'redis' && !options.asDependency && !options.yes) {
     p.note(
       [
-        'Out of the box, Redis backs one thing: distributed rate limiting,',
-        'which matters when the app runs multiple replicas (Kubernetes tiers).',
-        'On single-server Compose deploys, the built-in in-memory limiter is',
-        'equivalent (counters reset on redeploy), and Redis adds ~40MB RAM on',
-        'your server. Add it now if you are heading to Kubernetes or plan to',
-        'use Redis in your own code (REDIS_URL is wired into the app).',
+        'k8s deploys already run Redis, and every copy of the app shares',
+        'its rate limit counters there. This adds it to compose and local dev,',
+        'where the one app copy counts its limits exactly without it.',
+        'Add it if you plan to use Redis in your own code (REDIS_URL is',
+        'wired into the app). It adds about 40 MB of RAM on your server.',
       ].join('\n'),
       'What Redis does here',
     );
@@ -524,7 +521,7 @@ const LOCAL_FEATURES = [
   },
   { name: 'n8n', description: 'Workflow automation platform', status: 'parked' },
   { name: 'metabase', description: 'Business intelligence and analytics', status: 'parked' },
-  { name: 'redis', description: 'Shared rate limiting, caching and queues' },
+  { name: 'redis', description: 'Redis for compose and local dev (built in on k8s)' },
 ];
 
 // External services were previously listed here (CI/CD via GitHub Actions);

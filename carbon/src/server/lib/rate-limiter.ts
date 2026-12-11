@@ -153,9 +153,9 @@ class HybridStore implements RateLimitStore {
     if (redisUrl) {
       this.redisStore = new RedisStore(redisUrl);
     } else if (env.NODE_ENV === 'production') {
-      logger.warn(
-        'REDIS_URL not configured. Rate limiting uses in-memory store which does not scale across multiple instances. ' +
-          'For production with multiple replicas, configure Redis: carbon8 add redis'
+      // Compose runs one app copy, where this is exact; every k8s deploy sets REDIS_URL.
+      logger.info(
+        'REDIS_URL not set: rate limits are counted in memory, exact while one app copy runs'
       );
     }
   }

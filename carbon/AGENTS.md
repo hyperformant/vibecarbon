@@ -7,7 +7,7 @@ Guidance for AI coding agents working on this codebase. The **Security Rules** s
 - **Frontend**: React 19, Vite, React Router, TanStack Query, Shadcn UI, Launch UI, Tailwind CSS v4, i18next
 - **Backend**: Hono (lightweight Node.js framework), Pino logger, Zod validation, nodemailer (SMTP email)
 - **Auth/Database**: In-process auth (Better Auth, `src/server/auth/`) on your own PostgreSQL 17 (pg_cron, WAL-G backups); the API server queries Postgres directly with Drizzle ORM (node-postgres); file uploads go to S3 object storage via presigned URLs
-- **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools); extras (Redis) arrive through `carbon8 add`
+- **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools). Redis is built in on k8s, so every app copy shares its rate limit counters; on compose it arrives through `carbon8 add redis`
 - **Billing**: Multi-provider with Stripe, Paddle, Polar (subscriptions, checkout, webhooks, plan gating)
 - **Content**: MDX (blog, changelog, docs) with remark/rehype plugins
 - **Tooling**: Biome (lint/format), TypeScript, esbuild, Vitest

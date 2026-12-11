@@ -180,12 +180,15 @@ describe('renderK8sBase raises the db and the add-on claims under k8s/base', () 
   const base = () => {
     const root = createTempDir('vc-volume-floor-base-');
     mkdirSync(join(root, 'db'), { recursive: true });
-    mkdirSync(join(root, 'redis'), { recursive: true });
+    mkdirSync(join(root, 'metabase'), { recursive: true });
     writeFileSync(
       join(root, 'db', 'statefulset.yaml'),
       readRepoFile('carbon/k8s/base/db/statefulset.yaml'),
     );
-    writeFileSync(join(root, 'redis', 'pvc.yaml'), readRepoFile('services/redis/k8s/pvc.yaml'));
+    writeFileSync(
+      join(root, 'metabase', 'pvc.yaml'),
+      readRepoFile('services/metabase/k8s/pvc.yaml'),
+    );
     return root;
   };
   const values = () =>
@@ -198,11 +201,11 @@ describe('renderK8sBase raises the db and the add-on claims under k8s/base', () 
   it.each([
     [0, ['1Gi']],
     [10, ['10Gi']],
-  ] as const)('floor %i', (minVolumeGi, redis) => {
+  ] as const)('floor %i', (minVolumeGi, addon) => {
     const out = adoptTempDir(
       renderK8sBase(base(), values(), undefined, TLS, { minVolumeGi: minVolumeGi }),
     );
-    expect(requests(readFileSync(join(out, 'redis', 'pvc.yaml'), 'utf-8'))).toEqual(redis);
+    expect(requests(readFileSync(join(out, 'metabase', 'pvc.yaml'), 'utf-8'))).toEqual(addon);
     expect(requests(readFileSync(join(out, 'db', 'statefulset.yaml'), 'utf-8'))).toEqual(['10Gi']);
   });
 });

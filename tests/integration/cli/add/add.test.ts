@@ -10,6 +10,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -261,17 +262,20 @@ describe('carbon8 add', () => {
       }
     });
 
-    it('add redis installs its k8s manifests from the packaged template (default, no -online)', () => {
-      // Proves the root-cause fix: the default (packaged) install path copies
-      // directory assets such as k8s/. Previously the online default threw
-      // "Directory installation requires file listing in manifest".
+    it('add redis writes compose and leaves k8s alone: k8s/base has Redis from create', () => {
       destroyRealProject(project);
       project = realProject();
+      const k8sFiles = () =>
+        readdirSync(join(project, 'k8s'), { recursive: true }).map((f) => {
+          const path = join(project, 'k8s', String(f));
+          return statSync(path).isFile() ? `${f}:${readFileSync(path, 'utf-8')}` : String(f);
+        });
+      const before = k8sFiles();
+      expect(existsSync(join(project, 'k8s/base/redis/deployment.yaml'))).toBe(true);
       const r = runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 });
       assertSuccess(r);
-      expect(existsSync(join(project, 'k8s/base/redis/kustomization.yaml'))).toBe(true);
-      const baseKust = readFileSync(join(project, 'k8s/base/kustomization.yaml'), 'utf-8');
-      expect(baseKust).toContain('redis/');
+      expect(k8sFiles()).toEqual(before);
+      expect(existsSync(join(project, 'docker-compose.redis.yml'))).toBe(true);
       // Prod overlay installs too — it drops the dev host-port publish so prod
       // never binds redis on the host (defense-in-depth behind the firewall).
       //

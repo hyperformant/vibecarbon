@@ -291,7 +291,7 @@
 - HSTS in production (1 year, includeSubDomains)
 - CORS strict origin allowlist with credentials support
 - Rate limiting (three tiers: 100/500/1000 req/min by route prefix)
-  - Hybrid store: Redis (distributed) with automatic in-memory fallback
+  - Shared across app copies through Redis on k8s (built in); in memory on compose, where one copy runs, and whenever Redis is down
   - Rate limit headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
   - IP extraction: `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`
 - Request body size limit (10 MB, returns 413)
@@ -461,11 +461,9 @@
 
 ## Optional Add-ons
 
-- **Redis**: in-memory cache and sessions
-  - Docker Compose + Kubernetes manifests
-  - Auto-generated password
+- **Redis** on compose and local dev (built in on k8s, where it backs the shared rate limits)
+  - Docker Compose overlay; the password is generated when the project is created
   - `ioredis` pre-installed in template
-  - Used by rate limiter for distributed deployments
 - **CI/CD**: GitHub Actions workflow generation with ghcr.io image registry
 - Add-ons fetched from GitHub at runtime or bundled locally (offline/air-gapped mode)
 - Fuzzy matching with Levenshtein distance for typo correction on unknown feature names

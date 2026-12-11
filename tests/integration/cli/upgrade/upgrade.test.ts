@@ -694,19 +694,6 @@ describe('carbon8 upgrade after configure cicd', () => {
     expect(JSON.parse(read('.carbon8.json')).github).toEqual({ owner: OWNER, repo: 'test-app' });
   });
 
-  it('a GitOps project with an add-on that keeps a volume gets no Flux warning', () => {
-    // The add-on's claim names {{K8S_STORAGE_CLASS}}, which the CLI's deploy
-    // renders per cluster; the cluster file leaves every claim to it. Before
-    // that, upgrade warned on every run and could never clear it.
-    configureCicd();
-    assertSuccess(runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
-    const r = runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 });
-    if (r.exitCode === null) throw new Error(`upgrade timed out:\n${r.stderr}`);
-    assertSuccess(r);
-    expect(read('k8s/base/kustomization.yaml')).toContain('  - redis/\n');
-    expect(r.stdout + r.stderr).not.toMatch(/would reach the cluster/);
-  });
-
   it("names the way out for a token no cluster file strips: the token's own file", () => {
     configureCicd();
     const app = 'k8s/base/app/deployment.yaml';
@@ -767,72 +754,5 @@ describe('carbon8 upgrade after configure cicd', () => {
     expect(read(BUILD_YML)).toBe(theirs);
     expect(read(`${BUILD_YML}.upgrade-new`)).toBe(readRepoFile('carbon', BUILD_YML));
     expect(existsSync(join(project, `${BUILD_YML}.upgrade-backup`))).toBe(false);
-  });
-});
-
-// The same trap from `carbon8 add`: it lists the add-on in
-// k8s/base/kustomization.yaml, so upgrade read the file as the user's once
-// the template moved, and Replace (the interactive default) wrote the
-// template's copy without the entry. Flux prunes what leaves its build, so
-// the add-on went with it.
-describe('carbon8 upgrade after carbon8 add', () => {
-  const REL = 'k8s/base/kustomization.yaml';
-  let project: string;
-  beforeEach(() => {
-    project = realProject();
-  });
-  afterEach(() => {
-    destroyRealProject(project);
-  });
-
-  it('-y replaces a base kustomization only add edited, and keeps the add-on entry', () => {
-    assertSuccess(runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
-    const path = join(project, REL);
-    expect(readFileSync(path, 'utf-8')).toContain('  - redis/\n');
-
-    // As if the project came from an older template: the stored checksum is
-    // of that older file, and add's entry sits on top of it.
-    const older = (text: string) => text.replace('labels:', '# older template\nlabels:');
-    writeFileSync(path, older(readFileSync(path, 'utf-8')));
-    const configPath = join(project, '.carbon8.json');
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-    config.fileChecksums[REL] = hashContent(older(readRepoFile('carbon', REL)));
-    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-
-    const r = runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 });
-    if (r.exitCode === null) throw new Error(`upgrade timed out:\n${r.stderr}`);
-    assertSuccess(r);
-
-    const after = readFileSync(path, 'utf-8');
-    expect(after).not.toContain('# older template');
-    expect(after).toContain('  - traefik/\n  - redis/\n\nlabels:');
-    expect(existsSync(`${path}.upgrade-new`)).toBe(false);
-    // Recorded without add's entry, like create recorded it.
-    expect(JSON.parse(readFileSync(configPath, 'utf-8')).fileChecksums[REL]).toBe(
-      hashContent(readRepoFile('carbon', REL)),
-    );
-  });
-
-  it('-y keeps a base kustomization the user took the add-on entry out of', () => {
-    assertSuccess(runCli('add', ['redis', '-y'], { cwd: project, timeoutMs: 30_000 }));
-    const path = join(project, REL);
-    // From an older template, with redis taken back out of Flux's build by
-    // hand: the older template's file exactly, which is no reason to read it
-    // as untouched. add's entry is missing, and that is the user's edit.
-    const older = (text: string) => text.replace('labels:', '# older template\nlabels:');
-    const theirs = older(readRepoFile('carbon', REL));
-    expect(readFileSync(path, 'utf-8')).toContain('  - redis/\n');
-    writeFileSync(path, theirs);
-    const configPath = join(project, '.carbon8.json');
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-    config.fileChecksums[REL] = hashContent(theirs);
-    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-
-    const r = runCli('upgrade', ['-y'], { cwd: project, timeoutMs: 120_000 });
-    if (r.exitCode === null) throw new Error(`upgrade timed out:\n${r.stderr}`);
-    assertSuccess(r);
-
-    expect(readFileSync(path, 'utf-8')).toBe(theirs);
-    expect(readFileSync(`${path}.upgrade-new`, 'utf-8')).toContain('  - redis/\n');
   });
 });

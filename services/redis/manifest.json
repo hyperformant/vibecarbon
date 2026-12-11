@@ -9,12 +9,7 @@
     "compose/docker-compose.yml": "docker-compose.redis.yml",
     "compose/docker-compose.prod.yml": "docker-compose.redis.prod.yml",
     "compose/docker-compose.override.yml": "docker-compose.redis.override.yml",
-    "k8s/": "k8s/base/redis/",
     "docs/integration.md": "redis-integration.md"
-  },
-
-  "envVars": {
-    "REDIS_PASSWORD": { "generate": "password", "length": 32 }
   },
 
   "standby": {
@@ -26,10 +21,6 @@
     "k8s": [
       { "kind": "Deployment", "name": "redis", "namespace": "carbon8" }
     ]
-  },
-
-  "kustomization": {
-    "entry": "redis/"
   },
 
   "credentials": {

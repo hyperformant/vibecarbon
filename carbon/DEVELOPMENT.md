@@ -122,7 +122,7 @@ cd test-app && npm run dev:start
 
 > Optional services (redis) are installed on
 > demand with `carbon8 add <service>`; their compose overlays and config
-> files only appear after that.
+> files only appear after that. On k8s, Redis is part of `k8s/base/`.
 
 ### Volume Config Files
 

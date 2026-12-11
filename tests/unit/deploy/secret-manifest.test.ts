@@ -134,21 +134,6 @@ describe('a key the app no longer has is absent from its manifest', () => {
   });
   const base = { BETTER_AUTH_SECRET: 'x', DB_PASSWORD: 'y', REDIS_PASSWORD: 'vctest-redis' };
 
-  // `carbon8 remove redis` writes REDIS_ENABLED=false and leaves the
-  // password (tests/integration/cli/remove/remove.test.ts drives the command).
-  it('remove redis: REDIS_URL leaves the app Secret, and REDIS_PASSWORD stays in the infra one', () => {
-    const on = render({ ...base, REDIS_ENABLED: 'true' });
-    expect(on.app.REDIS_URL).toBe('redis://:vctest-redis@redis:6379');
-    expect(on.infra.REDIS_PASSWORD).toBe('vctest-redis');
-    const off = render({ ...base, REDIS_ENABLED: 'false' });
-    expect(Object.keys(off.app)).not.toContain('REDIS_URL');
-    // The password follows the file, like every add-on password: the
-    // Deployment a CLI-applied deploy leaves behind requires it.
-    expect(off.infra.REDIS_PASSWORD).toBe('vctest-redis');
-    // The flag itself stays, as an explicit false.
-    expect(off.app.REDIS_ENABLED).toBe('false');
-  });
-
   it('a cleared optional key is left out, not written empty', () => {
     const set = render({
       ...base,

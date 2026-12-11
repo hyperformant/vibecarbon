@@ -239,39 +239,17 @@ Each app replica holds at most 10. Many idle connections from one client usually
 
 ## Rate Limiting Considerations
 
-The API server includes built-in rate limiting (100 requests/minute per IP). This uses an in-memory store which works well for:
-- Single-server deployments
-- Development and testing
+The API server rate limits by IP (100 requests a minute on most routes).
 
-### Horizontal Scaling Limitation
+- **k8s and k8s-ha** run 2 to 10 copies of the app, so Redis is built in
+  (`k8s/base/redis/`) and every copy counts against the same limit. Nothing to
+  turn on. The counters live only in memory: a Redis restart clears them, and
+  a k8s-ha standby starts with empty counters after a failover.
+- **compose** runs one copy of the app, which counts its limits exactly in its
+  own memory. `carbon8 add redis` adds Redis there if your own code wants it.
 
-When running multiple API instances (Kubernetes deployments), the in-memory rate limiter does not share state across pods. This means:
-- Each pod tracks its own request counts
-- Users could potentially make 100 * N requests/minute (where N = number of pods)
-
-### Solutions for Multi-Instance Deployments
-
-**Option 1: Use Traefik Rate Limiting (Recommended)**
-Configure rate limiting at the ingress level in `volumes/traefik/middlewares.yml`:
-```yaml
-http:
-  middlewares:
-    rate-limit:
-      rateLimit:
-        average: 100
-        burst: 200
-        period: 1m
-```
-
-**Option 2: Add Redis for Shared State**
-Add the Redis service and configure the rate limiter to use it:
-```bash
-carbon8 add redis
-```
-Then update the rate limiter configuration to use Redis as the backing store.
-
-**Option 3: External Rate Limiting**
-Use Cloudflare Rate Limiting rules if using Cloudflare for DNS/CDN.
+If Redis is down, the app keeps serving and counts in its own memory until it
+is back.
 
 ## Best Practices
 

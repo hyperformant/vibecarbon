@@ -129,7 +129,7 @@ describe('fluxPlaceholders', () => {
   });
 
   it("a project with the add-ons that join k8s/base: Flux builds no token (their claims are the deploy's)", () => {
-    expect(BASE_ADDONS.length).toBeGreaterThan(2);
+    expect(BASE_ADDONS.length).toBeGreaterThan(1);
     const dir = withBaseAddons(createdProject());
     expect(fluxPlaceholders(dir)).toEqual([]);
     // Nor does it declare a pod count anywhere Flux applies: those are the
@@ -151,7 +151,7 @@ describe('fluxPlaceholders', () => {
       .filter((f) => /^kind: PersistentVolumeClaim$/m.test(readFileSync(f, 'utf-8')))
       .map((f) => relative(dir, f))
       .sort();
-    expect(claims.length).toBeGreaterThan(2);
+    expect(claims.length).toBeGreaterThan(1);
     edit(dir, PRIMARY, (t) => t.replace(CLAIM_STRIP, ''));
     const byFile = (a: { file: string }, b: { file: string }) => a.file.localeCompare(b.file);
     expect(fluxPlaceholders(dir).sort(byFile)).toEqual(

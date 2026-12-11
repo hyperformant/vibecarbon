@@ -6,7 +6,7 @@ Guidance for AI coding agents working on this repository.
 
 ## Project Overview
 
-Carbon8 is a CLI tool, MIT licensed, that generates production-ready software applications with Hono + Vite + React 19 on its own Postgres 17 (Better Auth for sign-in, Drizzle for data, Traefik at the edge; extras such as Redis arrive through `carbon8 add`). The repository contains:
+Carbon8 is a CLI tool, MIT licensed, that generates production-ready software applications with Hono + Vite + React 19 on its own Postgres 17 (Better Auth for sign-in, Drizzle for data, Traefik at the edge; Redis for shared rate limits on k8s; extras arrive through `carbon8 add`). The repository contains:
 
 1. **CLI tools** (`src/`): `cli.js` (entry point) + command modules (`next.js`, `create.js`, `up.js`, `down.js`, `status.js`, `reset.js`, `add.js`, `remove.js`, `configure.js`, `upgrade.js`, `telemetry.js`, `deploy.js`, `destroy.js`, `backup.js`, `restore.js`, `failover.js`, `scale.js`, `update.js`, `shell.js`, `diagnose.js`, `console.js`, `access.js`)
 2. **Template directory** (`carbon/`): The complete template that gets copied and configured when users run `carbon8 create`

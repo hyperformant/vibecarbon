@@ -173,6 +173,8 @@ describe('Routing: the app is the only public data path', () => {
     'Deployment/app',
     'Deployment/cluster-autoscaler',
     'Deployment/local-registry',
+    // The rate limit counters every app copy shares; reachable only from the app.
+    'Deployment/redis',
     // HA only: the hostNetwork socat relay that carries replication over
     // the WireGuard tunnel (wg0 to the db's loopback hostPort). No
     // Service, no ingress, nothing public.

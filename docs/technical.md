@@ -24,7 +24,7 @@ Complete technical reference for developing with Carbon8.
 | Layer | Technologies | Description |
 |-------|--------------|-------------|
 | **HA/Failover** | Postgres streaming replication | Manual failover, two regions. k8s-ha: pilot-light standby (2-node idle floor, cold app tier, IaC worker provisioning at failover, convergent role reconciliation via deploy). compose-ha: always-warm two-VPS standby, its own failover path |
-| **Cache** | Redis | Shared rate-limit counters across app replicas, plus a cache or queue you build on it (`carbon8 add redis`) |
+| **Cache** | Redis | Rate limit counters shared by every app copy. Built in on k8s and k8s-ha (2 to 10 app copies); on compose, `carbon8 add redis`. Not replicated between k8s-ha regions: the standby's counters start empty after a failover |
 
 ---
 

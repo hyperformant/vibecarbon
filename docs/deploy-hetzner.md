@@ -352,7 +352,7 @@ app-tier capacity before promoting.
 The k8s-ha standby region is deployed as a minimal, cost-optimized replica:
 - **Idle floor: 2 nodes**, a master (control plane, ingress, replication gateway) and a dedicated database node (the streaming replica database)
 - **Cold app tier:** All app-tier workloads are at `replicas: 0` (the app and cluster-autoscaler)
-- **Add-ons held at zero:** every installed add-on (Redis) is scaled to zero with the app tier; failover scales Redis back up with the app
+- **Redis held at zero:** Redis (built in on k8s) is scaled to zero with the app tier; failover scales it back up with the app, with empty rate limit counters
 - **Reseeded at deploy:** Every deploy reseeds the standby database from the primary once both clusters are up, then verifies it is streaming. There is no first-boot seed
 - **Workers provisioned at failover time** via the IaC layer, not idling in advance
 
