@@ -48,7 +48,7 @@ import {
 } from '../checks/deploy-budget.js';
 import { resolveAuthoritativeA, runDnsFailoverFlipCheck } from '../checks/dns-flip.js';
 import { runObservabilityChecks } from '../checks/feature-observability.js';
-import { runRedisChecks } from '../checks/feature-redis.js';
+import { runRedisChecks, withBuiltInRedis } from '../checks/feature-redis.js';
 import { runFrontendSmokeChecks } from '../checks/frontend-smoke.js';
 import { waitForGrafanaReady } from '../checks/grafana-ready.js';
 import {
@@ -1793,7 +1793,7 @@ export async function runLifecycle(
           allResults.push(...obsResults);
         }
 
-        if (config.features.includes('redis')) {
+        if (withBuiltInRedis(config.mode, config.features).includes('redis')) {
           const firstIp = sshCheckMasterIp;
           const redisResults = await runRedisChecks(
             config.domain,
@@ -1805,13 +1805,13 @@ export async function runLifecycle(
           allResults.push(...redisResults);
         }
 
-        // Diagnostic: if subdomain checks failed, SSH into server and dump Traefik state
-        const subdomainFails = allResults.filter(
+        // Diagnostic: if observability checks failed, SSH into server and dump Traefik state
+        const observabilityFails = allResults.filter(
           (r) =>
             r.status === 'fail' &&
             (OBSERVABILITY_CHECK_NAMES as readonly string[]).includes(r.checkName),
         );
-        if (subdomainFails.length > 0 && serverIps[0] && sshKeyPath) {
+        if (observabilityFails.length > 0 && serverIps[0] && sshKeyPath) {
           try {
             const ip = serverIps[0];
             const key = sshKeyPath;

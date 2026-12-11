@@ -166,8 +166,8 @@ const HELP_TITLES: Array<{ command: string; title: string; also?: string[] }> = 
   },
   {
     command: 'add',
-    title: 'Carbon8 Add - Add features (observability, redis)',
-    also: ['observability'],
+    title: 'Carbon8 Add - Add features (redis)',
+    also: ['Redis for compose and local dev (built in on k8s)'],
   },
   { command: 'backup', title: 'Carbon8 Backup - Create or list database backups' },
   {

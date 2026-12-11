@@ -204,8 +204,9 @@ describe('the add-on flags reach the app on k8s, on or off', () => {
       expect(buildAppSecretData({ envLocal: { [key]: value } })[key]).toBe(value);
     }
     // The server answers with the name `add` knows the add-on by.
-    expect(readRepoFile('carbon/src/server/routes/_internal/services-status.ts')).toContain(
-      `${addon}: process.env.${key},`,
+    // (Redis's flag decides only off k8s, where every deploy runs it.)
+    expect(readRepoFile('carbon/src/server/routes/_internal/services-status.ts')).toMatch(
+      new RegExp(`\\b${addon}: (isKubernetes \\? 'true' : )?process\\.env\\.${key},`),
     );
   });
 });

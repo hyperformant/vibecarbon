@@ -244,7 +244,9 @@ The API server rate limits by IP (100 requests a minute on most routes).
 - **k8s and k8s-ha** run 2 to 10 copies of the app, so Redis is built in
   (`k8s/base/redis/`) and every copy counts against the same limit. Nothing to
   turn on. The counters live only in memory: a Redis restart clears them, and
-  a k8s-ha standby starts with empty counters after a failover.
+  a k8s-ha standby starts with empty counters after a failover. Redis holds
+  at most 384 MB, then drops the least recently used keys: a flood of new
+  client addresses pushes out idle counters first, not those of active clients.
 - **compose** runs one copy of the app, which counts its limits exactly in its
   own memory. `carbon8 add redis` adds Redis there if your own code wants it.
 

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { renderBundle } from '../../../src/lib/deploy/bundle.js';
 import { buildAppSecretData, buildInfraSecretData } from '../../../src/lib/deploy/k8s/k3s.js';
 import { parseDotenv } from '../../../src/lib/dotenv.js';
@@ -58,6 +59,23 @@ describe('redis on k8s: built in', () => {
     );
     expect(redis).toMatch(/secretKeyRef:\s+name: carbon8-infra-secrets\s+key: REDIS_PASSWORD\s*$/m);
     expect(redis).not.toMatch(/optional:/);
+  });
+});
+
+// Rate limit keys are one per client address, so their count is the client's
+// to choose: Redis evicts the idlest key at its own ceiling rather than being
+// OOM-killed at the container's, which would reset every counter at once.
+describe('redis on k8s: a memory ceiling below the container limit', () => {
+  it('runs with --maxmemory at most 75% of the memory limit, evicting by LRU', () => {
+    const doc = parse(
+      readFileSync(join(process.cwd(), 'carbon/k8s/base/redis/deployment.yaml'), 'utf-8'),
+    );
+    const [redis] = doc.spec.template.spec.containers;
+    const arg = (name: string) => redis.command[redis.command.indexOf(name) + 1];
+    const mib = (v: string) => Number(/^(\d+)(?:mb|Mi)$/.exec(v)?.[1]);
+    expect(arg('--maxmemory-policy')).toBe('allkeys-lru');
+    expect(mib(arg('--maxmemory'))).toBeGreaterThan(0);
+    expect(mib(arg('--maxmemory'))).toBeLessThanOrEqual(mib(redis.resources.limits.memory) * 0.75);
   });
 });
 

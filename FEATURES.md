@@ -304,7 +304,7 @@
   - `SECURITY DEFINER` + `SET search_path = ''` on all helper functions
 - Privilege separation: `withUserDb` (RLS as `app_user`) for user queries, `adminDb` only in census-listed files
 - Billing webhook signature verification before processing (Stripe HMAC, Paddle HMAC-SHA256, Polar HMAC-SHA256 with timing-safe comparison)
-- Traefik ForwardAuth for infrastructure services (Traefik dashboard, Grafana)
+- Traefik ForwardAuth for infrastructure services (the Traefik dashboard and any admin add-on)
   - Role-based access: `super-admin-auth` middleware requires `super_admin` role to access all admin services
   - Validated redirect URLs (protocol allowlist prevents open redirects)
 - One public origin: Traefik routes every public path to the app, and the database has no public port

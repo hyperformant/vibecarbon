@@ -286,10 +286,10 @@ carbon8 remove redis
 carbon8 remove redis -force
 ```
 
-Service data (volumes, databases) is preserved; only deployment configs
-(Docker / k8s manifests) are removed. The feature's flag
-(`REDIS_ENABLED`) becomes `false`, so after the next
-deploy the app stops linking to it.
+Service data (volumes, databases) is preserved; only the files `add` wrote
+are removed. The feature's flag (`REDIS_ENABLED`) becomes `false`, so after
+the next compose deploy the Services panel stops listing it. On k8s and
+k8s-ha Redis stays: it is built in.
 
 {/* BEGIN GENERATED: flags remove */}
 | Flag | Description |

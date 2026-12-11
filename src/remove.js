@@ -123,6 +123,28 @@ function removeDirectory(dirPath) {
 // REMOVE SERVICE
 // ============================================================================
 
+/**
+ * The add-on's manifest, which names the files to remove. A failed -online
+ * fetch falls back to the packaged copy, as `add` does. With neither it is
+ * null and nothing is guessed: a guessed path can be one the template owns
+ * (k8s/base/redis/ is built in on k8s).
+ * @param {string} serviceName
+ * @param {boolean} offline
+ */
+export async function readServiceManifest(serviceName, offline) {
+  try {
+    return await fetchServiceManifest(serviceName, offline);
+  } catch (error) {
+    if (offline) return null;
+    p.log.warn(`Could not fetch service manifest: ${error.message}`);
+  }
+  try {
+    return await fetchServiceManifest(serviceName, true);
+  } catch {
+    return null;
+  }
+}
+
 async function removeService(serviceName, options) {
   const { force } = options;
   // Default to the packaged service definitions (mirrors `add`); `-online`
@@ -137,22 +159,13 @@ async function removeService(serviceName, options) {
     return false;
   }
 
-  // Fetch service manifest to know what files to remove
-  let serviceManifest;
-  try {
-    serviceManifest = await fetchServiceManifest(serviceName, offline);
-  } catch (error) {
-    // If we can't fetch the manifest, try to remove based on conventions
-    p.log.warn(`Could not fetch service manifest: ${error.message}`);
-    p.log.info('Attempting removal based on conventions...');
-    serviceManifest = {
-      name: serviceName,
-      files: {
-        'compose/docker-compose.yml': `docker-compose.${serviceName}.yml`,
-        'k8s/': `k8s/base/${serviceName}/`,
-      },
-      kustomization: { entry: `${serviceName}/` },
-    };
+  const serviceManifest = await readServiceManifest(serviceName, offline);
+  if (!serviceManifest) {
+    p.log.error(
+      `Nothing was removed: this carbon8 does not know which files "${serviceName}" owns.`,
+    );
+    p.log.info(`delete its files by hand, then drop services.${serviceName} from .carbon8.json`);
+    return false;
   }
 
   // Confirm removal

@@ -352,7 +352,8 @@ async function getEnabledServices(): Promise<{
  */
 function enabledAddons(): string[] {
   const flags: Record<string, string | undefined> = {
-    redis: process.env.REDIS_ENABLED,
+    // Every k8s deploy runs Redis; on compose it is the add-on.
+    redis: isKubernetes ? 'true' : process.env.REDIS_ENABLED,
     n8n: process.env.N8N_ENABLED,
     metabase: process.env.METABASE_ENABLED,
     observability: process.env.OBSERVABILITY_ENABLED,

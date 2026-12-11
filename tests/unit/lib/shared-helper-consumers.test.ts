@@ -277,7 +277,7 @@ const REGISTRY = [
       'tests/e2e/checks/config-canary.ts', // 30 s; the poll reads the thrown message
       'tests/e2e/checks/backup-evidence.ts', // 60 s; sshFailureReason reads the thrown error
       'tests/e2e/checks/feature-redis.ts', // 10 s; PING, SET, GET, DEL
-      'tests/e2e/scenarios/_run-lifecycle.ts', // the subdomain failure's diagnostics
+      'tests/e2e/scenarios/_run-lifecycle.ts', // the observability failure's diagnostics
     ],
     deepTests: ['tests/unit/e2e/checks-ssh-exec.test.ts'],
   },

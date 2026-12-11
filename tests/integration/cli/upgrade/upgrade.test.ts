@@ -310,12 +310,12 @@ describe('carbon8 upgrade', () => {
   );
 
   function projectWithOwnSecurityTest(dir: string) {
-    assertSuccess(runCli('add', ['observability', '-y'], { cwd: dir, timeoutMs: 60_000 }));
-    rmSync(join(dir, DECLARATION));
     writeFileSync(join(dir, SECURITY_TEST), `${OLD_SECURITY_TEST}// my own check\n`);
     writeFileSync(join(dir, K8S_HELPER), '// my own helper\n');
     const configPath = join(dir, '.carbon8.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+    // Observability is parked, so `add` refuses it: installed earlier, with its declaration gone.
+    config.services = { ...(config.services ?? {}), observability: { version: '1.0.0' } };
     for (const rel of [SECURITY_TEST, K8S_HELPER, DECLARATION]) delete config.fileChecksums?.[rel];
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
   }

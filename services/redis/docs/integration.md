@@ -115,7 +115,9 @@ URL-safe) and `carbon8 add redis` sets `REDIS_ENABLED=true`.
 env, or `carbon8-app-secrets` on k8s); read it via `env.REDIS_URL` in server
 code.
 
-On k8s the built-in Redis keeps nothing on disk: a restart empties it.
+On k8s the built-in Redis keeps nothing on disk: a restart empties it. It
+holds at most 384 MB, then drops the least recently used keys, so keep only
+data there that you can lose.
 
 ## Docker Commands
 

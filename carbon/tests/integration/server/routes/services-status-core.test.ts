@@ -204,8 +204,16 @@ describe('services status: enabled add-ons', () => {
     }) as unknown as typeof fetch;
     const env = { KUBERNETES_SERVICE_HOST: '10.43.0.1', OBSERVABILITY_ENABLED: 'true' };
     const body = await status(env, down);
-    expect(body.enabledAddons).toEqual(['observability']);
+    expect(body.enabledAddons).toEqual(['redis', 'observability']);
     expect(body.services.find((r) => r.container === 'grafana')?.status).toBe('unhealthy');
+  });
+
+  it('names redis on every k8s deploy, and on compose only while its flag is on', async () => {
+    const k8s = { KUBERNETES_SERVICE_HOST: '10.43.0.1' };
+    expect((await status(k8s)).enabledAddons).toEqual(['redis']);
+    expect((await status({ ...k8s, REDIS_ENABLED: 'false' })).enabledAddons).toEqual(['redis']);
+    expect((await status({ REDIS_ENABLED: 'false' })).enabledAddons).toEqual([]);
+    expect((await status({ REDIS_ENABLED: 'true' })).enabledAddons).toEqual(['redis']);
   });
 
   it('names each add-on by the name `carbon8 add` knows it by', async () => {

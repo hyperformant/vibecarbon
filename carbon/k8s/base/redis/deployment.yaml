@@ -29,6 +29,11 @@ spec:
         - ''
         - --appendonly
         - 'no'
+        # Under the 512Mi limit, so a flood of client keys evicts the idlest counters instead of OOM-killing them all.
+        - --maxmemory
+        - 384mb
+        - --maxmemory-policy
+        - allkeys-lru
         - --requirepass
         - $(REDIS_PASSWORD)
         ports:

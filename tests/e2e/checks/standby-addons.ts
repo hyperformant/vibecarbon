@@ -20,6 +20,7 @@ import {
   k8sFailoverAddonWorkloads,
 } from '../../../src/lib/services/standby-policy.js';
 import type { DeployMode, VerificationResult } from '../scenarios/types.js';
+import { withBuiltInRedis } from './feature-redis.js';
 import { defaultRun, fail, missingHandle, type RemoteRun } from './ha-integrity.js';
 
 const KUBECTL = 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n carbon8';
@@ -178,7 +179,9 @@ export async function checkPromotedAddonsReady(
   },
 ): Promise<VerificationResult> {
   const checkName = 'promoted_addons_ready';
-  const workloads = k8sFailoverAddonWorkloads(enabledAddons(opts.features));
+  const workloads = k8sFailoverAddonWorkloads(
+    enabledAddons(withBuiltInRedis(opts.mode, opts.features)),
+  );
   if (workloads.length === 0) return skip(checkName, 'no add-on enabled');
   const { mode, projectName, primaryIp, sshKeyPath } = opts;
   const missing = missingHandle(primaryIp, sshKeyPath, 'promoted primary');

@@ -1,6 +1,6 @@
 /**
  * Every e2e run is a stock deploy: the app and its database, no add-ons
- * (owner decision 2026-11-15). These tests pin the baseline, how a run's
+ * (owner decision 2026-11-15), plus the Redis every k8s deploy runs. These tests pin the baseline, how a run's
  * feature set is chosen (an absent `--features` is never an override), and
  * that with the stock set every add-on-dependent check is off or skips,
  * never fails, and never reaches for a server.
@@ -129,11 +129,23 @@ describe('with the stock set, every add-on check is off or skips', () => {
       const results = [
         await checkStandbyPrimaryOnlyAbsent({ ...opts, standbyIp: null }),
         await checkPromotedPrimaryOnlyRunning({ ...opts, primaryIp: null }),
-        await checkPromotedAddonsReady({ ...opts, primaryIp: null }),
+        ...(mode === 'compose-ha'
+          ? [await checkPromotedAddonsReady({ ...opts, primaryIp: null })]
+          : []),
         await checkN8nKeyShared({ ...opts, primaryIp: null, standbyIp: null }),
       ];
       for (const r of results) expect(r.status, `${mode} ${r.checkName}`).toBe('skip');
       expect(run).not.toHaveBeenCalled();
     }
+  });
+
+  it('k8s-ha checks its built-in Redis on promotion, so no SSH handle fails it', async () => {
+    const opts = {
+      mode: 'k8s-ha' as const,
+      projectName: 'demo',
+      sshKeyPath: null,
+      features: STOCK,
+    };
+    expect((await checkPromotedAddonsReady({ ...opts, primaryIp: null })).status).toBe('fail');
   });
 });
