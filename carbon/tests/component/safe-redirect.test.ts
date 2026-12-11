@@ -19,6 +19,7 @@ describe('getSafeRedirect', () => {
   it('keeps a path on this site', () => {
     setLocation('https://example.com/login');
     expect(getSafeRedirect('/settings')).toBe('/settings');
+    expect(getSafeRedirect('/admin/users?tab=2#top')).toBe('/admin/users?tab=2#top');
   });
 
   it('keeps the ForwardAuth bounce back to an admin panel on this origin', () => {
@@ -36,6 +37,12 @@ describe('getSafeRedirect', () => {
       'http://example.com/admin/grafana',
       'https://example.com:8443/',
       '//evil.com/',
+      '/\\evil.com',
+      '/\\/evil.com',
+      '\\\\evil.com',
+      '/\t/evil.com',
+      '/\n/evil.com',
+      '/\t\\evil.com',
       'javascript:alert(1)',
     ]) {
       expect(getSafeRedirect(target)).toBe('/dashboard');

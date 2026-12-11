@@ -134,11 +134,14 @@ describe('verify-role', () => {
     expect(back).not.toContain('evil.example');
   });
 
-  it('SECURITY: a forwarded URI that is not a path returns to the site root', async () => {
-    const res = await request({ Accept: 'text/html', 'X-Forwarded-Uri': '//evil.example/x' });
-    const back = decodeURIComponent((res.headers.get('Location') || '').split('redirect=')[1]);
-    expect(new URL(back).pathname).toBe('/');
-    expect(back).not.toContain('evil.example');
+  it('SECURITY: a forwarded URI that is not a path on the app returns to the site root', async () => {
+    for (const uri of ['//evil.example/x', '/\\evil.example/x', '/\t/evil.example/x', '\\\\evil.example', '//[bad']) {
+      const res = await request({ Accept: 'text/html', 'X-Forwarded-Uri': uri });
+      expect(res.status, uri).toBe(302);
+      const back = decodeURIComponent((res.headers.get('Location') || '').split('redirect=')[1]);
+      expect(new URL(back).pathname, uri).toBe('/');
+      expect(back, uri).not.toContain('evil.example');
+    }
   });
 });
 

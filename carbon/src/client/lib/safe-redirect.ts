@@ -9,9 +9,15 @@ export function getSafeRedirect(redirectParam: string | null): string {
   const fallback = '/dashboard';
   if (!redirectParam) return fallback;
 
-  // Relative paths: must start with / and not // (protocol-relative)
-  if (redirectParam.startsWith('/') && !redirectParam.startsWith('//')) {
-    return redirectParam;
+  // A path, resolved the way the browser will: `/\evil.com` and `/<tab>/evil.com` are other origins.
+  if (redirectParam.startsWith('/')) {
+    try {
+      const url = new URL(redirectParam, window.location.origin);
+      if (url.origin === window.location.origin) return url.pathname + url.search + url.hash;
+    } catch {
+      // Invalid URL
+    }
+    return fallback;
   }
 
   // Absolute URLs: this origin only. Every admin panel is a path on it.

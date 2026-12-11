@@ -81,10 +81,11 @@ verifyRoleRoutes.all('/', async (c) => {
     const acceptHeader = c.req.header('Accept') || '';
     if (acceptHeader.includes('text/html')) {
       const forwardedUri = c.req.header('X-Forwarded-Uri') || '/';
-      const path =
-        forwardedUri.startsWith('/') && !forwardedUri.startsWith('//') ? forwardedUri : '/';
       const siteUrl = getValidatedSiteUrl();
-      return c.redirect(`${siteUrl}/login?redirect=${encodeURIComponent(`${siteUrl}${path}`)}`);
+      // Resolved the way the browser will: `//evil.com` and `/\evil.com` are other origins.
+      const back = URL.parse(forwardedUri.startsWith('/') ? forwardedUri : '/', siteUrl);
+      const target = back?.origin === siteUrl ? back.href : `${siteUrl}/`;
+      return c.redirect(`${siteUrl}/login?redirect=${encodeURIComponent(target)}`);
     }
 
     return c.text('Unauthorized', 401);
