@@ -326,7 +326,7 @@ All admin dashboards are protected by a unified Single Sign-On (SSO) system usin
 
 1. **Login via main app** - Sign in at `http://localhost:5173/login` with your admin email/password
 2. **Session cookie set** - Better Auth sets an HttpOnly session cookie on the app's origin
-3. **Open a dashboard** - The admin panel mints a short-lived, parent-domain `vc-admin-token` cookie (a dedicated ForwardAuth token, never the session) for super admins
+3. **Open a dashboard** - The admin panel mints a short-lived `vc-admin-token` cookie, scoped to the app's own host and the names below it, (a dedicated ForwardAuth token, never the session) for super admins
 4. **ForwardAuth validates** - Traefik forwards requests to `/api/_internal/verify-role?role=super_admin`, which accepts only that token
 5. **Access granted** - If valid super admin session, request passes through
 

@@ -4,7 +4,7 @@
 
 ### Production (real domains)
 
-In production, the app and n8n share a parent domain (e.g., `example.com` and `n8n.example.com`). When a super admin opens an admin tool, the app mints a `vc-admin-token` cookie scoped to `domain=.example.com`, so it's sent to all subdomains. It carries a dedicated ForwardAuth token (1 hour, bound to the minting session), never the app's session token. The flow:
+In production, n8n lives one name below the app (e.g., `example.com` and `n8n.example.com`). When a super admin opens an admin tool, the app mints a `vc-admin-token` cookie scoped to the app's own host (`domain=.example.com`), so it's sent to the names below it and never to a parent of the host. It carries a dedicated ForwardAuth token (1 hour, bound to the minting session), never the app's session token. The flow:
 
 1. User visits `n8n.example.com`
 2. Traefik applies `super-admin-auth@file` middleware (ForwardAuth)

@@ -7,8 +7,8 @@ import { session as sessionTable, user as userTable, verification } from '../db/
  * The ForwardAuth credential (`vc-admin-token`): a dedicated, short-lived
  * token, never the session token.
  *
- * The cookie is scoped to the parent domain, so the browser sends it to
- * every admin subdomain, and Traefik passes it on to the tools behind them
+ * The cookie is scoped to the app's own host and the names below it (never
+ * a parent of the host), so the browser sends it to every admin subdomain, and Traefik passes it on to the tools behind them
  * (Grafana, n8n, Metabase). What those tools can see must be worth
  * little: 32 random bytes that only verify-role accepts, live 1 hour, and
  * die with the session they were minted from (sign-out, revocation, ban).

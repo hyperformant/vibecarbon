@@ -1,18 +1,24 @@
+import { isIP } from 'node:net';
+
 /**
- * Parent-domain scope for the ForwardAuth cookie, derived from SITE_URL.
- * Mirrors the client's getCookieDomain(): last two labels, so the cookie
- * rides to admin subdomains (grafana.example.com) in compose mode. Shares
- * that helper's two-label limitation on multi-part TLDs (example.co.uk
- * scopes to .co.uk), acceptable because SITE_URL is operator-controlled.
- * localhost (and any single-label or unparseable host) is host-only.
+ * Scope of the ForwardAuth cookie, derived from SITE_URL: the app's own host
+ * and the names below it, which is where compose mode serves the admin tools
+ * (grafana.<host>).
+ *
+ * SECURITY: never a parent of the host. A parent can be a suffix that other
+ * people's sites share (example.co.uk, or a hosted name such as
+ * my-app.carbon8.run), and a cookie scoped there is sent to all of them.
+ * Nothing here guesses where a registrable domain starts.
+ *
+ * localhost, an IP address and an unparseable URL are host-only: a browser
+ * refuses a Domain attribute for them.
  */
-export function parentCookieDomain(siteUrl: string): string | undefined {
+export function adminCookieDomain(siteUrl: string): string | undefined {
   try {
     const { hostname } = new URL(siteUrl);
     if (hostname === 'localhost' || hostname.endsWith('.localhost')) return undefined;
-    const parts = hostname.split('.');
-    if (parts.length >= 2) return `.${parts.slice(-2).join('.')}`;
-    return undefined;
+    if (!hostname.includes('.') || isIP(hostname.replace(/^\[|\]$/g, ''))) return undefined;
+    return `.${hostname}`;
   } catch {
     return undefined;
   }

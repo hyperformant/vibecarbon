@@ -17,7 +17,7 @@ vi.mock('@server/auth/forwardauth-token', () => ({
   revokeForwardAuthTokens: revoke,
 }));
 
-const { parentCookieDomain } = await import('@server/lib/cookie-domain');
+const { adminCookieDomain } = await import('@server/lib/cookie-domain');
 const { forwardAuthCookieRoutes } = await import('@server/routes/v1/forwardauth-cookie');
 
 const superAdmin = { id: 'u1', email: 'admin@example.com', role: 'super_admin' };
@@ -38,20 +38,25 @@ function appWithUser(user: unknown, session: unknown = user ? adminSession : nul
   return app;
 }
 
-describe('parentCookieDomain', () => {
-  it('returns the last two labels for a production domain', () => {
-    expect(parentCookieDomain('https://example.com')).toBe('.example.com');
-    expect(parentCookieDomain('https://app.example.com')).toBe('.example.com');
+describe('adminCookieDomain', () => {
+  it("is the app's own host, so the cookie reaches the admin tools below it", () => {
+    expect(adminCookieDomain('https://example.com')).toBe('.example.com');
+    expect(adminCookieDomain('https://app.example.com')).toBe('.app.example.com');
   });
 
-  it('documents the two-label limitation for multi-part TLDs (matches client getCookieDomain)', () => {
-    expect(parentCookieDomain('https://app.example.co.uk')).toBe('.co.uk');
+  it('SECURITY: is never a parent of the host, which other sites can share', () => {
+    // A hosted name: its parent is every other project on the shared domain.
+    expect(adminCookieDomain('https://my-app.carbon8.run')).toBe('.my-app.carbon8.run');
+    // A multi-part suffix: the old two-label rule gave `.co.uk`.
+    expect(adminCookieDomain('https://app.example.co.uk')).toBe('.app.example.co.uk');
   });
 
-  it('is host-only (undefined) for localhost and unparseable input', () => {
-    expect(parentCookieDomain('http://localhost:5173')).toBeUndefined();
-    expect(parentCookieDomain('http://app.localhost:5173')).toBeUndefined();
-    expect(parentCookieDomain('not a url')).toBeUndefined();
+  it('is host-only (undefined) for localhost, an IP address and unparseable input', () => {
+    expect(adminCookieDomain('http://localhost:5173')).toBeUndefined();
+    expect(adminCookieDomain('http://app.localhost:5173')).toBeUndefined();
+    expect(adminCookieDomain('http://203.0.113.7')).toBeUndefined();
+    expect(adminCookieDomain('http://[2001:db8::1]:3000')).toBeUndefined();
+    expect(adminCookieDomain('not a url')).toBeUndefined();
   });
 });
 

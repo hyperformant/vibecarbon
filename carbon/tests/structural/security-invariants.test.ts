@@ -532,12 +532,31 @@ describe('Session cookies: the split-cookie contract holds', () => {
     expect(verifyRole).not.toContain('getSession');
   });
 
-  it('the ForwardAuth cookie lives one hour, scoped to the parent domain', () => {
+  it("the ForwardAuth cookie lives one hour, scoped to the app's own host", () => {
     expect(forwardAuthCookie).toContain('maxAge: FORWARDAUTH_TTL_SECONDS');
-    expect(forwardAuthCookie).toContain('domain: parentCookieDomain(siteUrl)');
+    expect(forwardAuthCookie).toContain('domain: adminCookieDomain(siteUrl)');
     expect(read('src/server/auth/forwardauth-token.ts')).toContain(
       'export const FORWARDAUTH_TTL_SECONDS = 3600;'
     );
+  });
+
+  it('no cookie is scoped to a parent of the host', () => {
+    // A parent of the host can be a suffix other people's sites share
+    // (example.co.uk, a hosted my-app.carbon8.run): a cookie scoped there is
+    // sent to them. The one Domain any cookie may carry is the app's own
+    // host, and nothing may work out a "registrable domain" from its labels.
+    const helper = read('src/server/lib/cookie-domain.ts').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(helper).not.toMatch(/split\(|slice\(/);
+    expect(helper).toContain('return `.${hostname}`;');
+
+    const walk = (dir: string): string[] =>
+      readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []
+      );
+    const offenders = walk('src/server')
+      .filter((file) => read(file).includes("from 'hono/cookie'"))
+      .filter((file) => /\bdomain:(?!\s*adminCookieDomain\()/.test(read(file)));
+    expect(offenders).toEqual([]);
   });
 
   it('the ForwardAuth cookie is HttpOnly and carries a dedicated token, never the session token', () => {
