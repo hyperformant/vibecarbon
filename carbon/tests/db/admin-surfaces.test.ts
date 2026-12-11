@@ -16,6 +16,7 @@ import { statsRoutes } from '@server/routes/v1/stats';
 import type { HonoVariables } from '@server/types';
 import { CookieJar, connectTestDb, dbTestsEnabled } from './_helpers';
 import { forwardAuthCookieName } from '../../src/shared/forwardauth-cookie';
+import { authCookiePrefix, sessionCookieName } from '../../src/shared/session-cookie';
 
 /**
  * The admin surfaces on the in-process auth, against a real database:
@@ -31,7 +32,7 @@ import { forwardAuthCookieName } from '../../src/shared/forwardauth-cookie';
 const ORIGIN = 'http://app.test'; // SITE_URL in tests/_helpers/setup-db.ts
 const ADMIN_COOKIE = forwardAuthCookieName(ORIGIN);
 const PASSWORD = 'correct-horse-battery';
-const SESSION_COOKIE = 'better-auth.session_token';
+const SESSION_COOKIE = sessionCookieName(ORIGIN);
 
 vi.mock('@server/auth/email', () => ({
   sendAuthEmail: async () => undefined,
@@ -323,7 +324,7 @@ describe.skipIf(!dbTestsEnabled)('admin surfaces (real database)', () => {
 
     it("the app's own session cookie is not a ForwardAuth credential", async () => {
       const admin = await superAdmin();
-      const res = await verify(admin.jar.only(SESSION_COOKIE, 'better-auth.session_data'));
+      const res = await verify(admin.jar.only(SESSION_COOKIE, `${authCookiePrefix(ORIGIN)}.session_data`));
       expect(res.status).toBe(401);
     });
 

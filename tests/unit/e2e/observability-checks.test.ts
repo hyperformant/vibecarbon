@@ -10,6 +10,7 @@
  * through the minted ForwardAuth cookie, is a pass.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { sessionCookieName } from '../../../carbon/src/shared/session-cookie.js';
 import { CookieJar } from '../../e2e/checks/app-functional.js';
 import {
   FORWARDAUTH_COOKIE,
@@ -96,7 +97,7 @@ function environment(
 function adminJar(): CookieJar {
   const jar = new CookieJar();
   const headers = new Headers();
-  headers.append('set-cookie', '__Secure-better-auth.session_token=sess; Path=/; HttpOnly');
+  headers.append('set-cookie', `${sessionCookieName(`https://${APP}`)}=sess; Path=/; HttpOnly`);
   jar.absorb(new Response('{}', { headers }));
   return jar;
 }
@@ -156,7 +157,7 @@ describe('runObservabilityChecks against a healthy deploy', () => {
     const mint = env.calls.find((c) => c.url.endsWith('/api/v1/admin/forwardauth-cookie'));
     expect(mint?.init?.method).toBe('POST');
     const h = mint?.init?.headers as Record<string, string>;
-    expect(h.Cookie).toBe('__Secure-better-auth.session_token=sess');
+    expect(h.Cookie).toBe(`${sessionCookieName(`https://${APP}`)}=sess`);
     expect(h.Origin).toBe(`https://${APP}`);
   });
 

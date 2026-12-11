@@ -4,6 +4,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { admin, magicLink, twoFactor } from 'better-auth/plugins';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access';
+import { authCookiePrefix } from '../../shared/session-cookie';
 import { adminDb } from '../db/client';
 import * as schema from '../db/schema';
 import { isEmailConfigured } from '../lib/email';
@@ -30,8 +31,8 @@ import { stripSessionToken } from './strip-session-token';
  *   privileges, so Better Auth must bypass RLS. Ids are uuids the database
  *   generates (`generateId: false`), so every `uuid` foreign key to "user"
  *   keeps working.
- * - Sessions are HttpOnly cookies (SameSite=Lax, Secure on https). The
- *   session middleware reads them with `auth.api.getSession`.
+ * - Sessions are HttpOnly cookies (SameSite=Lax; on https Secure and
+ *   `__Host-`). The session middleware reads them with `auth.api.getSession`.
  * - Super admin is `user.role = 'super_admin'` (admin plugin). There is no
  *   platform `admin` role, and no endpoint assigns roles: the super_admin
  *   role lacks `set-role` and the set-role path is disabled. The only way to
@@ -73,6 +74,12 @@ export const auth = betterAuth({
     // (Better Auth skips them there by default) and tests see production.
     disableOriginCheck: false,
     disableCSRFCheck: false,
+    // SECURITY: on https every auth cookie is __Host- (shared/session-cookie.ts).
+    // useSecureCookies is off only because it would add __Secure- in front of
+    // the name; Secure itself comes from defaultCookieAttributes.
+    useSecureCookies: false,
+    cookiePrefix: authCookiePrefix(env.SITE_URL),
+    defaultCookieAttributes: { secure: env.SITE_URL.startsWith('https:') },
   },
   // Our own limiter covers /api/auth (server/index.ts) and reads the client
   // IP the trusted-proxy way; Better Auth's reads X-Forwarded-For as given.

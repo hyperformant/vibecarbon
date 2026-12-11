@@ -16,6 +16,7 @@ import { csrfProtection } from '@server/middleware/csrf';
 import { requireAal2 } from '@server/middleware/requireAal2';
 import { sessionMiddleware } from '@server/middleware/session';
 import type { HonoVariables } from '@server/types';
+import { sessionCookieName } from '../../src/shared/session-cookie';
 import { totpCode, wrongTotpCode } from '../_helpers/totp';
 import { CookieJar, connectTestDb, dbTestsEnabled } from './_helpers';
 
@@ -58,7 +59,7 @@ function buildApp() {
 /** The signed session cookie a browser would hold for `token`. */
 function sessionCookieFor(token: string): string {
   const signature = createHmac('sha256', env.BETTER_AUTH_SECRET).update(token).digest('base64');
-  return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+  return `${sessionCookieName(env.SITE_URL)}=${encodeURIComponent(`${token}.${signature}`)}`;
 }
 
 describe.skipIf(!dbTestsEnabled)('two-factor and session assurance (real database)', () => {

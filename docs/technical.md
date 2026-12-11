@@ -409,7 +409,7 @@ When accessing an admin dashboard without a valid session:
 
 ### Authentication Security
 - **Better Auth, in-process** - Sign-in runs inside the app against your own database; no separate auth service
-- **HttpOnly session cookies** - Signed with `BETTER_AUTH_SECRET`; page JS never holds a session or refresh token
+- **HttpOnly session cookies** - Signed with `BETTER_AUTH_SECRET` and `__Host-` on https, so a sibling host under a shared parent domain cannot plant one; page JS never holds a session or refresh token
 - **OAuth providers** - Google, Microsoft with PKCE flow
 - **Account lockout and MFA** - Failed-login lockout, TOTP with backup codes, step-up for sensitive actions
 

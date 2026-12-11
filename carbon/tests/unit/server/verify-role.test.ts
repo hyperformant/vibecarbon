@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sessionCookieName } from '../../../src/shared/session-cookie';
 
 /**
  * verify-role (Traefik ForwardAuth) over a mocked token store. The real
@@ -65,7 +66,7 @@ describe('verify-role', () => {
 
   it("SECURITY: the app's own session cookie is NOT a ForwardAuth credential", async () => {
     identity(superAdmin);
-    for (const name of ['better-auth.session_token', '__Secure-better-auth.session_token']) {
+    for (const name of [sessionCookieName('http://x'), sessionCookieName('https://x')]) {
       expect((await request({ Cookie: `${name}=signed.value` })).status).toBe(401);
     }
     expect(resolve).not.toHaveBeenCalled();

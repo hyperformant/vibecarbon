@@ -15,6 +15,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sessionCookieName } from '../../../carbon/src/shared/session-cookie.js';
 import { updateProjectConfig } from '../../../src/lib/config.js';
 import { REPO_ROOT } from '../../_shared/source-files.js';
 import { createTempDir } from '../../_shared/temp-dir.js';
@@ -114,9 +115,11 @@ interface Entry {
   hollowIsReal?: Partial<Record<HollowName, string>>;
 }
 
+const SESSION_COOKIE = sessionCookieName('https://app.example');
+
 function sessionJar(): CookieJar {
   const jar = new CookieJar();
-  jar.absorb(withCookie(new Response('{}'), '__Secure-better-auth.session_token=s; Path=/'));
+  jar.absorb(withCookie(new Response('{}'), `${SESSION_COOKIE}=s; Path=/`));
   return jar;
 }
 
@@ -127,7 +130,7 @@ const hasCookie = (init?: RequestInit) =>
 function authDeploy(user: Record<string, unknown>): Fetcher {
   return async (url, init) => {
     if (url.endsWith('/api/auth/sign-in/email')) {
-      return withCookie(json({ user }), '__Secure-better-auth.session_token=s; Path=/; HttpOnly');
+      return withCookie(json({ user }), `${SESSION_COOKIE}=s; Path=/; HttpOnly`);
     }
     if (url.endsWith('/api/auth/get-session')) {
       return hasCookie(init) ? json({ user, session: { id: 'x' } }) : json(null);

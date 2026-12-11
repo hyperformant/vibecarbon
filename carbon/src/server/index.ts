@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import { secureHeaders } from 'hono/secure-headers';
 import { timeout } from 'hono/timeout';
+import { sessionCookieName } from '../shared/session-cookie';
 import { auth } from './auth';
 import { pool } from './db/client';
 import { startDatabase } from './db/startup';
@@ -512,14 +513,13 @@ const openApiSpec = {
   },
   components: {
     securitySchemes: {
-      // The session cookie the auth API sets on sign-in (auth/index.ts). Better
-      // Auth prefixes it with __Secure- when SITE_URL is https. There is no
-      // Bearer token: a script must sign in and send the cookie, plus a
-      // matching Origin on writes (AGENTS.md "CSRF").
+      // The session cookie the auth API sets on sign-in. There is no Bearer
+      // token: a script must sign in and send the cookie, plus a matching
+      // Origin on writes (AGENTS.md "CSRF").
       sessionCookie: {
         type: 'apiKey',
         in: 'cookie',
-        name: `${env.SITE_URL.startsWith('https://') ? '__Secure-' : ''}better-auth.session_token`,
+        name: sessionCookieName(env.SITE_URL),
       },
     },
   },
