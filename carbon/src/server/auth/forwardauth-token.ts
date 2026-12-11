@@ -8,11 +8,13 @@ import { session as sessionTable, user as userTable, verification } from '../db/
  * dedicated, short-lived token, never the session token.
  *
  * The cookie is host-only, so the browser sends it with every request to the
- * app's origin, the admin paths included, and Traefik passes it on to the
- * tools behind them (Grafana, n8n, Metabase). What those tools can see must be worth
- * little: 32 random bytes that only verify-role accepts, live 1 hour, and
- * die with the session they were minted from (sign-out, revocation, ban).
- * It is useless against the app's own API.
+ * app's origin, the admin paths included. Traefik passes the whole Cookie
+ * header on to the panel behind a path, so a panel receives this token AND
+ * the app's session cookie: a panel must be trusted as much as the app
+ * (docs/decisions/2026-12-10-every-mode-serves-the-admin-panels-at-the-same-paths.md).
+ * The token alone is worth little: 32 random bytes that only verify-role
+ * accepts, live 1 hour, and die with the session they were minted from
+ * (sign-out, revocation, ban). It is useless against the app's own API.
  *
  * Storage: a row in Better Auth's `verification` table, identifier
  * `forwardauth:<sha256 of the token>`, value = the bound session id,

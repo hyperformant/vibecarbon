@@ -514,6 +514,10 @@ async function addService(serviceName, options) {
 // add-on discovery will move to a marketplace later — this list is not the
 // permanent catalog.
 const LOCAL_FEATURES = [
+  // The three panel add-ons stay parked until the gate in
+  // docs/decisions/2026-12-10-every-mode-serves-the-admin-panels-at-the-same-paths.md
+  // holds: no app session cookie at the panel, Origin checks through ForwardAuth,
+  // and n8n's hooks not trusting X-User-Email on the dev router.
   {
     name: 'observability',
     description: 'Prometheus, Grafana, Loki monitoring stack',
