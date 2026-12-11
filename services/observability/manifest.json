@@ -2,7 +2,7 @@
   "name": "observability",
   "description": "Prometheus, Grafana, Loki monitoring stack",
   "version": "1.0.0",
-  "url": "http://grafana.localhost",
+  "url": "http://localhost:5173/admin/grafana",
 
   "files": {
     "compose/docker-compose.yml": "docker-compose.observability.yml",
@@ -36,9 +36,9 @@
   "credentials": {
     "title": "Observability Stack",
     "fields": [
-      { "label": "Grafana", "value": "http://grafana.localhost (k8s: /admin/grafana via Traefik admin-auth)" },
-      { "label": "Prometheus", "value": "http://prometheus.localhost (k8s: in-cluster :9090)" },
-      { "label": "Loki", "value": "http://loki.localhost (k8s: in-cluster :3100)" }
+      { "label": "Grafana", "value": "/admin/grafana on the app origin (http://localhost:5173/admin/grafana in dev)" },
+      { "label": "Prometheus", "value": "http://localhost:9190 in dev; deployed: through Grafana only" },
+      { "label": "Loki", "value": "http://localhost:3100 in dev; deployed: through Grafana only" }
     ]
   }
 }

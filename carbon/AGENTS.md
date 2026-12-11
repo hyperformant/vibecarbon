@@ -7,7 +7,7 @@ Guidance for AI coding agents working on this codebase. The **Security Rules** s
 - **Frontend**: React 19, Vite, React Router, TanStack Query, Shadcn UI, Launch UI, Tailwind CSS v4, i18next
 - **Backend**: Hono (lightweight Node.js framework), Pino logger, Zod validation, nodemailer (SMTP email)
 - **Auth/Database**: In-process auth (Better Auth, `src/server/auth/`) on your own PostgreSQL 17 (pg_cron, WAL-G backups); the API server queries Postgres directly with Drizzle ORM (node-postgres); file uploads go to S3 object storage via presigned URLs
-- **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools); extras (observability, Redis) arrive through `carbon8 add`
+- **Edge**: Traefik (TLS, routing, ForwardAuth for admin tools); extras (Redis) arrive through `carbon8 add`
 - **Billing**: Multi-provider with Stripe, Paddle, Polar (subscriptions, checkout, webhooks, plan gating)
 - **Content**: MDX (blog, changelog, docs) with remark/rehype plugins
 - **Tooling**: Biome (lint/format), TypeScript, esbuild, Vitest
@@ -405,8 +405,8 @@ Rules:
 
 Two cookies, two jobs. Never merge them (invariants pinned in `tests/structural/security-invariants.test.ts`):
 
-- **The session cookie** is set by the auth API (`/api/auth/*`): **HttpOnly** and **host-only** (apex). Page JS never sees it or any session token, and the SPA keeps no session store of its own. It **MUST NOT** get a `domain=` attribute: a parent-domain scope would send every user's session to every admin subdomain, where XSS in any bundled tool (Grafana or another admin add-on) could ride it. It is **NOT** a ForwardAuth credential.
-- **`vc-admin-token`** is the only credential `/api/_internal/verify-role` accepts (no session cookie, no `Authorization` / `X-Forwarded-Access-Token` header): **HttpOnly**, 1h, scoped to the app's own host and the names below it (`lib/cookie-domain.ts`; **NEVER** a parent of the host, which other people's sites can share), minted by `POST /api/v1/admin/forwardauth-cookie` for super admins only (aal2 while MFA is globally on, never from an impersonation session). It carries a dedicated ForwardAuth token, **never the session token** (the cookie reaches Grafana and every other admin subdomain): 32 random bytes, stored only as a SHA-256 hash in the `verification` table (`forwardauth:<hash>`, bound to the minting session, expires in 1 h; minting again keeps the session's two newest tokens, DELETE forgets all of them). verify-role looks the hash up, then the bound session, from the database every time, so an expired or forgotten token, signing out, a revoked or banned session, a role change, or MFA turned on with an aal1 session ends it at once. The token is useless against the app's own API. Never log it. Regular users carry no cookie wider than the app's host. **NEVER** let verify-role read the app's session cookie.
+- **The session cookie** is set by the auth API (`/api/auth/*`): **HttpOnly** and **host-only** (apex). Page JS never sees it or any session token, and the SPA keeps no session store of its own. It **MUST NOT** get a `domain=` attribute: that would send it to every name below the host, or to other people's sites under a parent. The admin tools are paths on the same origin (`/admin/<name>`), so the browser does send it with their requests, and a script in a bundled tool's pages runs on the app's origin: treat XSS in any admin add-on as XSS in the app. It is **NOT** a ForwardAuth credential.
+- **The ForwardAuth cookie** (`__Host-vc-admin-token` on https, `vc-admin-token` on plain-http local dev; one definition in `src/shared/forwardauth-cookie.ts`, chosen by SITE_URL's scheme, never the request's) is the only credential `/api/_internal/verify-role` accepts (no session cookie, no `Authorization` / `X-Forwarded-Access-Token` header, and on https never the plain name): **HttpOnly**, 1h, **host-only** (no `Domain`, which `__Host-` enforces in the browser), minted by `POST /api/v1/admin/forwardauth-cookie` for super admins only (aal2 while MFA is globally on, never from an impersonation session). It carries a dedicated ForwardAuth token, **never the session token** (the cookie reaches Grafana and every other admin path): 32 random bytes, stored only as a SHA-256 hash in the `verification` table (`forwardauth:<hash>`, bound to the minting session, expires in 1 h; minting again keeps the session's two newest tokens, DELETE forgets all of them). verify-role looks the hash up, then the bound session, from the database every time, so an expired or forgotten token, signing out, a revoked or banned session, a role change, or MFA turned on with an aal1 session ends it at once. The token is useless against the app's own API. Never log it. No cookie the server sets carries a `Domain` attribute. **NEVER** let verify-role read the app's session cookie.
 - **Impersonation never client-stores the admin session.** The client impersonates through the admin plugin (`POST /api/auth/admin/impersonate-user`, `stop-impersonating`), which keeps the admin's session server-side in its own HttpOnly signed cookie. Rules (`src/server/auth/impersonation.ts`): super admin only, aal2 while MFA is on, never yourself (400 `CANNOT_IMPERSONATE_SELF`), never another super admin (403 `CANNOT_IMPERSONATE_ADMIN`), no nesting. The impersonation session lasts at most 1 h (its expiry never slides forward), and may not change how the account signs in or read its provider tokens (`/change-password`, `/change-email`, `/link-social`, `/unlink-account`, `/verify-password`, token endpoints: 403 `IMPERSONATION_NOT_ALLOWED`), touch two-factor, mint the ForwardAuth cookie, or pass `requireAal2` (403 `impersonation_not_allowed`). **NEVER** write a session into `localStorage`/`sessionStorage`.
 
 ## Database Security (RLS)
@@ -523,7 +523,7 @@ myRoutes.post('/', async (c) => {
 
 ## Privileged Services
 
-- **MUST** protect the Traefik dashboard, Grafana and every other admin add-on with `super-admin-auth` (compose) / `admin-auth` (k8s) in production
+- **MUST** protect the Traefik dashboard, Grafana and every other admin add-on with `super-admin-auth` (compose) / `strip-proxy-headers` + `admin-auth` (k8s) in production. Every mode serves them at the same path on the app's origin, `/admin/<name>`, with the same middlewares in the same order; Traefik's own dashboard and API sit under `--api.basePath=/admin/traefik`, so no Traefik route shares the app's `/api`
 - **NEVER** give Traefik a Docker API in production, through a proxy or the socket: its routes come from files in `volumes/traefik/` (the deploy renders `carbon8-routes.yml`), because Docker's container reads include every container's env. The app reaches Docker only through `app-docker-proxy` (container list, logs, ping)
 - **NEVER** publish the database port: reach Postgres through `carbon8 shell` (SSH), never a public port
 - **NEVER** remove ForwardAuth middleware from production compose files or Kubernetes manifests
@@ -537,29 +537,29 @@ The app has **one public origin** (the apex). Traefik sends every path there: th
 
 ### Adding a New Admin Service
 
-1. In production, add its router to a file of your own in `volumes/traefik/` (the deploy ships every file there except `middlewares.dev.yml` and `vite-dev.yml`):
+1. Serve it at `/admin/<name>` on the app's origin in every mode, with the same middlewares in the same order. Strip the prefix only if the tool cannot serve a sub-path itself.
+2. In production compose, add its router to a file of your own in `volumes/traefik/` (the deploy ships every file there except `middlewares.dev.yml` and `vite-dev.yml`):
    ```yaml
    http:
      routers:
        myservice:
-         rule: "Host(`myservice.example.com`)"
+         rule: "Host(`example.com`) && PathPrefix(`/admin/myservice`)"
+         priority: 20
          entryPoints: [websecure]
          middlewares: [super-admin-auth, security-headers]
          service: myservice
-         tls:
-           certResolver: letsencrypt
+         tls: {}   # the apex certificate; never a certResolver here
      services:
        myservice:
          loadBalancer:
            servers:
              - url: "http://myservice:8080"
    ```
-2. In local dev, Traefik still reads compose labels. Route it with labels and leave the middleware empty:
+3. In local dev, Traefik still reads compose labels. Route the same path with `PathPrefix(\`/admin/myservice\`)` and priority 20, leave the middleware empty (or only the prefix strip), and add the path to the admin-panel proxy list in `vite.config.ts`:
    ```yaml
    labels:
      - "traefik.http.routers.myservice.middlewares="
    ```
-3. Use `Host(\`myservice.localhost\`)` for the routing rule
 4. On Kubernetes, route it through an IngressRoute whose middlewares include `admin-auth`. `tests/structural/security-invariants.test.ts` lets in a k8s workload only when it is part of the stack or declared by an installed add-on (`k8s/base/<add-on>/addon-workloads.json`, with a `public` reason for one reachable from outside the cluster), and fails any way in to a declared workload that skips `admin-auth`. It parses every YAML file under `k8s/`, so one that does not parse (a vendored Helm chart's templates, say) fails the whole test file, naming the file: keep such files outside `k8s/`.
 
 ### ForwardAuth Middleware Reference
@@ -577,7 +577,7 @@ Both gates require `super_admin` (the only elevated platform role). `super-admin
 - **NEVER** hardcode secrets, API keys, or passwords in source code
 - **MUST** use the `VITE_` prefix for any environment variable that needs client-side access
 - **NEVER** expose `BETTER_AUTH_SECRET` or a database password to the client: nothing secret may carry a `VITE_` prefix
-- **NEVER** make a value that differs between environments, or between compose and k8s, a `VITE_*` value (the public origin, analytics, which add-ons are on, how the admin panels are routed, the environment's name): Vite bakes it into the one image all of them run. The server fills such values into `index.html` when it serves it (`src/server/lib/client-settings.ts`, from `SITE_URL` and `PLAUSIBLE_*`), and the admin pages ask it for the rest at request time (`enabledAddons`, `adminRouting` and `environment` from `/api/_internal/services/status`; `useEnabledServices` on the client builds each panel link from the answer)
+- **NEVER** make a value that differs between environments, or between compose and k8s, a `VITE_*` value (the public origin, analytics, which add-ons are on, the environment's name): Vite bakes it into the one image all of them run. The server fills such values into `index.html` when it serves it (`src/server/lib/client-settings.ts`, from `SITE_URL` and `PLAUSIBLE_*`), and the admin pages ask it for the rest at request time (`enabledAddons` and `environment` from `/api/_internal/services/status`; `useEnabledServices` on the client links each enabled panel at `/admin/<name>` on the current origin)
 - **MUST** validate all server environment variables in `src/server/lib/env.ts`
 
 ## CSRF

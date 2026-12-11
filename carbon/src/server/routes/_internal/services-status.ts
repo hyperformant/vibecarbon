@@ -539,9 +539,6 @@ servicesStatusRoutes.get('/', async (c) => {
     },
     services: results,
     enabledAddons: enabledAddons(),
-    // k8s routes each admin panel by path (/admin/grafana), compose and local
-    // dev by subdomain (grafana.<domain>). The client builds its links from this.
-    adminRouting: isKubernetes ? 'path' : 'subdomain',
     // The operator's name for this environment, set by every deploy.
     environment:
       process.env.CARBON8_ENV || (isKubernetes || isDocker ? 'production' : 'development'),

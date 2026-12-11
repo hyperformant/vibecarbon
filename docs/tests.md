@@ -49,15 +49,15 @@ import {
   runCli,
 } from '../../_harness/index.js';
 
-describe('carbon8 add observability', () => {
+describe('carbon8 add redis', () => {
   let project: string;
   beforeEach(() => { project = realProject(); });
   afterEach(() => { destroyRealProject(project); });
 
   it('installs the compose overlay', () => {
-    const r = runCli('add', ['observability', '-y'], { cwd: project });
+    const r = runCli('add', ['redis', '-y'], { cwd: project });
     assertSuccess(r);
-    expect(existsSync(join(project, 'docker-compose.observability.yml'))).toBe(true);
+    expect(existsSync(join(project, 'docker-compose.redis.yml'))).toBe(true);
   });
 
   it('records the commands the CLI runs', () => {
@@ -105,7 +105,7 @@ Five unit files once sent real requests to provider endpoints with fake credenti
 
 Every provider declares all four modes. The default selection runs compose, k8s and k8s-ha on each, and compose-ha runs only when named. No provider is a default, and none gates a release.
 
-**Every run is a stock deploy.** The baseline feature set (`testConfig.e2e.features` in `tests/config.ts`) is empty: every scenario, HA included, deploys the app and its database with no add-ons, not even observability, locally and on GitHub. `--features=observability,redis` deploys add-ons on top for a deliberate run. The add-on checks (Grafana and Prometheus, Redis, `addons_ready`, the HA standby add-on checks) run only there; on a stock run they are off or report `skip`, never `fail`. Nothing a run with add-ons measures is published or calibrated (next section). `tests/e2e/utils/feature-set.js` holds the rule.
+**Every run is a stock deploy.** The baseline feature set (`testConfig.e2e.features` in `tests/config.ts`) is empty: every scenario, HA included, deploys the app and its database with no add-ons, locally and on GitHub. `--features=<add-ons>` deploys add-ons on top for a deliberate run. The add-on checks (Redis and the other add-ons, `addons_ready`, the HA standby add-on checks) run only there; on a stock run they are off or report `skip`, never `fail`. Nothing a run with add-ons measures is published or calibrated (next section). `tests/e2e/utils/feature-set.js` holds the rule.
 
 **Every verify step checks the state copy.** `checkStateCopy` (`tests/e2e/checks/state-copy.ts`, check name `state_copy_in_bucket`) reads `carbon8/<project>/state.json` from the bucket the scratch project's `stateStore` names and compares it byte for byte with the project's state file. It runs in the shared verification of verify-deploy, verify-restore, verify-failover and verify-failback, after the command the step verifies has ended and sent its changes. It never skips: no `stateStore`, no storage keys, no object and an unread object all fail, and a copy that differs fails with both revisions (`tests/unit/e2e/state-copy-check.test.ts`, and the hollow-pass census). The stale stack sweep (`tests/e2e/utils/sweep-run-stacks.ts`) removes the copy of a dead run's project once none of its stacks is kept; a clean final `destroy -purge` deletes it itself.
 

@@ -107,7 +107,7 @@ function printBanner() {
 
   ${cyan('→')}  ${bold('Frontend:')}  ${cyan(`http://localhost:${ports.vite}`)}
   ${cyan('→')}  ${bold('API:')}       ${cyan(`http://localhost:${ports.api}`)}
-  ${cyan('→')}  ${bold('Traefik:')}   ${cyan('http://traefik.localhost')} (no auth in dev)
+  ${cyan('→')}  ${bold('Traefik:')}   ${cyan(`http://localhost:${ports.vite}/admin/traefik/dashboard/`)} (no auth in dev)
 `);
 }
 

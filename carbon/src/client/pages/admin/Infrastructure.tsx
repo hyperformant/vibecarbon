@@ -49,11 +49,11 @@ function topologyLayers(t: TFunction) {
       description: t('admin.infrastructure.layers.data.description'),
     },
     {
-      key: 'observability',
-      name: t('admin.infrastructure.layers.observability.name'),
+      key: 'monitoring',
+      name: t('admin.infrastructure.layers.monitoring.name'),
       icon: Activity,
       services: ['prometheus', 'grafana', 'loki'],
-      description: t('admin.infrastructure.layers.observability.description'),
+      description: t('admin.infrastructure.layers.monitoring.description'),
     },
     {
       key: 'tooling',

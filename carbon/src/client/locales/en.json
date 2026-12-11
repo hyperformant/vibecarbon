@@ -423,8 +423,8 @@
           "name": "Data",
           "description": "PostgreSQL, object storage & caching"
         },
-        "observability": {
-          "name": "Observability",
+        "monitoring": {
+          "name": "Monitoring",
           "description": "Monitoring & logging"
         },
         "tooling": {

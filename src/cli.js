@@ -170,7 +170,7 @@ const GLOBAL_EXAMPLES = [
   { description: 'Not sure what to do next?', commands: ['carbon8 ?'] },
   { description: 'Create a new project', commands: ['carbon8 create my-app', 'cd my-app'] },
   { description: 'Local development', commands: ['carbon8 up'] },
-  { description: 'Add features', commands: ['carbon8 add observability'] },
+  { description: 'Add features', commands: ['carbon8 add redis'] },
   { description: 'Wire up external services', commands: ['carbon8 configure'] },
   { description: 'Deploy to production', commands: ['carbon8 deploy prod'] },
   {

@@ -41,6 +41,9 @@ spec:
         args:
         - --api.dashboard=true
         - --api.insecure=false
+        # The dashboard and its API live under /admin/traefik, as in compose,
+        # so no route of Traefik's sits beside the app's own /api.
+        - --api.basePath=/admin/traefik
         - --providers.kubernetescrd
         # Collision-safe names for what the CRD provider generates. Nothing we
         # ship refers to a generated name, so only the names change.

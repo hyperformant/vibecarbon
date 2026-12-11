@@ -32,7 +32,11 @@ import {
 function userDocs(): string[] {
   const rootDocs = readdirSync(REPO_ROOT).filter((f) => f.endsWith('.md') && f !== 'CHANGELOG.md');
   const repoDocs = docFiles(join(REPO_ROOT, 'docs'), (rel) => rel.endsWith('.md')).filter(
-    (rel) => rel !== 'docs/history.md' && !rel.startsWith('docs/decisions/'),
+    // docs/research/ is gitignored working notes, never a surface a user reads.
+    (rel) =>
+      rel !== 'docs/history.md' &&
+      !rel.startsWith('docs/decisions/') &&
+      !rel.startsWith('docs/research/'),
   );
   return [...rootDocs, ...repoDocs, ...templateDocs()];
 }
@@ -44,7 +48,7 @@ describe('parked add-on surface census', () => {
     for (const expected of [
       'README.md',
       'docs/security.md',
-      'docs/integrations/observability.md',
+      'docs/technical.md',
       'carbon/AGENTS.md',
       'carbon/PRODUCTION.md',
       'carbon/DEVELOPMENT.md',

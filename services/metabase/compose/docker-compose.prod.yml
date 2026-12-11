@@ -1,10 +1,9 @@
 # Metabase Production Overrides
 # Use with: docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.metabase.yml -f docker-compose.metabase.prod.yml up -d
 #
-# Adds:
-# - The https URLs for metabase.<domain>. Its Traefik route (super_admin
-#   ForwardAuth, security headers, HTTP to HTTPS) is in the
-#   volumes/traefik/carbon8-routes.yml the deploy renders.
+# Metabase's route, /admin/metabase on the apex (super_admin ForwardAuth,
+# security headers, prefix stripped, HTTP to HTTPS), is in the
+# volumes/traefik/carbon8-routes.yml the deploy renders.
 
 services:
   metabase:

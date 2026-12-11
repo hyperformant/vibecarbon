@@ -49,7 +49,7 @@ The four commitments the project makes, in its own words:
 
 **In the generated application:** auth (email, OAuth, magic links, MFA), billing through Stripe, Paddle or Polar, multi-tenant organisations with roles, an admin panel, MDX blog, changelog, docs and legal pages, internationalisation, background jobs, file uploads, transactional email, newsletter, contact form, docs search, analytics and SEO.
 
-**In the infrastructure:** automated deploys through CI/CD, auto-scaling, multi-region high availability with one-command failover, continuous backups with point-in-time restore, security hardening from the first deploy, and an optional observability add-on.
+**In the infrastructure:** automated deploys through CI/CD, auto-scaling, multi-region high availability with one-command failover, continuous backups with point-in-time restore, and security hardening from the first deploy.
 
 **Constraints future work must respect:**
 

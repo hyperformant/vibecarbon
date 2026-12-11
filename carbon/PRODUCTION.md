@@ -25,7 +25,7 @@ The same four services run in both places: your Postgres 17 (`db`, with pg_cron 
 
 Services included:
 - ✓ Postgres 17, published on `localhost` only
-- ✓ Traefik, with the admin tools open (no ForwardAuth) on `*.localhost`
+- ✓ Traefik, with the admin tools open (no ForwardAuth) at `/admin/<name>`, the same paths as production
 - ✓ Your app, either in Docker or as `npm run dev` (API on :3000, Vite on :5173)
 - ✓ A local S3 bucket (Garage) for uploads
 
@@ -84,7 +84,6 @@ A BI tool or script that needs the database runs next to it (an add-on, or a job
 .
 ├── docker-compose.yml               # Base (local + production)
 ├── docker-compose.prod.yml          # Production enhancements
-├── docker-compose.observability.yml # Optional: Grafana, Prometheus, Loki (via `carbon8 add observability`)
 ├── k8s/                             # Kubernetes manifests (deploy applies k8s/base)
 └── k8s/overlays/                    # Example overlay on top of k8s/base (no deploy applies it)
 ```
@@ -94,11 +93,6 @@ A BI tool or script that needs the database runs next to it (an add-on, or a job
 **Local development:**
 ```bash
 docker compose up -d
-```
-
-**Local with observability:**
-```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 ```
 
 **Production:**
@@ -149,7 +143,7 @@ These `docker:*` scripts already ship in `package.json`:
 | Script | Purpose |
 |--------|---------|
 | `docker:up` | Start the local stack |
-| `docker:up:all` | Start the local stack plus optional services (observability, Redis) |
+| `docker:up:all` | Start the local stack plus optional services (Redis) |
 | `docker:down` | Stop the local stack |
 | `docker:down:all` | Stop the local stack plus optional services |
 | `docker:reset` | Stop the local stack and remove volumes/images |

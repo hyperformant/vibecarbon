@@ -54,14 +54,12 @@ the background.
 
 ## Development URLs
 
-Traefik routes `*.localhost` subdomains to each service:
+The admin tools live at `/admin/<name>` on the app's URL, the same paths as in production:
 
 | Service | URL |
 |---------|-----|
 | App | http://app.localhost |
-| Traefik Dashboard | http://traefik.localhost |
-
-Optional services like observability (Grafana) get their own subdomains when enabled; see the [CLI reference](/docs/cli#add).
+| Traefik Dashboard | http://app.localhost/admin/traefik/dashboard/ |
 
 ## Hot Reloading
 

@@ -189,7 +189,7 @@ to your Object Storage bucket).
 
 ### Certificates
 
-Let's Encrypt checks each name over HTTP-01, so port 80 must reach your server, and there is no wildcard certificate. Certificates need no DNS token on the servers: on compose your Hetzner token stays on your machine, and on Kubernetes cert-manager never reads the copy the cluster holds for its controllers (see [Prerequisites](#prerequisites)). On compose, the apex has its own certificate and `traefik.<domain>` shares one with grafana and any other admin add-on when you enable them. To add your own subdomain, add its router to a file of your own in `volumes/traefik/` with `tls: { certResolver: letsencrypt }`, and Traefik issues it a certificate of its own. On Kubernetes, routes are paths on your domain, so a new path needs nothing.
+Let's Encrypt checks each name over HTTP-01, so port 80 must reach your server, and there is no wildcard certificate. Certificates need no DNS token on the servers: on compose your Hetzner token stays on your machine, and on Kubernetes cert-manager never reads the copy the cluster holds for its controllers (see [Prerequisites](#prerequisites)). Each environment has one hostname, one DNS record and one certificate. In every mode the admin dashboards are paths on that hostname (`/admin/traefik/dashboard/`), so a new service needs only a new path under it, never a new name or certificate.
 
 Your certificate is issued once and then reused. Right after a deploy finds it trusted, and on every scheduled backup after that, it is saved (with its key) to the environment's backup bucket. A restore, a scale onto new servers, or a failover puts that copy back instead of asking Let's Encrypt for a new one, so the new side serves your certificate as soon as it takes over and you stay clear of Let's Encrypt's rate limits. A plain `carbon8 destroy` keeps the saved copy; `destroy -purge` removes it with the rest of the backups.
 
@@ -352,13 +352,13 @@ app-tier capacity before promoting.
 The k8s-ha standby region is deployed as a minimal, cost-optimized replica:
 - **Idle floor: 2 nodes**, a master (control plane, ingress, replication gateway) and a dedicated database node (the streaming replica database)
 - **Cold app tier:** All app-tier workloads are at `replicas: 0` (the app and cluster-autoscaler)
-- **Add-ons held at zero:** every installed add-on (Redis, observability) is scaled to zero with the app tier; failover scales Redis back up with the app, and the follow-up `carbon8 deploy` brings observability back
+- **Add-ons held at zero:** every installed add-on (Redis) is scaled to zero with the app tier; failover scales Redis back up with the app
 - **Reseeded at deploy:** Every deploy reseeds the standby database from the primary once both clusters are up, then verifies it is streaming. There is no first-boot seed
 - **Workers provisioned at failover time** via the IaC layer, not idling in advance
 
 **Image delivery:** The operator uploads the app image once, to the primary cluster. The standby then copies it from the primary's registry over the private WireGuard tunnel, so a promoted standby can pull the app from its own registry. If the copy fails, the deploy fails. With `-allow-degraded` it finishes, records the standby as missing its image, and failover refuses it until a deploy copies it. `carbon8 status` shows a `Standby image` line when the standby is known to be missing it.
 
-**Deployment as role reconciler:** After any failover, re-running `carbon8 deploy` converges each cluster to its current role: the new primary keeps its warm tier and workers and gets the add-ons a primary runs (observability included), while the recovered ex-primary reconverges to pilot-light (cold app tier, observability scaled to zero, workers removed).
+**Deployment as role reconciler:** After any failover, re-running `carbon8 deploy` converges each cluster to its current role: the new primary keeps its warm tier and workers and gets the add-ons a primary runs, while the recovered ex-primary reconverges to pilot-light (cold app tier, add-ons scaled to zero, workers removed).
 
 ### Failover (k8s-ha)
 

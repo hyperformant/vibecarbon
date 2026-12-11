@@ -1484,8 +1484,7 @@ export async function runLifecycle(
         const allResults: VerificationResult[] = [];
 
         // Single public origin in every mode: Traefik routes the whole apex to
-        // the app — there is no api. subdomain. Optional add-ons
-        // (grafana/n8n/...) still use subdomains on compose, hence isCompose.
+        // the app, and the admin add-ons at /admin/<name> on it.
         const isCompose = isComposeTier(config.mode);
         const apiDomain = config.domain;
 
@@ -1778,13 +1777,12 @@ export async function runLifecycle(
           allResults.push(...observabilitySkipResults(obsPlan.reason));
         } else if (obsPlan.kind === 'run') {
           // Grafana is behind super-admin ForwardAuth in every mode: the checks
-          // mint the vc-admin-token cookie from the admin session that
+          // mint the ForwardAuth cookie from the admin session that
           // auth_admin_login signed in, then read Grafana's and Prometheus'
           // own JSON (see checks/feature-observability.ts).
           const obsResults = await behindTlsGate(tls, OBSERVABILITY_CHECK_NAMES, () =>
             runObservabilityChecks({
               appDomain: config.domain,
-              isCompose,
               adminJar,
               adminUnavailableReason:
                 adminCreds.adminEmail && adminCreds.adminPassword

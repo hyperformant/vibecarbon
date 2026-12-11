@@ -9,7 +9,7 @@ import { CardContent, CardDescription, CardHeader, CardTitle } from '../componen
 import { Input } from '../components/ui/input';
 import { useAuthSettings } from '../hooks/api';
 import { authErrorKey } from '../lib/auth-errors';
-import { getSafeRedirect, leavesThisHost, performRedirect } from '../lib/safe-redirect';
+import { getSafeRedirect, leavesTheApp, performRedirect } from '../lib/safe-redirect';
 
 type OAuthProvider = 'google' | 'microsoft';
 
@@ -92,16 +92,16 @@ export default function Login() {
   }, [location.pathname]);
 
   // Redirect if already logged in. Await the ForwardAuth-cookie mint first:
-  // this effect IS the bounce path when an admin's vc-admin-token expired on
-  // a subdomain tool (ForwardAuth 302s here with ?redirect=), so the cookie
+  // this effect IS the bounce path when an admin's ForwardAuth cookie expired
+  // on an admin panel (ForwardAuth 302s here with ?redirect=), so the cookie
   // must be set before we send the browser back. Minting needs a session
-  // that passed two-factor while MFA is on, so for a subdomain the mint may
-  // ask for a code first. Without the cookie, the subdomain would only send
-  // the browser back here: go to the dashboard instead.
+  // that passed two-factor while MFA is on, so for a panel the mint may ask
+  // for a code first. Without the cookie, the panel would only send the
+  // browser back here: go to the dashboard instead.
   useEffect(() => {
     if (user) {
       const safeRedirect = getSafeRedirect(searchParams.get('redirect'));
-      const away = leavesThisHost(safeRedirect);
+      const away = leavesTheApp(safeRedirect);
       syncAdminCookie(isSuperAdmin, { stepUp: away }).then((minted) =>
         performRedirect(away && !minted ? '/dashboard' : safeRedirect, navigate)
       );

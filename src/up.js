@@ -197,20 +197,6 @@ export function setPortOffset(offset, cwd) {
     content = `${prefix ? `${prefix}\n\n` : ''}# Port offset (set by carbon8 up to avoid conflicts)\n${line}\n`;
   }
 
-  // Client-visible twin: vite only exposes VITE_-prefixed vars, and the admin
-  // panel's service links (getServiceUrl in carbon admin-services.ts) need the
-  // offset to build `traefik.localhost:<80+offset>` — without it every link
-  // points at port 80, i.e. whichever OTHER project owns the default ports
-  // (RCA 2026-07-17: swim2's admin panel linked into my-app's traefik).
-  // Kept in lockstep with DEV_PORT_OFFSET by writing both here.
-  const viteLine = formatDotenvLine('VITE_DEV_PORT_OFFSET', String(offset));
-  const viteRegex = /^VITE_DEV_PORT_OFFSET=.*$/m;
-  if (viteRegex.test(content)) {
-    content = content.replace(viteRegex, () => viteLine);
-  } else {
-    content = `${content.trimEnd()}\n${viteLine}\n`;
-  }
-
   // The local S3 port moves with the offset (docker-up.js publishes
   // DEV_S3_PORT, else 8333 + offset), so the endpoint the app and
   // ensure-dev-bucket.js dial must move with it. Only a localhost endpoint is

@@ -1,10 +1,10 @@
 /**
  * Observability checks (Grafana, Prometheus). Grafana sits behind the
- * super-admin ForwardAuth in every mode: k8s at https://{domain}/admin/grafana
- * (services/observability/k8s/ingressroute.yaml), compose at
- * https://grafana.{domain} (docker-compose.prod.yml). Prometheus is reached
- * only through Grafana's datasource proxy (uid `prometheus`). The checks mint
- * the `vc-admin-token` cookie from the auth_admin_login session, and only
+ * super-admin ForwardAuth at https://{domain}/admin/grafana in every mode
+ * (services/observability/k8s/ingressroute.yaml, and the compose route
+ * renderTraefikRoutes writes). Prometheus is reached only through Grafana's
+ * datasource proxy (uid `prometheus`). The checks mint the ForwardAuth
+ * cookie from the auth_admin_login session, and only
  * Grafana's own JSON counts: grafana_route_protected (no cookie: 401/403 or a
  * redirect to /login, never the app's 404 or 200), grafana_health (200
  * `{"database":"ok"}`), prometheus_targets (an active target `up`). They
@@ -13,14 +13,15 @@
  */
 
 import { performance } from 'node:perf_hooks';
+import { forwardAuthCookieName } from '../../../carbon/src/shared/forwardauth-cookie.js';
 import type { VerificationResult } from '../scenarios/types.js';
 import { apiHeaders, CookieJar } from './app-functional.js';
 import { dnsSafeFetch } from './health.js';
 
 const FETCH_TIMEOUT_MS = 10_000;
 
-/** The ForwardAuth cookie verify-role accepts (carbon/src/server/routes/v1/forwardauth-cookie.ts). */
-export const FORWARDAUTH_COOKIE = 'vc-admin-token';
+/** The ForwardAuth cookie verify-role accepts on a deployed (https) environment. */
+export const FORWARDAUTH_COOKIE = forwardAuthCookieName('https:');
 
 /** The provisioned Prometheus datasource uid. */
 const PROMETHEUS_DATASOURCE_UID = 'prometheus';
@@ -30,7 +31,6 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 export interface ObservabilityCheckOptions {
   /** The app's apex domain (where the cookie is minted). */
   appDomain: string;
-  isCompose: boolean;
   /**
    * The signed-in super-admin session from auth_admin_login. Absent when that
    * check skipped (no credentials) or failed; both are already reported there.
@@ -45,9 +45,9 @@ export interface ObservabilityCheckOptions {
   retryDelayMs?: number;
 }
 
-/** Grafana's public base URL for a deploy mode (see the module doc). */
-export function grafanaBaseUrl(appDomain: string, isCompose: boolean): string {
-  return isCompose ? `https://grafana.${appDomain}` : `https://${appDomain}/admin/grafana`;
+/** Grafana's public base URL, the same in every mode (see the module doc). */
+export function grafanaBaseUrl(appDomain: string): string {
+  return `https://${appDomain}/admin/grafana`;
 }
 
 /** How long the route may take to arrive after the deploy: 11 waits of 5 s. */
@@ -60,7 +60,7 @@ export async function runObservabilityChecks(
   opts: ObservabilityCheckOptions,
 ): Promise<VerificationResult[]> {
   const fetcher = opts.fetcher ?? defaultFetcher;
-  const base = grafanaBaseUrl(opts.appDomain, opts.isCompose);
+  const base = grafanaBaseUrl(opts.appDomain);
   const results: VerificationResult[] = [];
   const retry = {
     attempts: opts.attempts ?? 4,
@@ -102,7 +102,7 @@ export async function runObservabilityChecks(
 // ---------------------------------------------------------------------------
 
 /**
- * Mint the `vc-admin-token` cookie from the super-admin session, as the SPA
+ * Mint the ForwardAuth cookie from the super-admin session, as the SPA
  * does on load. 204 + Set-Cookie on success. 403 means not a super admin, or
  * MFA is globally on and the session is aal1 (requireAal2): the harness signs
  * in with a password only, so that case is reported, never worked around.

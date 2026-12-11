@@ -23,6 +23,7 @@ spec:
       middlewares:
         # Local (carbon8-observability) copies — see middleware.yaml. Unqualified
         # refs resolve to this IngressRoute's namespace.
+        - name: strip-proxy-headers
         - name: admin-auth
         - name: security-headers
   # One certificate per name. `tls: {}` names no secret: Traefik's certificate

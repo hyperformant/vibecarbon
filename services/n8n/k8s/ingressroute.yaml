@@ -17,6 +17,7 @@ spec:
         - name: n8n
           port: 5678
       middlewares:
+        - name: strip-proxy-headers
         - name: admin-auth
         - name: security-headers
         - name: strip-admin-n8n-prefix

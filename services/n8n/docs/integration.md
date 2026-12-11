@@ -18,7 +18,7 @@ n8n is pre-configured with:
 pnpm docker:up
 
 # Open n8n
-open http://n8n.localhost
+open http://localhost:5173/admin/n8n/
 ```
 
 **Login:** Use your admin email and the password set during project creation. In development, n8n uses its own built-in authentication (ForwardAuth SSO only applies in production).

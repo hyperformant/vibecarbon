@@ -1,14 +1,13 @@
 /**
- * FAMILY CENSUS: one certificate per name on compose.
+ * FAMILY CENSUS: one certificate per compose environment, the apex's.
  *
- * (k8s twin: one-certificate-per-name-census.test.ts.) A router with its own
- * `tls.certresolver` orders a second certificate for a name the default
- * store certificate (renderTraefikDefaultCert) already covers.
- *
- * Only the app's apex router has a resolver (the apex is outside the default
- * certificate); every other HTTPS router has `tls` and takes the default by
- * SNI. Checked on renderTraefikRoutes' output with every add-on on, and on
- * every compose file under carbon/ and services/<name>/compose/.
+ * (k8s twin: one-certificate-per-name-census.test.ts.) Every admin panel is a
+ * path on the apex, so the app's apex router is the only one with a resolver;
+ * every other HTTPS router is on the apex too, has `tls` and is served that
+ * certificate by SNI. A second resolver, another host, or a default-store
+ * certificate (`tls.stores`) would order a second certificate. Checked on
+ * renderTraefikRoutes' output with every add-on on, and on every compose file
+ * under carbon/ and services/<name>/compose/.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -73,7 +72,10 @@ const rendered = JSON.parse(
     domain: 'example.com',
     features: { observability: true, n8n: true, metabase: true },
   }).replace(/^#.*$/gm, ''),
-).http.routers as Record<string, { entryPoints: string[]; tls?: { certResolver?: string } }>;
+).http.routers as Record<
+  string,
+  { rule: string; entryPoints: string[]; tls?: { certResolver?: string } }
+>;
 
 describe('one certificate per name (compose)', () => {
   it('walks the base and the add-on compose files', () => {
@@ -96,10 +98,24 @@ describe('one certificate per name (compose)', () => {
     expect(withResolver).toEqual(['app']);
   });
 
-  it('every other HTTPS router takes the default store certificate (tls)', () => {
+  it('every other HTTPS router is on the apex and takes its certificate (tls)', () => {
     const offenders = Object.entries(rendered)
-      .filter(([, r]) => r.entryPoints.includes('websecure') && !r.tls)
+      .filter(
+        ([, r]) =>
+          r.entryPoints.includes('websecure') &&
+          (!r.tls || !r.rule.startsWith('Host(`example.com`)')),
+      )
       .map(([name]) => name);
     expect(offenders).toEqual([]);
+  });
+
+  it('nothing renders or ships a default-store certificate', () => {
+    const shipped = readdirSync(join(REPO_ROOT, 'carbon/volumes/traefik')).map((f) =>
+      readFileSync(join(REPO_ROOT, 'carbon/volumes/traefik', f), 'utf8'),
+    );
+    for (const text of shipped) expect(text).not.toMatch(/defaultGeneratedCert/);
+    expect(readFileSync(join(REPO_ROOT, 'src/lib/deploy/bundle.js'), 'utf8')).not.toMatch(
+      /defaultGeneratedCert|tls-default/,
+    );
   });
 });

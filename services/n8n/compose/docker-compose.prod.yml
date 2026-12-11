@@ -1,18 +1,13 @@
 # n8n Production Overrides
 # Use with: docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.n8n.yml -f docker-compose.n8n.prod.yml up -d
 #
-# Adds:
-# - The https URLs for n8n.<domain>. Its Traefik route (super_admin
-#   ForwardAuth, security headers, HTTP to HTTPS) is in the
-#   volumes/traefik/carbon8-routes.yml the deploy renders.
+# n8n's route, /admin/n8n on the apex (super_admin ForwardAuth, security
+# headers, prefix stripped, HTTP to HTTPS), is in the
+# volumes/traefik/carbon8-routes.yml the deploy renders; its URLs come from
+# SITE_URL in the base file.
 
 services:
   n8n:
     environment:
-      # Override URLs for production subdomain
-      - N8N_HOST=n8n.${DOMAIN}
-      - N8N_PROTOCOL=https
-      - WEBHOOK_URL=https://n8n.${DOMAIN}/
-      - N8N_EDITOR_BASE_URL=https://n8n.${DOMAIN}/
       - N8N_SECURE_COOKIE=true
     ports: !reset null # Reached via Traefik over the compose network; no host port in prod

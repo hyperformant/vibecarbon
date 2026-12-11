@@ -23,7 +23,11 @@ services:
       - N8N_PROTOCOL=http
       - N8N_SECURE_COOKIE=false
       - NODE_ENV=production
-      - WEBHOOK_URL=http://localhost:5678/
+      # n8n lives at /admin/n8n in every mode, behind a prefix-stripping route
+      # (k8s: deployment.yaml).
+      - N8N_PATH=/admin/n8n/
+      - N8N_WEBHOOK_URL=${SITE_URL:-http://localhost:5173}/admin/n8n/
+      - N8N_EDITOR_BASE_URL=${SITE_URL:-http://localhost:5173}/admin/n8n/
       - GENERIC_TIMEZONE=UTC
       # ForwardAuth SSO hook
       - EXTERNAL_HOOK_FILES=/home/node/.n8n/hooks.js
@@ -81,9 +85,11 @@ services:
     labels:
       # Traefik routing with ForwardAuth (super_admin only)
       - "traefik.enable=true"
-      - "traefik.http.routers.n8n.rule=Host(`n8n.localhost`)"
+      - "traefik.http.routers.n8n.rule=PathPrefix(`/admin/n8n`)"
+      - "traefik.http.routers.n8n.priority=20"
       - "traefik.http.routers.n8n.entrypoints=web"
-      - "traefik.http.routers.n8n.middlewares=super-admin-auth@file"
+      - "traefik.http.middlewares.strip-admin-n8n-prefix.stripprefix.prefixes=/admin/n8n"
+      - "traefik.http.routers.n8n.middlewares=super-admin-auth@file,strip-admin-n8n-prefix"
       - "traefik.http.services.n8n.loadbalancer.server.port=5678"
 
   n8n-setup:

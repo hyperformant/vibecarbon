@@ -262,8 +262,8 @@ describe('impersonation restore failure', () => {
   });
 });
 
-describe('the ForwardAuth bounce (admin subdomain -> /login?redirect=)', () => {
-  const grafana = 'http://grafana.localhost/d/home';
+describe('the ForwardAuth bounce (admin panel -> /login?redirect=)', () => {
+  const grafana = 'http://localhost/admin/grafana/d/home';
   const bounce = `/login?redirect=${encodeURIComponent(grafana)}`;
   let assigned: string | null;
   const realLocation = window.location;
@@ -275,6 +275,7 @@ describe('the ForwardAuth bounce (admin subdomain -> /login?redirect=)', () => {
       configurable: true,
       value: {
         hostname: 'localhost',
+        origin: 'http://localhost',
         get href() {
           return 'http://localhost/login';
         },
@@ -289,7 +290,7 @@ describe('the ForwardAuth bounce (admin subdomain -> /login?redirect=)', () => {
     Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
   });
 
-  it('a super admin gets the cookie, then goes back to the subdomain', async () => {
+  it('a super admin gets the cookie, then goes back to the panel', async () => {
     signedIn({ role: 'super_admin' });
     await renderApp(bounce, routes);
     await waitFor(() => expect(assigned).toBe(grafana));
@@ -326,14 +327,14 @@ describe('the ForwardAuth bounce (admin subdomain -> /login?redirect=)', () => {
     expect(assigned).toBeNull();
   });
 
-  it('a regular user is never sent to an admin subdomain', async () => {
+  it('a regular user is never sent to an admin panel', async () => {
     signedIn();
     await renderApp(bounce, routes);
     expect(await screen.findByText('dashboard-page')).toBeInTheDocument();
     expect(assigned).toBeNull();
   });
 
-  it('survives the two-factor step: MFAVerify sends the super admin back to the subdomain', async () => {
+  it('survives the two-factor step: MFAVerify sends the super admin back to the panel', async () => {
     authClient.signIn.email.mockResolvedValueOnce({
       data: { twoFactorRedirect: true, twoFactorMethods: ['totp'] },
       error: null,

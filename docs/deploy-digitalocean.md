@@ -45,7 +45,7 @@ Carbon8 does not install DigitalOcean's Droplet Console agent, which keeps first
 > `k8s-ha` (pilot-light standby cluster) is fully supported: the standby is the same k8s stack provisioned in a second region (`-standby-region`), with failover as a DNS flip between the two clusters' master Droplets. A DigitalOcean cluster has no reserved IP: its domain points at the master Droplet's own address, as `compose` does (a resize keeps that address). The dormant standby serves a self-signed certificate by design (single-issuer policy: only the primary-role cluster holds an active Let's Encrypt certificate); promotion re-points it automatically.
 
 Server sizes can be selected interactively during deploy or pre-configured in `.carbon8/state.json`:
-- Compose: `s-1vcpu-2gb` (2 GB floor), or `s-2vcpu-4gb` with the observability add-on (4 GB floor)
+- Compose: `s-1vcpu-2gb` (2 GB floor)
 - k3s master and worker nodes: `s-2vcpu-4gb` (4 GB floor)
 - Larger workloads: `s-4vcpu-8gb` for PostgreSQL / Database nodes
 

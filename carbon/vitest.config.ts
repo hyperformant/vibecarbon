@@ -25,9 +25,6 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    // Tests assume an unshifted stack. `carbon8 up` writes this to .env.local
-    // when it moves the ports, and Vite would load it into import.meta.env.
-    env: { VITE_DEV_PORT_OFFSET: '' },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

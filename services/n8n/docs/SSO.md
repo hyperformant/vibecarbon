@@ -4,23 +4,21 @@
 
 ### Production (real domains)
 
-In production, n8n lives one name below the app (e.g., `example.com` and `n8n.example.com`). When a super admin opens an admin tool, the app mints a `vc-admin-token` cookie scoped to the app's own host (`domain=.example.com`), so it's sent to the names below it and never to a parent of the host. It carries a dedicated ForwardAuth token (1 hour, bound to the minting session), never the app's session token. The flow:
+In production, n8n lives at `/admin/n8n` on the app's own origin (e.g., `https://example.com/admin/n8n`), as it does on k8s. When a super admin opens an admin tool, the app mints a host-only `__Host-vc-admin-token` cookie (no `Domain`), which the browser sends with every request to the app's origin, the admin paths included. It carries a dedicated ForwardAuth token (1 hour, bound to the minting session), never the app's session token. The flow:
 
-1. User visits `n8n.example.com`
-2. Traefik applies `super-admin-auth@file` middleware (ForwardAuth)
-3. `verify-role.ts` reads the `vc-admin-token` cookie, looks its hash up in the database together with the session it is bound to, and checks the `super_admin` role
+1. User visits `https://example.com/admin/n8n/`
+2. Traefik applies `super-admin-auth@file` middleware (ForwardAuth), then strips `/admin/n8n` (n8n runs with `N8N_PATH=/admin/n8n/`, so its pages ask for `/admin/n8n/assets/...` and `/admin/n8n/rest/...`)
+3. `verify-role.ts` reads the `__Host-vc-admin-token` cookie, looks its hash up in the database together with the session it is bound to, and checks the `super_admin` role
 4. On success, Traefik forwards `X-User-Email` header to n8n
 5. `hooks.js` middleware reads the header, finds/creates the n8n user, issues `n8n-auth` session cookie
 6. User sees the n8n editor — no login page
 
 ### Development (localhost)
 
-In dev, `localhost` and `n8n.localhost` are treated as **separate domains** by browsers (`.localhost` is a public suffix). Cookies set on `localhost` are NOT sent to `n8n.localhost`. This means ForwardAuth can't work — the auth cookie never reaches the verify-role endpoint.
-
-Instead, n8n uses its **own built-in auth** in dev:
+In dev, n8n is at the same path on the dev origin (`http://localhost:5173/admin/n8n/`; Vite hands it to Traefik), and the dev router has no ForwardAuth. n8n uses its **own built-in auth** in dev:
 
 1. `setup.sh` sidecar gives n8n's owner your admin email and a password hash from `N8N_ADMIN_PASSWORD_HASH`, which only the dev compose override sets (a bcrypt hash of `changeme`)
-2. User visits `http://n8n.localhost` → sees n8n's login page
+2. User visits `http://localhost:5173/admin/n8n/` → sees n8n's login page
 3. Logs in with their admin email and the password `changeme`
 
 In production nothing sets `N8N_ADMIN_PASSWORD_HASH`, so `setup.sh` stores a random value nobody knows. Nobody signs in with a password there: ForwardAuth and `hooks.js` sign super admins in.
@@ -33,7 +31,7 @@ The SSO hook (`hooks.js`) is still loaded but has no effect since ForwardAuth he
 Production:
   Browser → Traefik → ForwardAuth (verify-role) → n8n (hooks.js sets cookie)
                            │                            │
-                      Reads vc-admin-token         Reads X-User-Email
+                      Reads the admin cookie       Reads X-User-Email
                       Sets X-User-* headers        Issues n8n-auth cookie
 
 Development:
@@ -49,8 +47,8 @@ Development:
 | ForwardAuth config (prod) | `volumes/traefik/middlewares.yml` | Chains header stripping → role verification |
 | ForwardAuth config (dev) | `volumes/traefik/middlewares.dev.yml` | Same, routes to `host.docker.internal:3000` |
 | Verify-role endpoint | `src/server/routes/_internal/verify-role.ts` | Checks the ForwardAuth token and role, sets `X-User-*` headers |
-| Compose (dev) | `docker-compose.n8n.yml` | No ForwardAuth middleware on n8n router |
-| Compose (prod) | Production overlay adds `super-admin-auth@file` middleware label |
+| Compose (dev) | `docker-compose.n8n.override.yml` | Only the prefix strip on the dev router, no ForwardAuth |
+| Compose (prod) | `volumes/traefik/carbon8-routes.yml` (rendered by the deploy) | `/admin/n8n`: `super-admin-auth`, `security-headers`, prefix strip |
 
 ## Key implementation details
 
@@ -107,7 +105,7 @@ docker compose exec db psql -U postgres -d n8n -c \
   "SELECT value FROM settings WHERE key = 'userManagement.isInstanceOwnerSetUp';"
 
 # 3. REST API confirms
-curl -s http://n8n.localhost/rest/settings | python3 -m json.tool | grep showSetup
+curl -s http://localhost/admin/n8n/rest/settings | python3 -m json.tool | grep showSetup
 ```
 
 ### "password authentication failed for user n8n"
@@ -116,7 +114,7 @@ The n8n compose DB password doesn't match what `n8n-init.sh` set. Both read `N8N
 
 ### ForwardAuth returns 401 in production
 
-1. Check the `vc-admin-token` cookie is set with the correct domain (`.example.com`); open the tool from the app's admin panel, which mints it
+1. Check the `__Host-vc-admin-token` cookie is set on the app's origin (host-only, no `Domain`); open the tool from the app's admin panel, which mints it
 2. Check `authRequestHeaders` includes `Cookie` and `Accept`
 3. Check the user's `role` column is `super_admin` (`SELECT role FROM "user" WHERE email = '...'`)
 4. With MFA on globally, the minting session must have passed its second factor

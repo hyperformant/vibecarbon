@@ -382,7 +382,7 @@ jobs:
       - name: Run the project's pre-push hook with each k8s add-on
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          for addon in observability redis; do
+          for addon in redis; do
             echo "::group::$addon"
             node "$GITHUB_WORKSPACE/src/cli.js" add "$addon" -y
             ./.git/hooks/pre-push origin none < /dev/null

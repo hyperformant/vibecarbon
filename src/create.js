@@ -1572,7 +1572,7 @@ This starts Docker containers, runs database migrations, and launches the dev se
 |---------|-----|-------------|
 | Vite Dev | http://localhost:5173 | Frontend development server |
 | Hono API | http://localhost:3000 | Application API |
-| Traefik Dashboard | http://traefik.localhost | Reverse proxy dashboard (requires admin login) |
+| Traefik Dashboard | http://localhost:5173/admin/traefik/dashboard/ | Reverse proxy dashboard (no login in local dev) |
 
 ## Available Scripts
 

@@ -9,14 +9,9 @@ services:
   n8n:
     restart: on-failure:5
     labels:
-      # Dev: No auth required (same as the traefik dashboard in local dev)
-      # Production uses ForwardAuth via docker-compose.n8n.yml labels
-      # Empty middlewares override removes ForwardAuth requirement
-      - "traefik.enable=true"
-      - "traefik.http.routers.n8n.rule=Host(`n8n.localhost`)"
-      - "traefik.http.routers.n8n.entrypoints=web"
-      - "traefik.http.routers.n8n.middlewares="
-      - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+      # Dev: no ForwardAuth (as the traefik dashboard in local dev), only the
+      # prefix strip the base labels define.
+      - "traefik.http.routers.n8n.middlewares=strip-admin-n8n-prefix"
 
   # Dev only (this file is never deployed): the documented dev login is the
   # admin email with the password "changeme". Compose reads "$$" as a literal

@@ -59,12 +59,4 @@ describe('the dev servers keep the ports the banner prints', () => {
     const viteConfig = readFileSync(join(ROOT, 'carbon/vite.config.ts'), 'utf-8');
     expect(viteConfig).toMatch(/port: vitePort,[\s\S]{0,200}strictPort: true/);
   });
-
-  // `carbon8 up` writes VITE_DEV_PORT_OFFSET to .env.local when it shifts the
-  // ports, and Vite loads that file into the tests' import.meta.env: three
-  // suites that build service URLs then fail on that machine only.
-  it("the template's tests pin the port offset instead of reading .env.local", () => {
-    const vitestConfig = readFileSync(join(ROOT, 'carbon/vitest.config.ts'), 'utf-8');
-    expect(vitestConfig).toMatch(/env: \{[^}]*VITE_DEV_PORT_OFFSET: ''/);
-  });
 });

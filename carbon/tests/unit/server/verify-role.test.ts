@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * verify-role (Traefik ForwardAuth) over a mocked token store. The real
@@ -117,16 +117,49 @@ describe('verify-role', () => {
     expect(res.status).toBe(400);
   });
 
-  it('redirects browsers (Accept: text/html) with no token to /login?redirect=', async () => {
+  it('sends a browser with no cookie to /login, then back to the admin path on the app origin', async () => {
     const res = await request({
       Accept: 'text/html',
       'X-Forwarded-Proto': 'https',
-      'X-Forwarded-Host': 'grafana.example.com',
-      'X-Forwarded-Uri': '/dashboards',
+      'X-Forwarded-Host': 'evil.example',
+      'X-Forwarded-Uri': '/admin/grafana/dashboards',
     });
     expect(res.status).toBe(302);
     const location = res.headers.get('Location') || '';
     expect(location).toContain('/login?redirect=');
-    expect(location).toContain(encodeURIComponent('https://grafana.example.com/dashboards'));
+    // The return URL is SITE_URL's origin, never the forwarded host.
+    const back = decodeURIComponent(location.split('redirect=')[1]);
+    expect(new URL(back).pathname).toBe('/admin/grafana/dashboards');
+    expect(back).not.toContain('evil.example');
+  });
+
+  it('SECURITY: a forwarded URI that is not a path returns to the site root', async () => {
+    const res = await request({ Accept: 'text/html', 'X-Forwarded-Uri': '//evil.example/x' });
+    const back = decodeURIComponent((res.headers.get('Location') || '').split('redirect=')[1]);
+    expect(new URL(back).pathname).toBe('/');
+    expect(back).not.toContain('evil.example');
+  });
+});
+
+describe('verify-role: the cookie name follows SITE_URL', () => {
+  const orig = process.env.SITE_URL;
+  afterEach(() => {
+    process.env.SITE_URL = orig;
+  });
+
+  it('SECURITY: on https accepts only __Host-vc-admin-token, never the plain name', async () => {
+    process.env.SITE_URL = 'https://example.com';
+    identity(superAdmin);
+    expect((await request({ Cookie: 'vc-admin-token=t' })).status).toBe(401);
+    expect(resolve).not.toHaveBeenCalled();
+    expect((await request({ Cookie: '__Host-vc-admin-token=t' })).status).toBe(200);
+    expect(resolve).toHaveBeenCalledWith('t');
+  });
+
+  it('on http (local dev) accepts only the plain name', async () => {
+    process.env.SITE_URL = 'http://localhost:5173';
+    identity(superAdmin);
+    expect((await request({ Cookie: '__Host-vc-admin-token=t' })).status).toBe(401);
+    expect((await request({ Cookie: 'vc-admin-token=t' })).status).toBe(200);
   });
 });

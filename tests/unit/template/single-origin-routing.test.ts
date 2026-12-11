@@ -45,6 +45,18 @@ describe('single-origin routing: compose prod', () => {
   it('never exposes a database-admin path (/pg) publicly', () => {
     expect(compose).not.toMatch(/PathPrefix\(`\/pg/);
   });
+
+  it('every router is on the apex: no admin subdomain', () => {
+    for (const r of Object.values(routers) as { rule: string }[]) {
+      expect(r.rule).toMatch(/^Host\(`example\.com`\)( && PathPrefix\(`[^`]+`\))?$/);
+    }
+  });
+
+  it('routes nothing under /api but the app (the verify-role deny goes to the app)', () => {
+    for (const r of Object.values(routers) as { rule: string; service: string }[]) {
+      if (r.rule.includes('PathPrefix(`/api')) expect(r.service).toBe('app');
+    }
+  });
 });
 
 describe('single-origin routing: k8s ingress', () => {
@@ -70,6 +82,10 @@ describe('single-origin routing: k8s ingress', () => {
 
   it('never exposes a database-admin path (/pg) publicly', () => {
     expect(ingress).not.toMatch(/PathPrefix\(`\/pg/);
+  });
+
+  it("routes nothing under /api to Traefik's own API (it lives under /admin/traefik)", () => {
+    expect(ingress).not.toMatch(/PathPrefix\(`\/api\/(?!_internal\/verify-role)/);
   });
 });
 

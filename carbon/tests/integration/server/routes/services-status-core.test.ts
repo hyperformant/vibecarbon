@@ -224,24 +224,20 @@ describe('services status: enabled add-ons', () => {
   });
 });
 
-// The same answer says how this environment routes its admin panels and what
-// the operator calls it. Both differ between the environments of one image:
-// k8s routes a panel by path (services/observability/k8s/ingressroute.yaml),
-// compose by subdomain (services/observability/compose/docker-compose.prod.yml).
+// The same answer says what the operator calls this environment, which
+// differs between the environments of one image. Where the panels live does
+// not: /admin/<name> on the app's origin in every mode, so it is not asked.
 describe('services status: the environment this app runs in', () => {
   async function answer(env: Record<string, string>) {
     const app = await appWith(env);
     const res = await app.request('/status');
     expect(res.status).toBe(200);
-    return (await res.json()) as { adminRouting: string; environment: string };
+    return (await res.json()) as Record<string, unknown>;
   }
 
-  it('routes the admin panels by subdomain on compose and in local dev', async () => {
-    expect((await answer({})).adminRouting).toBe('subdomain');
-  });
-
-  it('routes the admin panels by path on k8s', async () => {
-    expect((await answer({ KUBERNETES_SERVICE_HOST: '10.43.0.1' })).adminRouting).toBe('path');
+  it('says nothing about how the admin panels are routed: one rule in every mode', async () => {
+    expect(await answer({})).not.toHaveProperty('adminRouting');
+    expect(await answer({ KUBERNETES_SERVICE_HOST: '10.43.0.1' })).not.toHaveProperty('adminRouting');
   });
 
   it('names the environment the deploy gave it', async () => {

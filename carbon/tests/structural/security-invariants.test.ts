@@ -464,7 +464,8 @@ describe('Session cookies: the split-cookie contract holds', () => {
   // Two cookies, two jobs, never merged:
   //  - the auth API's session cookie: HttpOnly, host-only, set by
   //    /api/auth/*. Page JS never sees it or any session token.
-  //  - vc-admin-token: the ForwardAuth credential, HttpOnly, super admins only.
+  //  - the ForwardAuth cookie (`__Host-vc-admin-token` on https): HttpOnly,
+  //    host-only, super admins only.
   const verifyRole = read('src/server/routes/_internal/verify-role.ts');
   const forwardAuthCookie = read('src/server/routes/v1/forwardauth-cookie.ts');
   const authProvider = read('src/client/components/auth/AuthProvider.tsx');
@@ -518,12 +519,13 @@ describe('Session cookies: the split-cookie contract holds', () => {
     for (const legacy of ["'sb-auth-token'", "'sb-access-token'", "startsWith('sb-')"]) {
       expect(
         verifyRole.includes(legacy),
-        `verify-role parses ${legacy}. Only vc-admin-token may gate admin infra.`
+        `verify-role parses ${legacy}. Only the ForwardAuth cookie may gate admin infra.`
       ).toBe(false);
     }
-    expect(forwardAuthCookie).toContain("FORWARDAUTH_COOKIE = 'vc-admin-token'");
-    // The only credential read: the ForwardAuth cookie. No header tokens.
-    expect(verifyRole).toContain('getCookie(c, FORWARDAUTH_COOKIE)');
+    // The only credential read: the ForwardAuth cookie, by its one name for
+    // SITE_URL's scheme. No header tokens, no fallback name.
+    expect(verifyRole).toContain('getCookie(c, forwardAuthCookie())');
+    expect(verifyRole.match(/getCookie\(/g)).toHaveLength(1);
     expect(verifyRole).not.toMatch(/header\(\s*['"](Authorization|X-Forwarded-Access-Token)['"]/i);
   });
 
@@ -532,31 +534,41 @@ describe('Session cookies: the split-cookie contract holds', () => {
     expect(verifyRole).not.toContain('getSession');
   });
 
-  it("the ForwardAuth cookie lives one hour, scoped to the app's own host", () => {
+  it('the ForwardAuth cookie lives one hour', () => {
     expect(forwardAuthCookie).toContain('maxAge: FORWARDAUTH_TTL_SECONDS');
-    expect(forwardAuthCookie).toContain('domain: adminCookieDomain(siteUrl)');
     expect(read('src/server/auth/forwardauth-token.ts')).toContain(
       'export const FORWARDAUTH_TTL_SECONDS = 3600;'
     );
   });
 
-  it('no cookie is scoped to a parent of the host', () => {
-    // A parent of the host can be a suffix other people's sites share
-    // (example.co.uk, a hosted my-app.carbon8.run): a cookie scoped there is
-    // sent to them. The one Domain any cookie may carry is the app's own
-    // host, and nothing may work out a "registrable domain" from its labels.
-    const helper = read('src/server/lib/cookie-domain.ts').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(helper).not.toMatch(/split\(|slice\(/);
-    expect(helper).toContain('return `.${hostname}`;');
-
+  it('no cookie the server sets carries a Domain attribute', () => {
+    // Every admin panel is a path on the app's own origin, so no cookie needs
+    // to reach another name. A Domain attribute would send it to every name
+    // below the host, and a parent of the host to other people's sites.
     const walk = (dir: string): string[] =>
       readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []
       );
-    const offenders = walk('src/server')
-      .filter((file) => read(file).includes("from 'hono/cookie'"))
-      .filter((file) => /\bdomain:(?!\s*adminCookieDomain\()/.test(read(file)));
+    const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const offenders = walk('src/server').filter((file) =>
+      /\bdomain:|Domain=|crossSubDomainCookies|cookie-domain/.test(
+        code(file).replace(/plausible: \{ domain: string/, '')
+      )
+    );
     expect(offenders).toEqual([]);
+    expect(exists('src/server/lib/cookie-domain.ts')).toBe(false);
+  });
+
+  it('the ForwardAuth cookie is __Host- on https and plain only on http', () => {
+    const naming = read('src/shared/forwardauth-cookie.ts');
+    expect(naming).toContain(
+      "return siteUrl.startsWith('https:') ? '__Host-vc-admin-token' : 'vc-admin-token';"
+    );
+    expect(forwardAuthCookie).toContain('return forwardAuthCookieName(siteUrl());');
+    // __Host- needs Secure on https and Path=/; the name and Secure share one scheme test.
+    expect(forwardAuthCookie).toMatch(/secure:\s*siteUrl\(\)\.startsWith\('https:'\)/);
+    expect(forwardAuthCookie).toMatch(/path:\s*'\/'/);
+    expect(forwardAuthCookie).not.toMatch(/\bdomain:/);
   });
 
   it('the ForwardAuth cookie is HttpOnly and carries a dedicated token, never the session token', () => {

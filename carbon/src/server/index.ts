@@ -486,7 +486,7 @@ const openApiSpec = {
       get: {
         summary: 'Verify user role (ForwardAuth)',
         description:
-          'Internal endpoint for Traefik ForwardAuth. Verifies the vc-admin-token cookie and checks the user role.',
+          'Internal endpoint for Traefik ForwardAuth. Verifies the ForwardAuth cookie and checks the user role.',
         tags: ['Internal'],
         parameters: [
           {

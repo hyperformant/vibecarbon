@@ -249,7 +249,7 @@
   - Paginated, searchable, sortable org list
   - Name, slug, plan tier (color-coded badge), member count, created date
 - Infrastructure Dashboard
-  - Visual service topology map (Edge, Application, Data, Observability, Tooling layers)
+  - Visual service topology map (Edge, Application, Data, Monitoring, Tooling layers)
   - Per-service health status and latency
   - Summary badges (healthy/unhealthy/total counts)
   - Auto-refresh every 30 seconds
@@ -259,7 +259,6 @@
   - Color-coded log severity (error/warning/debug)
   - Auto-scroll toggle and manual refresh
   - Auto-refresh every 10 seconds
-  - Link to Grafana Logs dashboard when observability is enabled
 - Notification Management
   - Create, edit, delete, and toggle notifications
   - Full CRUD with inline active toggle
@@ -429,17 +428,6 @@
 - Flux GitOps on the Kubernetes modes, opt-in via `carbon8 configure cicd <env>` after a cluster is up: the cluster pulls your repo with its own read-only deploy key, so a push under `k8s/` deploys and nothing at GitHub ever connects to the cluster. The CLI installs Flux and applies the cluster file from your machine; `carbon8 deploy` keeps owning what Flux leaves out (secrets, the database, the certificate, the backup schedule). The build workflow the same command installs works in every mode
 - Pod autoscaling via Kubernetes HPA (2-10 replicas); worker nodes and server sizes scale via `carbon8 scale`
 
-## Observability (add-on)
-
-- Prometheus for metrics collection
-- Grafana for dashboards (pre-provisioned: logs overview, system overview, PostgreSQL)
-- Loki for log aggregation
-- Grafana Alloy for log shipping
-- postgres-exporter for database metrics
-- Accessible at prometheus.localhost, grafana.localhost, loki.localhost
-- Kubernetes manifests included
-- Infrastructure dashboard in admin panel shows service health and latency
-
 ## Developer Experience
 
 - Full CLI (`carbon8 create/up/down/reset/deploy/destroy/add/remove/configure/status/backup/restore/failover/scale/upgrade`)
@@ -478,7 +466,6 @@
   - Auto-generated password
   - `ioredis` pre-installed in template
   - Used by rate limiter for distributed deployments
-- **Observability**: Prometheus + Grafana + Loki + Alloy + postgres-exporter
 - **CI/CD**: GitHub Actions workflow generation with ghcr.io image registry
 - Add-ons fetched from GitHub at runtime or bundled locally (offline/air-gapped mode)
 - Fuzzy matching with Levenshtein distance for typo correction on unknown feature names

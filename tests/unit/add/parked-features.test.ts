@@ -16,13 +16,12 @@ import {
 describe('add: parked features', () => {
   it('offers no parked feature', () => {
     const offered = AVAILABLE_FEATURES.map((f) => f.name);
-    expect(offered).toContain('observability');
+    expect(offered).toContain('redis');
     for (const name of PARKED_FEATURES) expect(offered).not.toContain(name);
   });
 
   it('suggests an offered feature for a typo', () => {
     expect(findClosestFeature('redsi')).toBe('redis');
-    expect(findClosestFeature('observabilty')).toBe('observability');
   });
 
   it('never suggests a parked feature, even for a near-miss of one', () => {

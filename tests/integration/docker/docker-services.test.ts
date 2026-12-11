@@ -108,12 +108,11 @@ describeDocker('Docker Services Smoke Test', () => {
     }
 
     // If Traefik available, wait for it to be ready
-    // Dashboard is protected by admin-auth, so we check via Host header and accept 401/302
+    // The dashboard's API lives under /admin/traefik in every mode
     if (traefikAvailable) {
-      const traefikReady = await waitForHttpHealth('http://localhost/api/overview', {
+      const traefikReady = await waitForHttpHealth('http://localhost/admin/traefik/api/overview', {
         timeout: testConfig.smoke.timeouts.serviceReady,
         label: 'Traefik dashboard',
-        headers: { Host: 'traefik.localhost' },
         acceptStatus: [200, 401, 302, 404], // 401/302 means Traefik is up but auth required
       });
       if (!traefikReady) {
@@ -411,16 +410,14 @@ describeDocker('Docker Services Smoke Test', () => {
       expect(runningServices).toContain('traefik');
     });
 
-    it('dashboard responds via traefik.localhost', async ({ skip }) => {
+    it('dashboard API responds at /admin/traefik', async ({ skip }) => {
       if (!traefikAvailable) skip();
       // The dev file set puts no middleware on the dashboard router; only the
       // prod overlay adds super-admin-auth (pinned without docker by
       // tests/unit/template/admin-surface-auth.test.ts). This smoke never ran
       // for a non-root user until the port probe stopped reading EACCES on :80
       // as busy, which is how its old 401/302 expectation went unnoticed.
-      const response = await fetchWithTimeout('http://localhost/api/overview', 5000, {
-        headers: { Host: 'traefik.localhost' },
-      });
+      const response = await fetchWithTimeout('http://localhost/admin/traefik/api/overview', 5000);
       expect(response.status).toBe(200);
       expect(JSON.parse(response.body).providers).toContain('Docker');
     });

@@ -37,7 +37,7 @@ Override files mount dev configs during local development. The build system auto
 
 ```
 docker-compose.yml                           # Base services
-docker-compose.{service}.yml                 # Optional service (e.g., observability)
+docker-compose.{service}.yml                 # Optional service (e.g., redis)
 docker-compose.{service}.override.yml        # Service-specific dev overrides
 docker-compose.override.yml                  # Main dev overrides (loaded last)
 ```
@@ -84,11 +84,11 @@ services:
 Example for a service in an optional compose file:
 
 ```yaml
-# docker-compose.observability.override.yml
+# docker-compose.myservice.override.yml
 services:
-  grafana:
+  myservice:
     volumes:
-      - ./volumes/grafana/config.dev.yml:/etc/grafana/config.yml:ro
+      - ./volumes/myservice/config.dev.yml:/etc/myservice/config.yml:ro
 ```
 
 ### Step 4: Add placeholder to CLI
@@ -119,9 +119,8 @@ cd test-app && npm run dev:start
 | Service Compose | Dev Override | Notes |
 |-----------------|--------------|-------|
 | `docker-compose.yml` | `docker-compose.override.yml` | Core services (db, traefik, app, local S3) |
-| `docker-compose.observability.yml` | `docker-compose.observability.override.yml` | Grafana: volumes + no ForwardAuth (installed via `carbon8 add observability`) |
 
-> Optional services (observability, redis) are installed on
+> Optional services (redis) are installed on
 > demand with `carbon8 add <service>`; their compose overlays and config
 > files only appear after that.
 
@@ -130,9 +129,6 @@ cd test-app && npm run dev:start
 | Template File | Dev File | Notes |
 |--------------|----------|-------|
 | `volumes/traefik/middlewares.yml` | `volumes/traefik/middlewares.dev.yml` | ForwardAuth uses host.docker.internal |
-
-Observability's Grafana dev variants ship pre-made with the `observability`
-add-on (in `volumes/grafana/`).
 
 The super admin needs no dev file: the app creates it at startup from
 `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your env files (`npm run dev:init`
@@ -163,16 +159,12 @@ Check if the service has restrictions on:
 
 Ensure both files have identical structure - only values should differ.
 
-### Admin services (Grafana) in development
+### Admin services in development
 
-In production, admin services use Traefik ForwardAuth to require `super_admin` role. In development, ForwardAuth is disabled via service-specific override files, such as:
-
-- `docker-compose.observability.override.yml`
-
-These override files set `traefik.http.routers.{service}.middlewares=` (empty) to remove the ForwardAuth requirement. Docker Compose labels are **additive**, so you must explicitly set the middleware label to empty to override it.
+In production, admin services use Traefik ForwardAuth to require `super_admin` role. In development, ForwardAuth is disabled via service-specific override files (`docker-compose.<service>.override.yml`). These override files set `traefik.http.routers.{service}.middlewares=` (empty) to remove the ForwardAuth requirement. Docker Compose labels are **additive**, so you must explicitly set the middleware label to empty to override it.
 
 **If you get 401 errors:**
 
 1. Ensure the override files are included in your compose command
-2. Force recreate the containers: `docker compose ... up -d --force-recreate grafana`
-3. Verify the router has no middlewares: `curl http://traefik.localhost/api/http/routers/grafana@docker | jq .middlewares`
+2. Force recreate the containers: `docker compose ... up -d --force-recreate <service>`
+3. Verify the router has no ForwardAuth: `curl http://localhost/admin/traefik/api/http/routers/<service>@docker | jq .middlewares`

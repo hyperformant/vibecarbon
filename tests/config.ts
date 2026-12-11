@@ -18,7 +18,7 @@ export const testConfig = {
     s3Ports: [8333],
 
     // Ports for Traefik reverse proxy (optional - tests skip if unavailable)
-    // Note: Dashboard is now protected by admin-auth and accessed via traefik.localhost
+    // The dashboard is at /admin/traefik/dashboard/ (no auth in local dev)
     traefikPorts: [80],
 
     // Ports for optional services. Grafana no longer binds a host port (H-9 —

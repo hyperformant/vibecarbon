@@ -3,7 +3,7 @@
   "description": "Workflow automation platform",
   "version": "1.0.0",
   "port": 5678,
-  "url": "http://n8n.localhost",
+  "url": "http://localhost:5173/admin/n8n",
 
   "files": {
     "compose/docker-compose.yml": "docker-compose.n8n.yml",
@@ -23,7 +23,6 @@
       "length": 48,
       "upgradeNote": "If n8n already ran for this project, copy encryptionKey from `docker exec {{PROJECT_NAME}}-n8n cat /home/node/.n8n/config` (on a deployed server, from the n8n data volume) into N8N_ENCRYPTION_KEY in .env and .env.local before `carbon8 up` or deploy. Otherwise n8n refuses to start (\"Mismatching encryption keys\") and you lose its saved credentials."
     },
-    "N8N_WEBHOOK_URL": { "value": "http://localhost:5678" },
     "N8N_API_KEY": { "value": "" },
     "N8N_ADMIN_EMAIL": { "from": "ADMIN_EMAIL", "default": "admin@localhost" }
   },
@@ -31,7 +30,7 @@
   "credentials": {
     "title": "n8n",
     "fields": [
-      { "label": "URL", "value": "http://n8n.localhost" },
+      { "label": "URL", "value": "/admin/n8n on the app origin (http://localhost:5173/admin/n8n in dev)" },
       { "label": "Auth", "value": "Traefik ForwardAuth SSO (super_admin)" }
     ]
   },

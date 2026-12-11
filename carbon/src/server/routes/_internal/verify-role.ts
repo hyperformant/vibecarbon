@@ -5,7 +5,7 @@ import { dbErrorForLog } from '../../db/errors';
 import { logger } from '../../lib/logger';
 import { isMfaGloballyEnabled } from '../../lib/mfa-settings';
 import type { HonoVariables } from '../../types';
-import { FORWARDAUTH_COOKIE } from '../v1/forwardauth-cookie';
+import { forwardAuthCookie } from '../v1/forwardauth-cookie';
 
 /**
  * Validate and sanitize the SITE_URL for redirect.
@@ -35,7 +35,8 @@ function getValidatedSiteUrl(): string {
  * of `?roles=a,b`. The only elevated platform role is `super_admin`; a
  * user-defined `roles` list must ALWAYS include it.
  *
- * Auth: ONLY the HttpOnly `vc-admin-token` cookie, a dedicated 1-hour
+ * Auth: ONLY the HttpOnly ForwardAuth cookie, by the one name SITE_URL's
+ * scheme gives it (`__Host-vc-admin-token` on https), a dedicated 1-hour
  * ForwardAuth token (auth/forwardauth-token.ts) looked up by hash, with its
  * session, in the database every time. Never the app's session cookie, a
  * Bearer or X-Forwarded-Access-Token header. MFA on (or unreadable) needs
@@ -69,26 +70,21 @@ verifyRoleRoutes.all('/', async (c) => {
     return c.text('Bad Request: role or roles parameter required', 400);
   }
 
-  const token = getCookie(c, FORWARDAUTH_COOKIE) || null;
+  const token = getCookie(c, forwardAuthCookie()) || null;
 
   if (!token) {
     logger.debug('verify-role: No token found');
 
-    // For browser requests, redirect to login page with full return URL
-    // so the user is sent back to the original service (e.g., n8n.localhost)
+    // A browser goes to /login, then back to the admin path it asked for.
+    // Every panel is a path on the app's own origin, so the return URL is
+    // that origin plus the path, whatever host the request named.
     const acceptHeader = c.req.header('Accept') || '';
     if (acceptHeader.includes('text/html')) {
-      const forwardedProto = c.req.header('X-Forwarded-Proto') || 'http';
-      const forwardedHost = c.req.header('X-Forwarded-Host');
       const forwardedUri = c.req.header('X-Forwarded-Uri') || '/';
-
-      // Build full return URL from Traefik's forwarded headers
-      const returnUrl = forwardedHost
-        ? `${forwardedProto}://${forwardedHost}${forwardedUri}`
-        : forwardedUri;
-
+      const path =
+        forwardedUri.startsWith('/') && !forwardedUri.startsWith('//') ? forwardedUri : '/';
       const siteUrl = getValidatedSiteUrl();
-      return c.redirect(`${siteUrl}/login?redirect=${encodeURIComponent(returnUrl)}`);
+      return c.redirect(`${siteUrl}/login?redirect=${encodeURIComponent(`${siteUrl}${path}`)}`);
     }
 
     return c.text('Unauthorized', 401);

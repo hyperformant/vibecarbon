@@ -9,7 +9,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * - /api/webhooks/: providers post cross-site by design; each handler
  *   verifies the payload signature instead.
  * - /api/_internal/verify-role: Traefik ForwardAuth relays the admin tool's
- *   own Origin, and it reads only the vc-admin-token cookie, never the
+ *   own Origin, and it reads only the ForwardAuth cookie, never the
  *   session. Only that route: the rest of /api/_internal/ (services status,
  *   restart) acts on the session cookie and gets the check like any route.
  */

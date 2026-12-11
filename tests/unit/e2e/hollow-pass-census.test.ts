@@ -164,7 +164,6 @@ function observabilityDeploy(): Fetcher {
 async function observability(fetcher: Fetcher, checkName: string) {
   const results = await runObservabilityChecks({
     appDomain: D,
-    isCompose: false,
     adminJar: sessionJar(),
     fetcher,
     sleep: noSleep,

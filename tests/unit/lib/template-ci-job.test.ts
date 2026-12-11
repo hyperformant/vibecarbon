@@ -127,7 +127,7 @@ describe('test.yml template job', () => {
         };
         return Object.keys(files).some((from) => from.startsWith('k8s'));
       });
-    expect(offered).toContain('observability');
+    expect(offered).toContain('redis');
     const looped = /^\s*for addon in ([\w -]+); do$/m.exec(run)?.[1].trim().split(/\s+/);
     expect(looped?.sort()).toEqual(offered.sort());
 

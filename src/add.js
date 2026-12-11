@@ -102,7 +102,7 @@ const ADDON_ENABLED_KEYS = {
 export function buildSpec() {
   return /** @type {import('./lib/cli/parse-flags.js').CommandSpec & { summary?: string, description?: string, examples?: Array<{ command: string, description?: string }> }} */ ({
     name: 'add',
-    summary: 'Add features (observability, redis)',
+    summary: 'Add features (redis)',
     description: [
       'Available features:',
       ...AVAILABLE_FEATURES.map((f) => `  ${f.name.padEnd(16)} ${f.description}`),
@@ -129,8 +129,7 @@ export function buildSpec() {
     ],
     examples: [
       { command: 'carbon8 add', description: 'prompts for a feature to add' },
-      { command: 'carbon8 add observability', description: 'add a specific feature' },
-      { command: 'carbon8 add observability redis', description: 'add multiple features' },
+      { command: 'carbon8 add redis', description: 'add a specific feature' },
     ],
   });
 }
@@ -518,7 +517,11 @@ async function addService(serviceName, options) {
 // add-on discovery will move to a marketplace later — this list is not the
 // permanent catalog.
 const LOCAL_FEATURES = [
-  { name: 'observability', description: 'Prometheus, Grafana, Loki monitoring stack' },
+  {
+    name: 'observability',
+    description: 'Prometheus, Grafana, Loki monitoring stack',
+    status: 'parked',
+  },
   { name: 'n8n', description: 'Workflow automation platform', status: 'parked' },
   { name: 'metabase', description: 'Business intelligence and analytics', status: 'parked' },
   { name: 'redis', description: 'Shared rate limiting, caching and queues' },

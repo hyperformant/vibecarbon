@@ -99,7 +99,6 @@ This command:
 1. Builds the app and sideloads images to every k3s node via SSH (no registry round-trip)
 2. Applies the Kubernetes manifests in `k8s/base`, with their deploy-time values filled in
 3. Configures Traefik ingress with automatic SSL
-4. Sets up monitoring (Grafana, Prometheus, Loki) if observability is enabled
 
 The `k8s/` directory structure:
 
@@ -220,8 +219,6 @@ Point your domain to the server's IP address:
 
 The app is served from a single origin. Auth lives in the app (`/api/auth`) next to the rest of the API (`/api`), so no separate `api.` record exists.
 
-If you have optional services enabled, add records for their subdomains too (e.g., `grafana.example.com`).
-
 SSL certificates are handled automatically by Traefik via Let's Encrypt, with no manual certificate management required.
 
 ## Backup & Restore
@@ -243,21 +240,6 @@ carbon8 restore prod
 ```
 
 Backups include the full PostgreSQL database (schema, data, and auth tables).
-
-## Monitoring
-
-Add the observability stack for metrics, dashboards, and log aggregation:
-
-```bash
-carbon8 add observability
-```
-
-This enables:
-- **Prometheus**: Metrics collection from all services
-- **Grafana**: Pre-built dashboards for API performance, database metrics, and container health
-- **Loki**: Centralized log aggregation with Grafana integration
-
-Access Grafana at `https://grafana.your-domain.com` (requires `super_admin` role in production).
 
 ## SSL Certificates
 
